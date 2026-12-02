@@ -2,18 +2,32 @@
 
 *You can checkout the [development roadmap on Github](https://github.com/users/ejolly/projects/1/views/1?query=sort%3Aupdated-desc+is%3Aopen)*
 
-## 0.9.3 (Sep '25)
+## 0.10.0 (unreleased)
 
-## New
+### New
 
 All model classes gain the following new private attributes for convenience:  
 - `._init_kwargs` to track initialization arguments passed to `lm(), lmer()`, etc in R  
 - `._REML` to track whether REML or ML estimation was used (`lmer` models only)
 - `._report` the string printed by the `.report()` method (which returns `None`) 
 
-## Fixes
+### Fixes
 
 - [#153](https://github.com/ejolly/pymer4/issues/153) all models now properly support R keyword arguments at initialization time, which is most useful for controlling REML vs ML estimation in `lmer4` models, i.e. `lmer('y~x + (1|x)', data=data, REML=False)`  
+- [#152](https://github.com/ejolly/pymer4/issues/152) `lmer.fit()` and `glmer.fit()` document every supported `conf_method` and raise a clear error for unsupported ones; summary tables report the confidence-interval method actually used instead of always *parametric*; `glmer` docs cover the Laplace approximation and `nAGQ`
+- `fitted`, `resid`, `hat`, and other columns `.fit()` adds to `.data` now line up with the correct rows when data have missing values; rows that R drops get nulls
+- `lmer` and `glmer` models no longer fail when a factor predictor has missing values
+- refitting a model replaces the columns it added to `.data` instead of keeping those from the previous fit
+- factors now always reach R as *unordered*; recent `polars` versions made them ordered, which silently switched R to polynomial contrasts
+- `set_factors()` and `unset_factors()` work with missing values and recent `polars` versions
+
+### Development
+
+- update to R 4.5 and current versions of all R and Python dependencies, including `polars` 2, `pandas` 3, `great_tables` 1, and `emmeans` 2
+- hold `lme4` below 2.0 until `broom.mixed` supports it
+- cap all runtime dependencies below their next untested major version; require `polars >= 1.44.2`
+- remove unused `r-arrow` dependency
+- add `pixi run ok` to run linting and tests
 
 
 ## 0.9.2 (May '25)
