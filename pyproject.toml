@@ -85,6 +85,7 @@ lint = "ruff check"
 lint-fix = "ruff check --fix && ruff format"
 
 tests = "pytest pymer4/tests/"
+ok = { depends-on = ["lint", "tests"] }
 tests-failed = "pytest pymer4/tests/ --lf"
 test-install = "python -c 'from pymer4 import test_install; test_install()'"
 
