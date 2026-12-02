@@ -1,0 +1,29 @@
+{
+  "version": "1",
+  "metadata": {
+    "marimo_version": "0.26.0",
+    "script_metadata_hash": "3d613dd50c36cd8d91ef030513c5f527"
+  },
+  "cells": [
+    {
+      "id": "Hbol",
+      "code_hash": "673b34f57615d2ffcbeeff0db0f41e3b",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": [
+        {
+          "type": "stream",
+          "name": "stdout",
+          "text": "PYMER4_OK 10.467\n",
+          "mimetype": "text/plain"
+        }
+      ]
+    }
+  ]
+}

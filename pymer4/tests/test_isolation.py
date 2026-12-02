@@ -61,6 +61,10 @@ print(json.dumps({
     "lib_paths": list(ro.r(".libPaths()")),
     "rprofile_ran": bool(ro.r("isTRUE(getOption('leaked_rprofile'))")[0]),
     "rdata_loaded": bool(ro.r("exists('leaked_rdata')")[0]),
+    "r_folders": [ro.r(f"R.home('{part}')")[0] for part in ("share", "include", "doc")],
+    "site_renviron": ro.r("Sys.getenv('LEAKED_FROM_SITE_RENVIRON')")[0],
+    "project_renviron": ro.r("Sys.getenv('LEAKED_FROM_PROJECT_RENVIRON')")[0],
+    "default_packages": ro.r("Sys.getenv('R_DEFAULT_PACKAGES')")[0],
 }))
 """
     seen = last_line_as_json(run_python(code, student_home))
@@ -70,16 +74,29 @@ print(json.dumps({
         assert is_inside(lib_path, expected_r_home()), lib_path
     assert seen["rprofile_ran"] is False
     assert seen["rdata_loaded"] is False
-    assert not (student_home["home"] / "rprofile-ran").exists()
+    for folder in seen["r_folders"]:
+        assert is_inside(folder, expected_r_home()), folder
+    assert seen["site_renviron"] == ""
+    assert seen["project_renviron"] == ""
+    assert seen["default_packages"] == ""
+    # These files are created by the fake startup files if any R process,
+    # including ones rpy2 launches behind the scenes, runs them
+    home = student_home["home"]
+    assert not (home / "rprofile-ran").exists()
+    assert not (home / "site-rprofile-ran").exists()
+    assert not (home / "project-rprofile-ran").exists()
 
 
 def test_rpy2_started_first_is_an_error(student_home):
     # Without pymer4's lockdown rpy2 looks for R itself, so point it at the
     # real one; pymer4 must still refuse because R has already started
+    # rpy2 on its own cannot even start with some of the student's settings,
+    # so leave out the ones that would stop it before pymer4 gets to object
+    env = dict(student_home["env"], R_HOME=str(expected_r_home()))
+    for name in ("R_DEFAULT_PACKAGES", "R_PROFILE", "R_ENVIRON"):
+        del env[name]
     result = run_python(
-        "import rpy2.robjects\nimport pymer4",
-        student_home,
-        R_HOME=str(expected_r_home()),
+        "import rpy2.robjects\nimport pymer4", {**student_home, "env": env}
     )
     assert result.returncode != 0
     assert "import pymer4 before rpy2" in result.stderr
@@ -90,7 +107,7 @@ def test_top_level_rpy2_import_first_is_fine(student_home):
     assert result.returncode == 0, result.stderr
 
 
-def test_child_process_inherits_lockdown_env(student_home):
+def test_worker_process_can_import_pymer4(student_home):
     code = """
 import os, subprocess, sys
 import pymer4
@@ -100,6 +117,25 @@ sys.exit(child.returncode)
 """
     result = run_python(code, student_home)
     assert result.returncode == 0, result.stderr
+
+
+def test_r_launched_from_python_is_isolated_too(student_home):
+    # e.g. `!Rscript ...` in a notebook after importing pymer4: that R is
+    # pymer4's R, and it must not pick up the personal setup either
+    code = """
+import json, os, subprocess
+import pymer4
+from pymer4 import r_startup
+rscript = os.path.join(r_startup.R_HOME, "bin", "Rscript")
+child = subprocess.run([rscript, "-e", "cat(.libPaths(), sep='\\n')"], capture_output=True, text=True, check=True)
+print(json.dumps(child.stdout.split()))
+"""
+    lib_paths = last_line_as_json(run_python(code, student_home))
+    assert lib_paths != []
+    for lib_path in lib_paths:
+        assert is_inside(lib_path, expected_r_home()), lib_path
+    assert not (student_home["home"] / "rprofile-ran").exists()
+    assert not (student_home["home"] / "site-rprofile-ran").exists()
 
 
 def test_importing_pymer4_twice_starts_r_once(student_home):

@@ -48,6 +48,15 @@ def penguins():
 # --- Helpers for testing how pymer4 sets up R ---
 
 
+def pytest_configure(config):
+    # Registered here, not in pyproject.toml, so it also applies when the
+    # tests are copied out of the repository to test an installed wheel
+    config.addinivalue_line(
+        "markers",
+        "provision: downloads a real managed R; runs only when PYMER4_TEST_PROVISION=1",
+    )
+
+
 def pytest_collection_modifyitems(config, items):
     """Tests marked `provision` download a real R (~400 MB), so they only run on request."""
     if os.environ.get("PYMER4_TEST_PROVISION") == "1":
@@ -106,8 +115,10 @@ def student_home(tmp_path):
 
     It has every personal R setting that could leak into pymer4's R: a
     `.Rprofile`, a `.Renviron` naming a personal library, a personal library
-    at R's default location, a saved workspace (`.RData`) in the working
-    directory, and R_HOME / R_LIBS / PATH pointing at a decoy R.
+    at R's default location, a saved workspace (`.RData`) plus project-level
+    `.Rprofile` / `.Renviron` in the working directory, R_HOME / R_LIBS / PATH
+    pointing at a decoy R, the site-wide R_PROFILE / R_ENVIRON files an HPC
+    module might set, and the R_*_DIR variables an RStudio terminal exports.
 
     Returns a dict with the `env` and `cwd` to run a subprocess with, plus
     the `home` path.
@@ -154,8 +165,20 @@ def student_home(tmp_path):
         'file.create(file.path(Sys.getenv("HOME"), "rprofile-ran"))\n'
     )
 
-    # Saved workspace in the working directory
+    # Saved workspace and project-level startup files in the working directory
     run_r('leaked_rdata <- 1; save.image(".RData")', work)
+    (work / ".Rprofile").write_text(
+        'file.create(file.path(Sys.getenv("HOME"), "project-rprofile-ran"))\n'
+    )
+    (work / ".Renviron").write_text("LEAKED_FROM_PROJECT_RENVIRON=yes\n")
+
+    # Site-wide startup files named by environment variables
+    site_profile = home / "site-profile.R"
+    site_profile.write_text(
+        'file.create(file.path(Sys.getenv("HOME"), "site-rprofile-ran"))\n'
+    )
+    site_environ = home / "site-environ"
+    site_environ.write_text("LEAKED_FROM_SITE_RENVIRON=yes\n")
 
     # A different R that must never be picked up
     decoy_r_home = home / "decoy-r"
@@ -176,6 +199,12 @@ def student_home(tmp_path):
         R_HOME=str(decoy_r_home),
         R_LIBS=str(renviron_library),
         R_LIBS_SITE=str(renviron_library),
+        R_PROFILE=str(site_profile),
+        R_ENVIRON=str(site_environ),
+        R_DEFAULT_PACKAGES="studentpkg",
+        R_SHARE_DIR=str(decoy_r_home / "share"),
+        R_INCLUDE_DIR=str(decoy_r_home / "include"),
+        R_DOC_DIR=str(decoy_r_home / "doc"),
         PATH=f"{decoy_r_home / 'bin'}{os.pathsep}{os.environ['PATH']}",
         # Changing HOME would move the default cache; keep using the real one
         PYMER4_CACHE_DIR=str(real_cache_dir),

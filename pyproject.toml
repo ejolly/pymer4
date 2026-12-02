@@ -51,11 +51,6 @@ package-data = {"pymer4" = ["resources/*"]}
 [tool.setuptools.dynamic]
 version = {attr = "pymer4.version.__version__"}
 
-[tool.pytest.ini_options]
-markers = [
-    "provision: downloads a real managed R; runs only when PYMER4_TEST_PROVISION=1",
-]
-
 [tool.ruff]
 exclude = ["*.ipynb"]
 

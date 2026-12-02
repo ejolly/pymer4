@@ -1,6 +1,5 @@
 """Tests for choosing and provisioning pymer4's R (pymer4/r_env.py)."""
 
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -21,6 +20,7 @@ def test_lock_covers_exactly_the_pip_platforms():
 def test_lock_satisfies_pixi_r_bounds():
     if not PYPROJECT_PATH.exists():
         pytest.skip("pyproject.toml is only available in a source checkout")
+    tomllib = pytest.importorskip("tomllib")  # Python 3.11+
     from rattler import MatchSpec
 
     pixi_dependencies = tomllib.loads(PYPROJECT_PATH.read_text())["tool"]["pixi"][
@@ -259,6 +259,41 @@ def test_interrupted_install_leaves_nothing(no_env_r, monkeypatch):
     assert not r_env.managed_r_prefix().exists()
 
 
+def test_interrupt_while_waiting_keeps_another_process_install(no_env_r, monkeypatch):
+    # Another process finishes installing while this one waits for the lock,
+    # then this one is interrupted: the finished R must survive
+    prefix = r_env.managed_r_prefix()
+
+    def other_process_finishes_then_interrupt(lock_file, operation):
+        (prefix / "lib" / "R").mkdir(parents=True)
+        (prefix / r_env.COMPLETE_MARKER).write_text("")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("fcntl.flock", other_process_finishes_then_interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        r_env.ensure_r()
+
+    assert (prefix / r_env.COMPLETE_MARKER).exists()
+
+
+def test_error_before_installing_keeps_existing_files(no_env_r, monkeypatch):
+    # A failure before this process starts installing must not delete what
+    # another process may be installing right now
+    prefix = r_env.managed_r_prefix()
+
+    def another_process_is_installing_then_fail(lock_file, operation):
+        (prefix / "lib").mkdir(parents=True)
+        raise OSError("lock unavailable")
+
+    monkeypatch.setattr("fcntl.flock", another_process_is_installing_then_fail)
+
+    with pytest.raises(r_env.RSetupError, match="lock unavailable"):
+        r_env.ensure_r()
+
+    assert (prefix / "lib").exists()
+
+
 def test_unwritable_cache_raises(no_env_r, fake_install, tmp_path, monkeypatch):
     read_only = tmp_path / "read-only"
     read_only.mkdir()
@@ -289,6 +324,8 @@ def test_insufficient_disk_space_raises_before_install(
     message = str(error.value)
     assert "100 MB" in message
     assert f"{4 * r_env.download_size_mb()} MB" in message
+    assert "PYMER4_CACHE_DIR" in message
+    assert "internet" not in message
     assert fake_install == []
     assert capsys.readouterr().err == ""
 
@@ -304,6 +341,41 @@ def test_async_work_runs_inside_a_running_event_loop():
 
     assert asyncio.run(notebook_cell()) == 42
     assert r_env._run_async(answer) == 42
+
+
+def test_interrupt_waits_for_async_work_to_stop():
+    # Ctrl-C in a notebook leaves the Python process alive, so the background
+    # work must have stopped by the time the interrupt is reported; otherwise
+    # it would keep writing files while the caller cleans up
+    import _thread
+    import asyncio
+    import threading
+
+    events = []
+
+    async def slow_download():
+        try:
+            await asyncio.sleep(2)
+            events.append("finished")
+        except asyncio.CancelledError:
+            events.append("cancelled")
+            raise
+
+    threading.Timer(0.2, _thread.interrupt_main).start()
+    with pytest.raises(KeyboardInterrupt):
+        r_env._run_async(slow_download)
+
+    assert events == ["cancelled"]
+    worker_threads = [t for t in threading.enumerate() if t.name == "pymer4-r-setup"]
+    assert worker_threads == []
+
+
+def test_musl_linux_is_unsupported(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYMER4_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(r_env, "current_platform", lambda: "linux-64")
+    monkeypatch.setattr("platform.libc_ver", lambda: ("musl", "1.2.5"))
+    with pytest.raises(r_env.RSetupError, match="glibc 2.28"):
+        r_env.check_platform_supported()
 
 
 def test_async_work_propagates_errors():

@@ -39,7 +39,23 @@ ENVIRONMENT_TO_SET = {
     "R_PROFILE_USER": "",
     "R_LIBS_USER": "NULL",
 }
-ENVIRONMENT_TO_REMOVE = ("R_LIBS", "R_LIBS_SITE")
+# Variables that would point R at other libraries, startup files, or another
+# R installation's folders. Some arrive from places people do not expect: HPC
+# modules set R_PROFILE / R_ENVIRON, and a terminal inside RStudio exports the
+# R_*_DIR variables of RStudio's own R. The startup options above only cover
+# the R inside this process, but rpy2 also launches helper R processes, which
+# read these variables too.
+ENVIRONMENT_TO_REMOVE = (
+    "R_LIBS",
+    "R_LIBS_SITE",
+    "R_PROFILE",
+    "R_ENVIRON",
+    "R_DEFAULT_PACKAGES",
+    "R_SHARE_DIR",
+    "R_INCLUDE_DIR",
+    "R_DOC_DIR",
+    "R_ARCH",
+)
 
 _start_lock = threading.Lock()
 
@@ -82,8 +98,9 @@ def start_r():
 def _lock_down_environment(r_home, is_managed):
     """Point rpy2 at pymer4's R and hide personal R settings from it.
 
-    Child processes inherit these variables, so worker processes and any R
-    that rpy2 launches are isolated the same way.
+    Child processes inherit these variables, so worker processes, the helper
+    R processes rpy2 launches, and any R started from this Python session are
+    isolated the same way.
     """
     os.environ["R_HOME"] = str(r_home)
     os.environ.update(ENVIRONMENT_TO_SET)
@@ -99,13 +116,15 @@ def _verify_isolation(ro, r_home):
     """Raise RSetupError unless R is running entirely from ``r_home``."""
     expected = Path(r_home).resolve()
     running_r_home = Path(ro.r("R.home()")[0]).resolve()
-    library_paths = [Path(path).resolve() for path in ro.r(".libPaths()")]
+    used_paths = [Path(path).resolve() for path in ro.r(".libPaths()")]
+    for part in ("share", "include", "doc"):
+        used_paths.append(Path(ro.r(f"R.home('{part}')")[0]).resolve())
 
-    outside = [str(path) for path in library_paths if not path.is_relative_to(expected)]
+    outside = [str(path) for path in used_paths if not path.is_relative_to(expected)]
     if running_r_home != expected or outside:
         raise RSetupError(
             "pymer4's R is not isolated from other R installations. "
             f"Expected R at {expected} but it is running from {running_r_home}"
-            + (f" and loading packages from: {', '.join(outside)}" if outside else "")
+            + (f" and using files from: {', '.join(outside)}" if outside else "")
             + ". Restart Python and import pymer4 before any other package that uses R."
         )

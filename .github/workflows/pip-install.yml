@@ -1,0 +1,38 @@
+name: Pip Install Tests
+# Checks the pip/uv install path: a plain virtual environment with no conda
+# or pixi, where pymer4 downloads its own R on first import.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  pip-install:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # linux-64, linux-aarch64, osx-arm64
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        python: ['3.12']
+        include:
+          # oldest supported Python, on one platform
+          - os: ubuntu-latest
+            python: '3.10'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v6
+
+      # The runner may have its own R and conda; pymer4 must use neither
+      - name: Install from wheel and run all checks
+        env:
+          PYTHON_VERSION: ${{ matrix.python }}
+        run: bash .github/ci/pip_install_check.sh

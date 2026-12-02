@@ -1,6 +1,5 @@
 """Checks that the pip and conda dependency declarations in pyproject.toml agree."""
 
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -21,6 +20,7 @@ def normalize(name):
 def pyproject():
     if not PYPROJECT_PATH.exists():
         pytest.skip("pyproject.toml is only available in a source checkout")
+    tomllib = pytest.importorskip("tomllib")  # Python 3.11+
     return tomllib.loads(PYPROJECT_PATH.read_text())
 
 

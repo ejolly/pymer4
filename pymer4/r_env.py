@@ -171,15 +171,20 @@ def check_platform_supported():
         )
 
     if this_platform.startswith("linux"):
+        # An empty name means Python could not tell; assume glibc, which
+        # nearly every Linux distribution uses, and let the install proceed
         libc_name, libc_version = platform.libc_ver()
-        if libc_name == "glibc" and libc_version:
-            found = tuple(int(part) for part in libc_version.split(".")[:2])
-            if found < MIN_GLIBC:
-                needed = ".".join(str(part) for part in MIN_GLIBC)
-                raise RSetupError(
-                    f"pymer4's R needs glibc {needed} or newer but this system has "
-                    f"glibc {libc_version}. {conda_advice}"
-                )
+        too_old = (
+            libc_name == "glibc"
+            and libc_version
+            and tuple(int(part) for part in libc_version.split(".")[:2]) < MIN_GLIBC
+        )
+        if too_old or libc_name == "musl":
+            needed = ".".join(str(part) for part in MIN_GLIBC)
+            raise RSetupError(
+                f"pymer4's R needs glibc {needed} or newer but this system has "
+                f"{libc_name} {libc_version}. {conda_advice}"
+            )
 
     prefix = str(managed_r_prefix())
     if any(character.isspace() for character in prefix):
@@ -207,18 +212,42 @@ def _run_async(coroutine_function):
 
     Notebooks (Jupyter, marimo) already have an event loop running, where
     ``asyncio.run`` is not allowed, so the work always runs on its own thread.
+
+    If interrupted (Ctrl-C, or stopping a notebook cell), the work is
+    cancelled and this function waits for it to actually stop before
+    re-raising, so nothing is still writing files once the caller cleans up.
     """
     outcome = {}
+    worker = {}
+    stopped = threading.Event()
 
     def run():
+        loop = asyncio.new_event_loop()
         try:
-            outcome["result"] = asyncio.run(coroutine_function())
+            worker["loop"] = loop
+            worker["task"] = loop.create_task(coroutine_function())
+            outcome["result"] = loop.run_until_complete(worker["task"])
         except BaseException as error:
             outcome["error"] = error
+        finally:
+            loop.close()
+            stopped.set()
 
     thread = threading.Thread(target=run, name="pymer4-r-setup")
     thread.start()
+
+    interrupted = False
+    while not stopped.is_set():
+        try:
+            stopped.wait(timeout=0.1)
+        except KeyboardInterrupt:
+            interrupted = True
+            if "task" in worker:
+                worker["loop"].call_soon_threadsafe(worker["task"].cancel)
     thread.join()
+
+    if interrupted:
+        raise KeyboardInterrupt
     if "error" in outcome:
         raise outcome["error"]
     return outcome["result"]
@@ -277,32 +306,11 @@ def provision():
             # Blocks while another process installs; released when this file
             # closes, including if the process dies
             fcntl.flock(lock_file, fcntl.LOCK_EX)
-            if marker.exists():
-                return r_home
-            if prefix.exists():
-                # Left behind by an install that never finished
-                shutil.rmtree(prefix)
-
-            needed_mb = DISK_SPACE_FACTOR * size_mb
-            free_mb = shutil.disk_usage(cache_dir()).free // 1_000_000
-            if free_mb < needed_mb:
-                raise OSError(
-                    f"not enough free disk space: {needed_mb} MB needed, "
-                    f"{free_mb} MB available"
-                )
-
-            print(
-                f"pymer4: downloading R ({size_mb} MB, one time) to {prefix}",
-                file=sys.stderr,
-                flush=True,
-            )
-            _install_from_lock(prefix)
-            marker.write_text("")
-    except BaseException as error:
-        shutil.rmtree(prefix, ignore_errors=True)
-        if not isinstance(error, Exception):
-            # e.g. KeyboardInterrupt: clean up but let it through unchanged
-            raise
+            if not marker.exists():
+                _install_while_locked(prefix, marker, size_mb)
+    except RSetupError:
+        raise
+    except Exception as error:
         raise RSetupError(
             f"pymer4 could not set up its R: {error}. pymer4 needs a one-time "
             f"download of about {size_mb} MB into {prefix}. Check your internet "
@@ -310,6 +318,42 @@ def provision():
             "Set the PYMER4_CACHE_DIR environment variable to use a different folder."
         ) from error
     return r_home
+
+
+def _install_while_locked(prefix, marker, size_mb):
+    """Install the managed R into ``prefix``. The caller must hold the lock.
+
+    Holding the lock means no other process is using ``prefix``, so it is
+    safe to delete here: before installing (leftovers from an install that
+    never finished) and after a failure. All deleting happens in this
+    function, never while waiting for the lock or after releasing it, so one
+    process cannot remove files another is installing.
+    """
+    try:
+        if prefix.exists():
+            shutil.rmtree(prefix)
+
+        needed_mb = DISK_SPACE_FACTOR * size_mb
+        free_mb = shutil.disk_usage(cache_dir()).free // 1_000_000
+        if free_mb < needed_mb:
+            raise RSetupError(
+                f"pymer4 needs {needed_mb} MB of free disk space to set up its R "
+                f"in {cache_dir()}, but only {free_mb} MB is available. Free up "
+                "space, or set the PYMER4_CACHE_DIR environment variable to a "
+                "folder on a disk with more room."
+            )
+
+        print(
+            f"pymer4: downloading R ({size_mb} MB, one time) to {prefix}",
+            file=sys.stderr,
+            flush=True,
+        )
+        _install_from_lock(prefix)
+        marker.write_text("")
+    except BaseException:
+        # Includes KeyboardInterrupt: never leave a half-installed R behind
+        shutil.rmtree(prefix, ignore_errors=True)
+        raise
 
 
 def ensure_r():
