@@ -68,7 +68,7 @@ great_tables = ">=0.14.0"
 numpy = ">=2.2.6,<3"
 polars = ">=1.29.0"
 joblib = ">=1.5.0,<2"
-pandas = ">=2.2.3,<3"
+pandas = ">=2.2.3"
 scikit-learn = ">=1.6.1,<2"
 formulae = ">=0.5.4,<0.6"
 
