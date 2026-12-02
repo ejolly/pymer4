@@ -1,10 +1,15 @@
 name: Pip Install Tests
 # Checks the pip/uv install path: a plain virtual environment with no conda
 # or pixi, where pymer4 downloads its own R on first import.
+#
+# Every platform runs twice: on a machine with no R at all, and on a machine
+# that already has R with a personal package library and startup files, which
+# pymer4 must neither use nor change.
 on:
   push:
     branches:
       - main
+      - pip-install
   pull_request:
     branches:
       - main
@@ -12,20 +17,20 @@ on:
 
 jobs:
   pip-install:
+    name: ${{ matrix.os }}, py${{ matrix.python }}, ${{ matrix.existing-r }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # linux-64, linux-aarch64, osx-arm64
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        # linux-64, linux-aarch64, an older linux-64, osx-arm64
+        os: [ubuntu-latest, ubuntu-24.04-arm, ubuntu-22.04, macos-latest]
+        existing-r: [no-existing-R, existing-R]
         python: ['3.12']
         include:
           # oldest supported Python, on one platform
           - os: ubuntu-latest
+            existing-r: no-existing-R
             python: '3.10'
-          # an older Linux
-          - os: ubuntu-22.04
-            python: '3.12'
 
     steps:
       - name: Checkout repository
@@ -34,15 +39,107 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@v6
 
-      # The runner may have its own R and conda; pymer4 must use neither
+      # --- A machine with no R anywhere ---
+      - name: Remove any R that comes with the runner (Linux)
+        if: matrix.existing-r == 'no-existing-R' && runner.os == 'Linux'
+        run: |
+          sudo apt-get purge -y 'r-base*' 'r-cran-*' 'r-recommended' || true
+          sudo rm -rf /usr/lib/R /usr/local/lib/R /opt/R
+          sudo rm -f /usr/bin/R /usr/bin/Rscript /usr/local/bin/R /usr/local/bin/Rscript
+
+      - name: Remove any R that comes with the runner (macOS)
+        if: matrix.existing-r == 'no-existing-R' && runner.os == 'macOS'
+        run: |
+          brew uninstall --ignore-dependencies r || true
+          sudo rm -rf /Library/Frameworks/R.framework
+          sudo rm -f /usr/local/bin/R /usr/local/bin/Rscript /opt/homebrew/bin/R /opt/homebrew/bin/Rscript
+
+      - name: Confirm there is no R
+        if: matrix.existing-r == 'no-existing-R'
+        run: |
+          if command -v R || command -v Rscript; then
+            echo "an R is still installed on this runner"
+            exit 1
+          fi
+
+      # --- A machine that already has R, set up like a student's ---
+      # apt puts R in /usr/lib/R, next to the system Python
+      - name: Install R the way a Linux user would
+        if: matrix.existing-r == 'existing-R' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends r-base-core
+
+      # The CRAN installer puts R in /Library/Frameworks/R.framework, which
+      # is the R that rpy2's macOS wheel from PyPI is compiled against
+      - name: Install R the way a macOS user would
+        if: matrix.existing-r == 'existing-R' && runner.os == 'macOS'
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+
+      - name: Give the existing R a personal library and startup files
+        if: matrix.existing-r == 'existing-R'
+        run: bash .github/ci/preexisting_r.sh setup
+
+      # --- The same checks either way ---
       - name: Install from wheel and run all checks
         env:
           PYTHON_VERSION: ${{ matrix.python }}
+          EXISTING_R: ${{ matrix.existing-r }}
         run: bash .github/ci/pip_install_check.sh
+
+      - name: Confirm the existing R and its setup are untouched
+        if: matrix.existing-r == 'existing-R'
+        run: bash .github/ci/preexisting_r.sh verify
+
+  # pip install straight into the system Python, with apt's R beside it in
+  # /usr/lib/R. This is the layout on Debian, Ubuntu and Google Colab.
+  system-python-beside-system-r:
+    runs-on: ubuntu-latest
+    env:
+      PIP_BREAK_SYSTEM_PACKAGES: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install R and pip with apt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends r-base-core python3-pip
+
+      - name: Give the existing R a personal library and startup files
+        run: bash .github/ci/preexisting_r.sh setup
+
+      - name: Build the wheel and install it into the system Python
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/dist"
+          /usr/bin/python3 -m pip install --user "$RUNNER_TEMP"/dist/pymer4-*.whl
+          # rpy2 has no Linux wheel, so pip builds it, and that build runs
+          # the R on the PATH. Not pymer4's doing; start the check after it.
+          rm -f "$HOME/pymer4-ci-rprofile-ran"
+
+      - name: pymer4 downloads its own R instead of using /usr/lib/R
+        working-directory: ${{ runner.temp }}
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import sys
+          assert sys.prefix == "/usr", sys.prefix
+          from pymer4 import r_startup, test_install
+          test_install()
+          print("pymer4's R:", r_startup.R_HOME)
+          assert not str(r_startup.R_HOME).startswith("/usr"), r_startup.R_HOME
+          PY
+
+      - name: Confirm the existing R and its setup are untouched
+        run: bash .github/ci/preexisting_r.sh verify
 
   # The oldest Linux pymer4's R claims to support (glibc 2.28). Informational
   # until it has passed at least once: a failure here does not fail the run.
-  pip-install-oldest-linux:
+  oldest-linux:
     runs-on: ubuntu-latest
     container: almalinux:8
     continue-on-error: true

@@ -8,6 +8,8 @@
 #     bash .github/ci/pip_install_check.sh
 #
 # PYTHON_VERSION picks the Python to test (default 3.12).
+# EXISTING_R=existing-R adds checks for a machine that already has its own R,
+# prepared with `.github/ci/preexisting_r.sh setup`.
 set -euo pipefail
 
 REPO="$(pwd)"
@@ -27,6 +29,14 @@ uv pip install --python "$WORK/venv/bin/python" "$WORK"/dist/pymer4-*.whl pytest
 PYTHON="$WORK/venv/bin/python"
 MARIMO="$WORK/venv/bin/marimo"
 
+if [ "${EXISTING_R:-}" = "existing-R" ] && [ -e "$HOME/pymer4-ci-rprofile-ran" ]; then
+    # rpy2 has no Linux wheel, so pip builds it, and that build runs whichever
+    # R is on the PATH. That is rpy2's installer, not pymer4; start the check
+    # for pymer4 itself from here.
+    echo "note: installing rpy2 ran the existing R (and its ~/.Rprofile)"
+    rm -f "$HOME/pymer4-ci-rprofile-ran"
+fi
+
 # Everything below runs outside the checkout so the installed wheel is what
 # gets imported, never the source tree
 cd "$WORK"
@@ -41,6 +51,37 @@ PY
 
 step "test_install() passes (first import downloads R)"
 "$PYTHON" -c "from pymer4 import test_install; test_install()"
+
+if [ "${EXISTING_R:-}" = "existing-R" ]; then
+    step "pymer4 ignores the R that is already installed"
+    EXISTING_R_HOME="$(Rscript --vanilla -e 'cat(R.home())')"
+    EXISTING_R_LIBRARY="$(Rscript --vanilla -e 'cat(path.expand(Sys.getenv("R_LIBS_USER")))')"
+    "$PYTHON" - "$EXISTING_R_HOME" "$EXISTING_R_LIBRARY" <<'PY'
+import os
+import sys
+
+import pymer4  # noqa: F401
+import rpy2.robjects as ro
+from pymer4 import r_startup
+
+existing_r_home, existing_r_library = (os.path.realpath(path) for path in sys.argv[1:])
+pymer4_r_home = os.path.realpath(ro.r("R.home()")[0])
+library_paths = [os.path.realpath(path) for path in ro.r(".libPaths()")]
+lme4_version = ro.r("as.character(packageVersion('lme4'))")[0]
+print("existing R:  ", existing_r_home)
+print("pymer4's R:  ", pymer4_r_home)
+print("libraries:   ", library_paths)
+print("lme4 version:", lme4_version)
+
+assert pymer4_r_home == os.path.realpath(r_startup.R_HOME)
+assert pymer4_r_home != existing_r_home
+assert not pymer4_r_home.startswith(existing_r_home + os.sep)
+assert existing_r_library not in library_paths
+# the personal library holds a broken lme4 0.0.1
+assert lme4_version != "0.0.1"
+assert ro.r("Sys.getenv('PYMER4_CI_LEAKED_RENVIRON')")[0] == ""
+PY
+fi
 
 step "Works when other compiled libraries are imported before pymer4"
 # On Linux these load the system's C++ runtime first; pymer4's R must still
@@ -69,7 +110,7 @@ PYMER4_CACHE_DIR="$WORK/marimo-cache" \
 grep -q "$EXPECTED" "$WORK/marimo.html"
 
 step "marimo sandbox: each run gets a fresh environment but shares one R"
-BUILT_VERSION="$("$PYTHON" -c "import pymer4; print(pymer4.__version__)")"
+BUILT_VERSION="$("$PYTHON" -c "from importlib.metadata import version; print(version('pymer4'))")"
 export UV_FIND_LINKS="$WORK/dist"
 export PYMER4_CACHE_DIR="$WORK/sandbox-cache"
 for run in first second; do

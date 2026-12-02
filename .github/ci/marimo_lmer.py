@@ -14,7 +14,8 @@ app = marimo.App()
 
 @app.cell
 def _():
-    import pymer4
+    from importlib.metadata import version
+
     from pymer4 import load_dataset
     from pymer4.models import lmer
 
@@ -22,7 +23,7 @@ def _():
     model.fit()
     days_estimate = model.result_fit["estimate"][1]
     print(f"PYMER4_OK {days_estimate:.3f}")
-    print(f"PYMER4_VERSION {pymer4.__version__}")
+    print(f"PYMER4_VERSION {version('pymer4')}")
     return
 
 
