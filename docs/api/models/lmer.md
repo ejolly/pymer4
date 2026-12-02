@@ -85,7 +85,7 @@ These methods are essential for working *categorical predictors* (factors), cust
 
 ```
 
-## Auxillary Methods
+## Auxiliary Methods
 
 Helper methods for more advanced functionality and debugging
 

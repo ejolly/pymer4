@@ -98,7 +98,7 @@ Wraps functionality from the [`tibble`](https://tibble.tidyverse.org/) library
 
 ## `bridge`
 
-This is a special module that helps with converting between R and Python datatypes. It's particularly useful if you want to try to add [additional features](../contributing/extending.ipynb) to `pymer4`
+This is a special module that helps with converting between R and Python datatypes. It's particularly useful if you want to try to add [additional features](../development/extending.ipynb) to `pymer4`
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.bridge

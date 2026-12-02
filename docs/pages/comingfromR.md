@@ -19,7 +19,7 @@ Pymer4 is *not* a reimplementation of R's models — it's a Python interface to 
 | Model fit statistics | `broom/broom.mixed::glance()`, `performance::model_performance()` | `.result_fit_stats` |
 | Model predictions, residuals, etc | `broom/broom.mixed::augment()` | `.data` gains extra cols after using `.fit()` |
 | ANOVA (Type-III, Type-I) | `emmeans::joint_tests()`, `stats::anova()` | `.anova()`, `.anova(auto_ss_3=False)` |
-| Marginal effects estimation and comparison | `emmeans::emmeans()`, `emtrends()`, `contrasts()`, `refgrid()` | `.emmeans()`, `.empredict()` |
+| Marginal effects estimation and comparison | `emmeans::emmeans()`, `emtrends()`, `contrasts()`, `ref_grid()` | `.emmeans()`, `.empredict()` |
 
 ## Side-by-Side Examples
 
@@ -55,9 +55,9 @@ from pymer4.models import lm
 mtcars = load_dataset('mtcars')
 
 # Create model
-model = lm("mpg ~ wt * cyl", data=data)
+model = lm("mpg ~ wt * cyl", data=mtcars)
 
-# Conver variable to factor
+# Convert variable to factor
 model.set_factors("cyl") 
 
 # Center a predictor
@@ -67,7 +67,7 @@ model.set_transforms({"wt": "center"})
 model.fit()
 
 # Change the default contrasts and refit
-model.set_contrasts({'wt': 'contr.sum'})
+model.set_contrasts({'cyl': 'contr.sum'})
 model.fit()
 ```
 :::
@@ -98,7 +98,7 @@ tidy(model, conf.int = TRUE)
 augment(model)
 
 # Type-III ANOVA
-joint.tests(model)
+joint_tests(model)
 
 # Model fit metrics
 model_performance(model)
@@ -108,7 +108,7 @@ model_performance(model)
 :::{tab-item} Python
 ```python
 # Fit model
-model = lm("mpg ~ wt * cyl", data=data)
+model = lm("mpg ~ wt * cyl", data=mtcars)
 model.fit()
 
 # Standard R summary
@@ -177,20 +177,22 @@ bootstrap_model(model)
 :::{tab-item} Python
 ```python
 # Load data
+from pymer4 import load_dataset
+from pymer4.models import lmer
 sleepstudy = load_dataset("sleep")
 
 # Fit model
-model =.lmer("Reaction ~ Days + (Days | Subject)", data=sleepstudy)
+model = lmer("Reaction ~ Days + (Days | Subject)", data=sleepstudy)
 # Print all-inclusive summary after fit
 model.fit(summary=True)
 
 # Params saved for you
 model.params
 
-# BLUPs
+# BLUPs: each group's coefficients, i.e. R's coef(model), not fixef(model)
 model.fixef
 
-# RFX
+# Random effects, i.e. R's ranef(model)
 model.ranef
 
 # Variances
@@ -238,7 +240,7 @@ emmeans(model, pairwise ~ cyl | wt)
 :::{tab-item} Python
 ```python
 # Fit model
-model = lm("mpg ~ wt * cyl", data=data)
+model = lm("mpg ~ wt * cyl", data=mtcars)
 model.set_factors("cyl")
 model.fit()
 

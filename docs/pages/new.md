@@ -2,7 +2,7 @@
 
 *You can checkout the [development roadmap on Github](https://github.com/users/ejolly/projects/1/views/1?query=sort%3Aupdated-desc+is%3Aopen)*
 
-## 0.9.3 (unreleased)
+## 0.9.3 (Dec '26)
 
 ### New
 
@@ -15,7 +15,7 @@ All model classes gain the following new private attributes for convenience:
 
 ### Fixes
 
-- [#153](https://github.com/ejolly/pymer4/issues/153) all models now properly support R keyword arguments at initialization time, which is most useful for controlling REML vs ML estimation in `lmer4` models, i.e. `lmer('y~x + (1|x)', data=data, REML=False)`  
+- [#153](https://github.com/ejolly/pymer4/issues/153) all models now properly support R keyword arguments at initialization time, which is most useful for controlling REML vs ML estimation in `lmer` models, i.e. `lmer('y ~ x + (1|group)', data=data, REML=False)`  
 - [#152](https://github.com/ejolly/pymer4/issues/152) `lmer.fit()` and `glmer.fit()` document every supported `conf_method` and raise a clear error for unsupported ones; summary tables report the confidence-interval method actually used instead of always *parametric*; `glmer` docs cover the Laplace approximation and `nAGQ`
 - `fitted`, `resid`, `hat`, and other columns `.fit()` adds to `.data` now line up with the correct rows when data have missing values; rows that R drops get nulls
 - `lmer` and `glmer` models no longer fail when a factor predictor has missing values
@@ -35,7 +35,7 @@ All model classes gain the following new private attributes for convenience:
 
 ## 0.9.2 (May '25)
 
-## New
+### New
 
 - `skmer()` class that acts as a `scikit-learn` `Estimator`. See the [api](../api/models/skmer.md) for usage examples
 - Models have additional `.result_fit_stats` from `performance::model_performance()`, including [variance partitioning](../tutorials/03_lmms.ipynb#variance-partitioning) of multi-level models
@@ -66,7 +66,7 @@ As of this version, `pymer4` is now *only* installable via `conda` following the
 - Much more extensive testing
 - Replaced bespoke code with "battle-tested" implementations of helper and utility functions in different R libaries (e.g. `broom`, `insight`, `parameters`)
 - Switched `setup.py` and `requirements.txt/requirements-dev.txt` to `pyproject.toml`
-- Switched over to [Pixi.sh](../contributing/developing.md#development-tooling) for development-tooling and Github Actions
+- Switched over to [Pixi.sh](../development/design.md#development-tooling) for development-tooling and Github Actions
 - Switched documentation from `sphinx` to `jupyterbook`
 - Switched project linting from `black` to `ruff`
 - Exclusively create `noarch` builds for conda
