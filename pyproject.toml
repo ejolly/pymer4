@@ -19,7 +19,21 @@ classifiers = [
 ]
 keywords = ["statistics", "multi-level-modeling", "regression", "analysis"]
 
-dependencies = []
+# Keep in sync with the non-R entries of [tool.pixi.dependencies];
+# pymer4/tests/test_packaging.py checks this
+dependencies = [
+    "rpy2>=3.5.11,<4",
+    "pyarrow>=19.0.1,<26",
+    "great_tables>=0.14.0,<2",
+    "numpy>=2.2.6,<3",
+    "polars>=1.44.2,<3",
+    "joblib>=1.5.0,<2",
+    "pandas>=2.2.3,<4",
+    "scikit-learn>=1.6.1,<2",
+    "formulae>=0.5.4,<0.10",
+    # pip installs only: downloads pymer4's private R from conda-forge on first import
+    "py-rattler>=0.29,<0.30",
+]
 
 [project.urls]
 Homepage = "http://eshinjolly.com/pymer4/"
@@ -36,6 +50,11 @@ package-data = {"pymer4" = ["resources/*"]}
 
 [tool.setuptools.dynamic]
 version = {attr = "pymer4.version.__version__"}
+
+[tool.pytest.ini_options]
+markers = [
+    "provision: downloads a real managed R; runs only when PYMER4_TEST_PROVISION=1",
+]
 
 [tool.ruff]
 exclude = ["*.ipynb"]
@@ -65,7 +84,11 @@ r-parameters = ">=0.26.0,<0.30"
 r-performance = ">=0.14.0,<0.21"
 r-insight = ">=1.3.0,<2"
 rpy2 = ">=3.5.11,<4"
-r-tidyverse = ">=2.0.0,<3"
+r-dplyr = ">=1.2.1,<2"
+r-tidyr = ">=1.3.2,<2"
+r-purrr = ">=1.2.2,<2"
+r-stringr = ">=1.6.0,<2"
+r-tibble = ">=3.3.1,<4"
 r-broom = ">=1.0.7,<2"
 "r-broom.mixed" = ">=0.2.9.6,<0.3"
 # polars needs pyarrow to convert to and from pandas for rpy2, but doesn't install it
@@ -90,6 +113,8 @@ altair = ">=5.5.0,<6"
 scipy = ">=1.15.2,<2"
 seaborn = ">=0.13.2,<0.14"
 ipykernel = ">=6.29.5,<7"
+# Match the bound in [project] dependencies; conda-build would otherwise pin an older one
+py-rattler = ">=0.29,<0.30"
 
 [tool.pixi.feature.dev.tasks]
 lint = "ruff check"

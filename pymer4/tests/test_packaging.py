@@ -1,0 +1,63 @@
+"""Checks that the pip and conda dependency declarations in pyproject.toml agree."""
+
+import tomllib
+from pathlib import Path
+
+import pytest
+from rpy2.robjects.packages import importr
+
+from pymer4.r_env import REQUIRED_R_PACKAGES
+
+PYPROJECT_PATH = Path(__file__).parents[2] / "pyproject.toml"
+PIP_ONLY_DEPENDENCIES = {"py-rattler": ">=0.29,<0.30"}
+
+
+def normalize(name):
+    """PyPI and conda spell some names differently (great_tables vs great-tables)."""
+    return name.lower().replace("_", "-")
+
+
+@pytest.fixture(scope="module")
+def pyproject():
+    if not PYPROJECT_PATH.exists():
+        pytest.skip("pyproject.toml is only available in a source checkout")
+    return tomllib.loads(PYPROJECT_PATH.read_text())
+
+
+def split_requirement(requirement):
+    """Split 'polars>=1.44.2,<3' into ('polars', '>=1.44.2,<3')."""
+    for position, character in enumerate(requirement):
+        if character in "<>=!~":
+            return requirement[:position].strip(), requirement[position:].strip()
+    return requirement.strip(), ""
+
+
+def test_pip_dependencies_mirror_pixi_python_dependencies(pyproject):
+    pixi_dependencies = {
+        normalize(name): bounds
+        for name, bounds in pyproject["tool"]["pixi"]["dependencies"].items()
+        if not name.startswith("r-")
+    }
+    pip_dependencies = {}
+    for requirement in pyproject["project"]["dependencies"]:
+        name, bounds = split_requirement(requirement)
+        pip_dependencies[normalize(name)] = bounds
+
+    for name, bounds in PIP_ONLY_DEPENDENCIES.items():
+        assert pip_dependencies.pop(name) == bounds
+    assert pip_dependencies == pixi_dependencies
+
+
+def test_tidyverse_dropped_and_core_packages_declared(pyproject):
+    pixi_dependencies = pyproject["tool"]["pixi"]["dependencies"]
+    assert "r-tidyverse" not in pixi_dependencies
+    for package in ("dplyr", "tidyr", "purrr", "stringr", "tibble"):
+        assert f"r-{package}" in pixi_dependencies
+
+
+def test_required_r_packages_load():
+    assert "tidyverse" not in REQUIRED_R_PACKAGES
+    for package in ("dplyr", "tidyr", "purrr", "stringr", "tibble"):
+        assert package in REQUIRED_R_PACKAGES
+    for package in REQUIRED_R_PACKAGES:
+        importr(package)

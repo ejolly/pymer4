@@ -2,7 +2,6 @@
 {% set pyproject = load_file_data('../pyproject.toml', from_recipe_dir=True) %}
 {% set project = pyproject.get('project', {}) %}
 {% set min_python = project.get('requires-python') %}
-{% set pip_deps = project.get('dependencies', []) %}
 {% set conda_deps = pyproject.get('tool', {}).get('pixi', {}).get('dependencies', []) %}
 {% set name = project.get('name')%}
 {% set version_match = load_file_regex(
@@ -37,11 +36,6 @@ requirements:
     {% for dep, ver in conda_deps.items() %}
     - {{ dep }} {{ ver }}
     {% endfor %}
-    {% if pip_deps %}
-    {% for dep in pip_deps %}
-    - {{ dep.lower() }}
-    {% endfor %}
-    {% endif %}
 
 test:
   imports:

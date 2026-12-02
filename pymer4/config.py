@@ -2,6 +2,7 @@ from rpy2.situation import get_r_home
 from rpy2.robjects.packages import importr
 from .models import lm
 from .io import load_dataset
+from .r_env import REQUIRED_R_PACKAGES
 
 installed_packages = importr("utils").installed_packages
 
@@ -15,14 +16,7 @@ def Rhome():
 
 def check_rlibs():
     """Check that the required R packages are installed"""
-    required = (
-        "lmerTest",
-        "emmeans",
-        "tidyverse",
-        "broom",
-        "broom.mixed",
-        "report",
-    )
+    required = REQUIRED_R_PACKAGES
     libs = [lib for lib in installed_packages() if isinstance(lib, str)]
     missing_libs = []
     for required_lib in required:
