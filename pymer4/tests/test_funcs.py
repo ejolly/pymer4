@@ -185,3 +185,13 @@ def test_model_params(sleep):
     lmm_params = ts.model_params(lmm, effects="fixed")
     log_lmm_params = ts.model_params(log_lmm, effects="fixed", ci_method="wald")
     assert lmm_params.shape == log_lmm_params.shape
+
+
+def test_R2numpy_copies_values():
+    """Arrays converted from R own their memory instead of viewing memory R can free,
+    which made predictions intermittently come back as zeros."""
+    import rpy2.robjects as ro
+
+    arr = ts.R2numpy(ro.FloatVector([1.5, 3.0, 4.5]))
+    assert arr.flags.owndata
+    assert arr.tolist() == [1.5, 3.0, 4.5]

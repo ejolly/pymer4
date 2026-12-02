@@ -179,9 +179,13 @@ def numpy2R(arr):
 
 
 def R2numpy(rarr):
-    """Local conversion of R array to numpy as recommended by rpy2"""
+    """Local conversion of R array to numpy as recommended by rpy2.
+
+    Copies the values: ``np.asarray()`` would return a view of memory that R owns,
+    which R can free once the R object is no longer referenced.
+    """
     if not isinstance(rarr, np.ndarray):
-        return np.asarray(rarr)
+        return np.array(rarr)
     return rarr
 
 
