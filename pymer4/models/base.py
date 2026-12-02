@@ -312,7 +312,8 @@ class model(object):
 
         if not isinstance(v, (list, np.ndarray)):
             v = [v]
-        transform = self.transformed.get(k, None)
+        # .transformed is None until set_transforms() is called
+        transform = self.transformed.get(k, None) if self.transformed else None
         if transform == "center":
             v = np.array(v) - self.data[f"{k}_orig"].mean()
         elif transform == "scale":

@@ -20,6 +20,7 @@ All model classes gain the following new private attributes for convenience:
 - refitting a model replaces the columns it added to `.data` instead of keeping those from the previous fit
 - factors now always reach R as *unordered*; recent `polars` versions made them ordered, which silently switched R to polynomial contrasts
 - `set_factors()` and `unset_factors()` work with missing values and recent `polars` versions
+- `.emmeans(at=...)` no longer fails on models that never had `set_transforms()` called
 
 ### Development
 
