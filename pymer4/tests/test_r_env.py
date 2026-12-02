@@ -169,3 +169,259 @@ def test_cache_path_with_whitespace_is_rejected(tmp_path, monkeypatch):
 
 def test_setup_error_is_an_import_error():
     assert issubclass(r_env.RSetupError, ImportError)
+
+
+# --- Provisioning the managed R ---
+
+
+def test_first_call_provisions_and_prints_one_notice(no_env_r, fake_install, capsys):
+    r_home, is_managed = r_env.ensure_r()
+
+    prefix = r_env.managed_r_prefix()
+    assert is_managed is True
+    assert r_home == prefix / "lib" / "R"
+    assert fake_install == [prefix]
+    assert (prefix / r_env.COMPLETE_MARKER).exists()
+    expected_notice = (
+        f"pymer4: downloading R ({r_env.download_size_mb()} MB, one time) to {prefix}\n"
+    )
+    assert capsys.readouterr().err == expected_notice
+
+
+def test_second_call_does_not_provision(no_env_r, fake_install, capsys):
+    r_env.ensure_r()
+    capsys.readouterr()
+
+    r_home, is_managed = r_env.ensure_r()
+
+    assert len(fake_install) == 1
+    assert is_managed is True
+    assert r_home == r_env.managed_r_prefix() / "lib" / "R"
+    assert capsys.readouterr().err == ""
+
+
+def test_download_size_comes_from_the_lock():
+    records = r_env.locked_records(r_env.current_platform())
+    expected = round(sum(record.size for record in records) / 1e6)
+    assert r_env.download_size_mb() == expected
+    assert 200 < expected < 800
+
+
+def test_partial_prefix_is_replaced(no_env_r, fake_install):
+    prefix = r_env.managed_r_prefix()
+    (prefix / "lib").mkdir(parents=True)
+    (prefix / "lib" / "leftover").write_text("from an interrupted install")
+
+    r_env.ensure_r()
+
+    assert fake_install == [prefix]
+    assert not (prefix / "lib" / "leftover").exists()
+    assert (prefix / r_env.COMPLETE_MARKER).exists()
+
+
+def test_stale_lock_file_does_not_block(no_env_r, fake_install):
+    no_env_r.mkdir()
+    (no_env_r / f"r-{r_env.lock_id()}.lock").write_text("")
+
+    r_env.ensure_r()
+
+    assert len(fake_install) == 1
+
+
+def test_failed_install_raises_and_leaves_nothing(no_env_r, monkeypatch):
+    def failing_install(prefix):
+        (prefix / "lib").mkdir(parents=True)
+        raise OSError("boom")
+
+    monkeypatch.setattr(r_env, "_install_from_lock", failing_install)
+    prefix = r_env.managed_r_prefix()
+
+    with pytest.raises(r_env.RSetupError) as error:
+        r_env.ensure_r()
+
+    message = str(error.value)
+    assert "boom" in message
+    assert f"{r_env.download_size_mb()} MB" in message
+    assert str(prefix) in message
+    assert not prefix.exists()
+
+
+def test_interrupted_install_leaves_nothing(no_env_r, monkeypatch):
+    def interrupted_install(prefix):
+        (prefix / "lib").mkdir(parents=True)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(r_env, "_install_from_lock", interrupted_install)
+
+    with pytest.raises(KeyboardInterrupt):
+        r_env.ensure_r()
+
+    assert not r_env.managed_r_prefix().exists()
+
+
+def test_unwritable_cache_raises(no_env_r, fake_install, tmp_path, monkeypatch):
+    read_only = tmp_path / "read-only"
+    read_only.mkdir()
+    read_only.chmod(0o500)
+    monkeypatch.setenv("PYMER4_CACHE_DIR", str(read_only / "cache"))
+    try:
+        with pytest.raises(r_env.RSetupError, match="read-only"):
+            r_env.ensure_r()
+    finally:
+        read_only.chmod(0o700)
+    assert fake_install == []
+
+
+def test_insufficient_disk_space_raises_before_install(
+    no_env_r, fake_install, monkeypatch, capsys
+):
+    from collections import namedtuple
+
+    usage = namedtuple("usage", "total used free")
+    one_hundred_mb = 100 * 1000 * 1000
+    monkeypatch.setattr(
+        "shutil.disk_usage", lambda path: usage(10**12, 10**12, one_hundred_mb)
+    )
+
+    with pytest.raises(r_env.RSetupError) as error:
+        r_env.ensure_r()
+
+    message = str(error.value)
+    assert "100 MB" in message
+    assert f"{4 * r_env.download_size_mb()} MB" in message
+    assert fake_install == []
+    assert capsys.readouterr().err == ""
+
+
+def test_async_work_runs_inside_a_running_event_loop():
+    import asyncio
+
+    async def answer():
+        return 42
+
+    async def notebook_cell():
+        return r_env._run_async(answer)
+
+    assert asyncio.run(notebook_cell()) == 42
+    assert r_env._run_async(answer) == 42
+
+
+def test_async_work_propagates_errors():
+    async def fails():
+        raise ValueError("from the coroutine")
+
+    with pytest.raises(ValueError, match="from the coroutine"):
+        r_env._run_async(fails)
+
+
+def test_env_r_never_provisions(tmp_path, monkeypatch, fake_install):
+    r_home = make_fake_r_home(tmp_path)
+    monkeypatch.setattr("sys.prefix", str(tmp_path))
+    monkeypatch.setenv("PYMER4_CACHE_DIR", str(tmp_path / "cache"))
+
+    assert r_env.ensure_r() == (r_home, False)
+    assert fake_install == []
+    assert not (tmp_path / "cache").exists()
+
+
+def test_env_r_missing_packages_raises_without_fallback(
+    tmp_path, monkeypatch, fake_install
+):
+    make_fake_r_home(tmp_path, packages=["lme4"])
+    monkeypatch.setattr("sys.prefix", str(tmp_path))
+    monkeypatch.setenv("PYMER4_CACHE_DIR", str(tmp_path / "cache"))
+
+    with pytest.raises(r_env.RSetupError) as error:
+        r_env.ensure_r()
+
+    message = str(error.value)
+    assert "broom.mixed" in message
+    assert "conda install -c conda-forge" in message
+    assert "r-broom.mixed" in message
+    assert "r-lmertest" in message
+    assert fake_install == []
+
+
+# --- Real downloads (run with PYMER4_TEST_PROVISION=1) ---
+
+
+@pytest.fixture(scope="module")
+def real_managed_r(tmp_path_factory):
+    """Download a real managed R once, from inside a running event loop the
+    way a notebook would."""
+    import asyncio
+    import os
+
+    cache = tmp_path_factory.mktemp("real-cache")
+    previous = os.environ.get("PYMER4_CACHE_DIR")
+    os.environ["PYMER4_CACHE_DIR"] = str(cache)
+
+    async def notebook_cell():
+        return r_env.provision()
+
+    try:
+        r_home = asyncio.run(notebook_cell())
+        yield r_home
+    finally:
+        if previous is None:
+            del os.environ["PYMER4_CACHE_DIR"]
+        else:
+            os.environ["PYMER4_CACHE_DIR"] = previous
+
+
+@pytest.mark.provision
+def test_installed_packages_match_lock(real_managed_r):
+    from rattler import PrefixRecord
+
+    prefix = real_managed_r.parent.parent
+    installed = set()
+    for metadata_file in (prefix / "conda-meta").glob("*.json"):
+        record = PrefixRecord.from_path(metadata_file)
+        installed.add((record.name.normalized, str(record.version), record.build))
+
+    locked = {
+        (record.name.normalized, str(record.version), record.build)
+        for record in r_env.locked_records(r_env.current_platform())
+    }
+    assert installed == locked
+
+
+@pytest.mark.provision
+def test_managed_r_has_required_packages_and_no_download_cache(real_managed_r):
+    assert r_env.missing_r_packages(real_managed_r) == []
+    assert (real_managed_r / "bin" / "R").exists()
+    cache = real_managed_r.parent.parent.parent
+    leftovers = [path.name for path in cache.iterdir() if path.name.startswith("pkgs-")]
+    assert leftovers == []
+
+
+@pytest.mark.provision
+def test_four_concurrent_processes_share_one_managed_r(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    from conftest import load_r_env_snippet
+
+    code = load_r_env_snippet() + "print(r_env.provision())\n"
+    environment = {**os.environ, "PYMER4_CACHE_DIR": str(tmp_path)}
+    processes = [
+        subprocess.Popen(
+            [sys.executable, "-c", code],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(4)
+    ]
+    results = [process.communicate() for process in processes]
+
+    assert [process.returncode for process in processes] == [0, 0, 0, 0]
+    r_homes = {stdout.strip() for stdout, _ in results}
+    assert len(r_homes) == 1
+    notices = [stderr for _, stderr in results if "pymer4: downloading R" in stderr]
+    assert len(notices) == 1
+    managed = [path for path in tmp_path.iterdir() if path.is_dir()]
+    assert len(managed) == 1
+    assert (managed[0] / r_env.COMPLETE_MARKER).exists()

@@ -8,11 +8,14 @@ pymer4 only ever uses one of two R installations:
 This module must not import ``rpy2``: it runs before R is started.
 """
 
+import asyncio
+import fcntl
 import hashlib
 import os
 import platform
+import shutil
 import sys
-from importlib import resources
+import threading
 from pathlib import Path
 
 # R packages pymer4 loads, plus the tidyverse packages users can rely on in
@@ -36,7 +39,7 @@ REQUIRED_R_PACKAGES = (
 
 # Exact conda-forge builds of R and its packages for each pip platform.
 # Regenerate with `pixi run r-lock`.
-LOCK_PATH = Path(str(resources.files("pymer4").joinpath("resources/r-lock.yml")))
+LOCK_PATH = Path(__file__).parent / "resources" / "r-lock.yml"
 
 # The lock is solved for this glibc version, so older Linux systems cannot run
 # the managed R. Keep in sync with VIRTUAL_PACKAGES in scripts/make_r_lock.py.
@@ -148,9 +151,9 @@ def managed_r_prefix():
 
 def current_platform():
     """This machine's conda platform name, e.g. ``"osx-arm64"``."""
-    from rattler import Platform
+    from rattler import Subdir
 
-    return str(Platform.current())
+    return str(Subdir.current())
 
 
 def check_platform_supported():
@@ -185,3 +188,151 @@ def check_platform_supported():
             "Set the PYMER4_CACHE_DIR environment variable to a folder whose "
             "path has no spaces."
         )
+
+
+# Free disk space required before downloading, as a multiple of the download
+# size: the unpacked R is about three times its download, and the downloaded
+# archives sit beside it until the install finishes
+DISK_SPACE_FACTOR = 4
+
+
+def download_size_mb():
+    """Size in MB of the one-time R download for this platform."""
+    records = locked_records(current_platform())
+    return round(sum(record.size for record in records) / 1e6)
+
+
+def _run_async(coroutine_function):
+    """Run an async function to completion and return its result.
+
+    Notebooks (Jupyter, marimo) already have an event loop running, where
+    ``asyncio.run`` is not allowed, so the work always runs on its own thread.
+    """
+    outcome = {}
+
+    def run():
+        try:
+            outcome["result"] = asyncio.run(coroutine_function())
+        except BaseException as error:
+            outcome["error"] = error
+
+    thread = threading.Thread(target=run, name="pymer4-r-setup")
+    thread.start()
+    thread.join()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["result"]
+
+
+def _install_from_lock(prefix):
+    """Download and install the locked R packages into ``prefix``.
+
+    This is the only function in pymer4 that uses the network.
+    """
+    from rattler import install
+
+    records = locked_records(current_platform())
+    # Keep rattler's download cache inside pymer4's own folder instead of its
+    # default location elsewhere in the home directory
+    package_cache = cache_dir() / f"pkgs-{lock_id()}"
+
+    async def install_records():
+        await install(
+            records=records,
+            target_prefix=prefix,
+            cache_dir=package_cache,
+            show_progress=False,
+        )
+
+    try:
+        _run_async(install_records)
+    finally:
+        # Installed files are copies or links, so the archives are no longer needed
+        shutil.rmtree(package_cache, ignore_errors=True)
+
+
+def provision():
+    """Make sure the managed R exists, downloading it if needed.
+
+    Safe to call from several processes at once: one downloads while the
+    others wait, then all use the same R.
+
+    Returns:
+        Path: the managed R's ``R_HOME``
+
+    Raises:
+        RSetupError: if this machine is unsupported or the download fails
+    """
+    check_platform_supported()
+    prefix = managed_r_prefix()
+    r_home = prefix / "lib" / "R"
+    marker = prefix / COMPLETE_MARKER
+    if marker.exists():
+        return r_home
+
+    size_mb = download_size_mb()
+    try:
+        cache_dir().mkdir(parents=True, exist_ok=True)
+        with open(cache_dir() / f"{prefix.name}.lock", "w") as lock_file:
+            # Blocks while another process installs; released when this file
+            # closes, including if the process dies
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            if marker.exists():
+                return r_home
+            if prefix.exists():
+                # Left behind by an install that never finished
+                shutil.rmtree(prefix)
+
+            needed_mb = DISK_SPACE_FACTOR * size_mb
+            free_mb = shutil.disk_usage(cache_dir()).free // 1_000_000
+            if free_mb < needed_mb:
+                raise OSError(
+                    f"not enough free disk space: {needed_mb} MB needed, "
+                    f"{free_mb} MB available"
+                )
+
+            print(
+                f"pymer4: downloading R ({size_mb} MB, one time) to {prefix}",
+                file=sys.stderr,
+                flush=True,
+            )
+            _install_from_lock(prefix)
+            marker.write_text("")
+    except BaseException as error:
+        shutil.rmtree(prefix, ignore_errors=True)
+        if not isinstance(error, Exception):
+            # e.g. KeyboardInterrupt: clean up but let it through unchanged
+            raise
+        raise RSetupError(
+            f"pymer4 could not set up its R: {error}. pymer4 needs a one-time "
+            f"download of about {size_mb} MB into {prefix}. Check your internet "
+            "connection and that the folder is writable, then import pymer4 again. "
+            "Set the PYMER4_CACHE_DIR environment variable to use a different folder."
+        ) from error
+    return r_home
+
+
+def ensure_r():
+    """Find or create the one R installation pymer4 will use.
+
+    Returns:
+        tuple[Path, bool]: the ``R_HOME`` to use, and whether it is the managed
+        R (True) or the conda/pixi environment's own R (False)
+
+    Raises:
+        RSetupError: if the environment's R lacks required packages, or the
+            managed R cannot be set up
+    """
+    r_home = env_r_home()
+    if r_home is None:
+        return provision(), True
+
+    missing = missing_r_packages(r_home)
+    if missing:
+        conda_names = " ".join(f"r-{name.lower()}" for name in missing)
+        raise RSetupError(
+            f"pymer4 found R in this environment ({r_home}) but these R packages "
+            f"are missing: {', '.join(missing)}. Install them with: "
+            f"conda install -c conda-forge {conda_names}"
+        )
+    return r_home, False
