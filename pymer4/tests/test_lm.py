@@ -307,8 +307,7 @@ def test_categorical_emmeans(poker, sleep):
     # Compare them to the actual cell means
     cell_means = (
         poker.group_by(["hand", "skill"])
-        .mean()
-        .drop("limit")
+        .agg(col("balance").mean())
         .sort(by=["hand", "skill"])
     )
     assert np.allclose(emms["emmean"].to_numpy(), cell_means["balance"].to_numpy())
@@ -335,7 +334,7 @@ def test_categorical_emmeans(poker, sleep):
     # Same but use cell means
     means = (
         poker.group_by("hand")
-        .mean()
+        .agg(col("balance").mean())
         .sort(by="hand")
         .select("balance")
         .to_numpy()
