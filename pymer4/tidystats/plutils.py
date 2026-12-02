@@ -96,15 +96,17 @@ def unmake_factors(df, factors: dict | None):
     if factors is None:
         return df
 
-    # Infer original types from factor dict
+    # Infer original types from factor dict. Enums must be cast to strings before
+    # numbers because polars doesn't allow casting Enums directly to numeric types
     compound_expression = []
     for factor, levels in factors.items():
+        as_string = col(factor).cast(String)
         if get_str_numeric_type(levels[0]) is float:
-            compound_expression.append(col(factor).cast(Float64))
+            compound_expression.append(as_string.cast(Float64))
         elif get_str_numeric_type(levels[0]) is int:
-            compound_expression.append(col(factor).cast(Int64))
+            compound_expression.append(as_string.cast(Int64))
         else:
-            compound_expression.append(col(factor).cast(String))
+            compound_expression.append(as_string)
     return df.with_columns(*compound_expression)
 
 

@@ -144,8 +144,13 @@ def convert_argkwarg_model(arg):
 def polars2R(df):
     """Local conversion of polars dataframe to R dataframe as recommended by rpy2"""
     if isinstance(df, pl.DataFrame):
+        pandas_df = df.to_pandas()
+        # polars converts Enums to *ordered* pandas categoricals, which would become
+        # ordered R factors with polynomial contrasts. pymer4 factors are unordered.
+        for name in pandas_df.select_dtypes("category").columns:
+            pandas_df[name] = pandas_df[name].cat.as_unordered()
         with localconverter(ro.default_converter + pandas2ri.converter):
-            data = ro.conversion.get_conversion().py2rpy(df.to_pandas())
+            data = ro.conversion.get_conversion().py2rpy(pandas_df)
         return data
     return df
 

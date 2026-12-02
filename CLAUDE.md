@@ -27,7 +27,7 @@ Single file/test: `pixi run pytest pymer4/tests/test_lmer.py::test_name`. Ad-hoc
 
 CI (`.github/workflows/pixi.yml`) runs lint → test-install → tests → docs-build → pip/conda builds on pushes/PRs to `main`. The docs build executes the tutorial notebooks, so API changes can break CI there even when tests pass.
 
-Add dependencies with `pixi add <pkg>` (conda-forge, incl. `r-*` packages) or `pixi add --feature dev <pkg>`; the conda recipe in `conda/meta.yaml` must stay in sync for releases. Required R packages are also listed in `pymer4/config.py:check_rlibs`.
+Add dependencies with `pixi add <pkg>` (conda-forge, incl. `r-*` packages) or `pixi add --feature dev <pkg>`. The conda recipe (`conda/meta.yaml`) reads its runtime requirements from `[tool.pixi.dependencies]`, so version bounds there also constrain what users get from conda. Required R packages are also listed in `pymer4/config.py:check_rlibs`.
 
 ## Architecture
 

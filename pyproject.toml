@@ -53,6 +53,9 @@ pymer4 = { path = ".", editable = true }
 
 [tool.pixi.dependencies]
 r-lmertest = ">=3.1_3,<4"
+# lme4 2.x breaks broom.mixed::tidy(conf.int=TRUE) for GLMMs with a dispersion
+# parameter (e.g. Gamma) as of broom.mixed 0.2.9.7
+r-lme4 = ">=1.1_37,<2"
 r-emmeans = ">=1.10.7,<2"
 rpy2 = ">=3.5.11,<4"
 r-tidyverse = ">=2.0.0,<3"
