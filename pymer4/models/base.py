@@ -1,13 +1,13 @@
 from ..tidystats.broom import glance, augment
-from ..tidystats.stats import model_matrix, anova
+from ..tidystats.stats import model_matrix, anova, dropped_rows
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import emmeans, emtrends, joint_tests, ref_grid
 from ..tidystats.easystats import report as report_, model_params, model_performance
 from ..tidystats.tables import anova_table
-from ..tidystats.plutils import join_on_common_cols, make_factors, unmake_factors
+from ..tidystats.plutils import make_factors, unmake_factors
 from ..tidystats.bridge import con2R
 from ..rfuncs import get_summary
-from polars import DataFrame, col
+from polars import DataFrame, Series, UInt32, col
 from rpy2.rinterface_lib import callbacks
 from rpy2.robjects.packages import importr
 from ..expressions import center, scale, zscore, rank
@@ -125,7 +125,6 @@ class model(object):
         self.fitted = False
         self.nboot = None
         self.conf_method = None
-        self.ci_type = None
         self.conf_level = None
         self.r_console = []
         self._init_kwargs = kwargs
@@ -272,13 +271,36 @@ class model(object):
         )
 
     def _get_fits_resids(self, type_predict):
-        """Updates `.data` with model predictions and residuals using broom's `augment` function."""
-        self.data = join_on_common_cols(self.data, augment(self.r_model))
-        # Make predictions on the response scale rather that relying on
-        # augment()'s kwarg which doesn't work for glmer models
-        self.data = self.data.with_columns(
-            fitted=self.predict(self.data, type_predict=type_predict)
+        """Updates `.data` with model predictions and residuals using broom's `augment` function. Rows R dropped because of missing values get nulls."""
+        # Remove columns added by a previous fit so they're replaced, not kept
+        if self._augmented_cols:
+            self.data = self.data.drop(self._augmented_cols, strict=False)
+        augmented = augment(self.r_model)
+        self._augmented_cols = [
+            c for c in augmented.columns if c not in self.data.columns
+        ]
+
+        # R drops rows with missing values, so augment() only returns rows used in
+        # the fit. Match them to rows of .data by row number; dropped rows get nulls
+        used_rows = np.setdiff1d(
+            np.arange(self.data.height), dropped_rows(self.r_model)
         )
+        augmented = augmented.select(self._augmented_cols).with_columns(
+            _row=Series(used_rows, dtype=UInt32)
+        )
+        self.data = (
+            self.data.with_row_index("_row")
+            .join(augmented, on="_row", how="left", maintain_order="left")
+            .drop("_row")
+        )
+        # Make predictions on the response scale rather than relying on augment()'s
+        # kwarg, which doesn't work for glmer models. Only predict rows used in the
+        # fit: lme4's predict() fails on new data with missing factor values
+        fitted = np.full(self.data.height, np.nan)
+        fitted[used_rows] = self.predict(
+            self.data[used_rows], type_predict=type_predict
+        )
+        self.data = self.data.with_columns(fitted=Series(fitted).fill_nan(None))
 
     def _get_design(self):
         """Sets `.design_matrix` using `stats` `model_matrix` function."""
@@ -290,7 +312,8 @@ class model(object):
 
         if not isinstance(v, (list, np.ndarray)):
             v = [v]
-        transform = self.transformed.get(k, None)
+        # .transformed is None until set_transforms() is called
+        transform = self.transformed.get(k, None) if self.transformed else None
         if transform == "center":
             v = np.array(v) - self.data[f"{k}_orig"].mean()
         elif transform == "scale":

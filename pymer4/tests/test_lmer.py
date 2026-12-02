@@ -98,6 +98,10 @@ def test_lmm_conf_methods(sleep):
     assert len(lmm.fixef.keys()) == 2
     assert len(lmm.ranef.keys()) == 2
 
+    # Unsupported methods fail before calling R with a clear error
+    with pytest.raises(ValueError, match="conf_method must be one of"):
+        lmm.fit(conf_method="parametric")
+
 
 def test_lmm_logging(sleep, capsys):
     # By default we log and display all R messages
@@ -319,12 +323,40 @@ def test_reml_ml(sleep):
     assert "REML" not in ml._report
 
 
-@pytest.mark.skip(reason="lmer control options are WIP")
 def test_control_options(sleep):
-    from pymer4.tidystats.lmerTest import lmer_control
+    """Control options set at initialization reach lme4, as a dict or lmer_control()."""
+    import rpy2.robjects as ro
+    from pymer4.tidystats import lmer_control
 
-    model = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
-    control = lmer_control(
-        optimizer="Nelder_Mead", optCtrl={"FtolAbs": 1e-8, "XtolRel": 1e-8}
+    optimizer = ro.r("function(m) m@optinfo$optimizer")
+    ftol = ro.r("function(m) m@optinfo$control$FtolAbs")
+    formula = "Reaction ~ Days + (Days | Subject)"
+
+    default = lmer(formula, data=sleep)
+    default.fit()
+    assert optimizer(default.r_model)[0] == "nloptwrap"
+
+    from_dict = lmer(
+        formula,
+        data=sleep,
+        control={"optimizer": "Nelder_Mead", "optCtrl": {"FtolAbs": 1e-8}},
     )
-    model.fit(control=control)
+    from_dict.fit()
+    assert optimizer(from_dict.r_model)[0] == "Nelder_Mead"
+    assert ftol(from_dict.r_model)[0] == 1e-8
+    # Refitting keeps the same options
+    from_dict.fit(conf_method="wald")
+    assert optimizer(from_dict.r_model)[0] == "Nelder_Mead"
+
+    from_func = lmer(
+        formula,
+        data=sleep,
+        control=lmer_control(optimizer="Nelder_Mead", optCtrl={"FtolAbs": 1e-8}),
+    )
+    from_func.fit()
+    assert optimizer(from_func.r_model)[0] == "Nelder_Mead"
+    assert np.allclose(from_func.params["estimate"], from_dict.params["estimate"])
+
+    # Control options passed to .fit() would be silently ignored, so they're an error
+    with pytest.raises(TypeError, match="when creating the model"):
+        default.fit(control={"optimizer": "bobyqa"})

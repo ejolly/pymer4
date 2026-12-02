@@ -15,6 +15,7 @@
 from pymer4 import load_dataset
 from pymer4.models import skmer
 from sklearn.metrics import r2_score
+from sklearn.model_selection import train_test_split
 
 # Prepare data sklearn style
 penguins = load_dataset('penguins')
@@ -48,8 +49,7 @@ r2_score(y_test, preds)
 ```python
 from pymer4 import load_dataset
 from pymer4.models import skmer
-from sklearn.metrics import r2_score
-from sklearn.model_selection import LeaveOneGroupOut
+from sklearn.model_selection import LeaveOneGroupOut, cross_val_score
 
 # Prepare data sklearn style
 penguins = load_dataset('penguins')
@@ -60,12 +60,12 @@ X_with_group = penguins[["bill_length_mm", "species"]].to_numpy()
 y = penguins["flipper_length_mm"].to_numpy()
 
 # This is for the cross-validator to know how to split up the data
-groups = pengins[['species']].to_numpy()
+groups = penguins['species'].to_numpy()
 
 lmm = skmer("flipper_length_mm ~ bill_length_mm + (bill_length_mm | species)")
 
 # Out-of-sample r2 per species
-scores = cross_val_score(lmm, X_with_group, y, cv=LeaveOneGroupOut(), groups=group)
+scores = cross_val_score(lmm, X_with_group, y, cv=LeaveOneGroupOut(), groups=groups)
 ```
 
 

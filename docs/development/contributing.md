@@ -20,7 +20,13 @@ Fork the `main` branch on github, clone your fork, and install the development d
   ```
 ## 2. Make code changes and test them
 
-After editing any files with your changes you can run use a variety of pixi tasks defined in the `pyproject.toml` file to perform common development tasks:
+After you make changes, use the pixi tasks defined in `pyproject.toml` to lint, test, and build docs.
+
+Before you open a pull request, run the linter and the full test suite:
+
+```bash
+pixi run ok
+```
 
 Run the full test-suite with 
 
@@ -73,5 +79,5 @@ New documentation can be created by:
 - Adding new markdown files to `docs/` to create new pages
 - Adding new jupyter notebooks to `docs/tutorials/` to create new tutorials
 - Adding an `eval-rst` block to auto-generate any new API documentation (see existing)
-- Adding the filename(s) to the `nav` section of `docs/_toc.yml`
-- Using `pixi run doc-build` and `pixi run docs-preview` to preview changes
+- Adding the filename(s) to the `chapters` of a part in `docs/_toc.yml`
+- Using `pixi run docs-build` and `pixi run docs-preview` to preview changes

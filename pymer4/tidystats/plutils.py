@@ -44,7 +44,11 @@ def get_str_numeric_type(x):
 
 
 def join_on_common_cols(df1, df2):
-    """Join two polars DataFrames on common columns"""
+    """Combine two polars DataFrames side by side, keeping ``df1``'s version of any columns they share. Both must have the same rows in the same order."""
+    if df1.height != df2.height:
+        raise ValueError(
+            f"Can't combine DataFrames with different numbers of rows ({df1.height} and {df2.height})"
+        )
     common_cols = list(set(df1.columns).intersection(set(df2.columns)))
     result_df = concat([df1, df2.drop(common_cols)], how="horizontal")
     return result_df
@@ -69,7 +73,7 @@ def make_factors(
 
     if isinstance(factors_and_levels, list):
         factors_and_levels = {
-            factor: df[factor].unique().cast(String).sort().to_list()
+            factor: df[factor].drop_nulls().unique().cast(String).sort().to_list()
             for factor in factors_and_levels
         }
 
@@ -96,15 +100,17 @@ def unmake_factors(df, factors: dict | None):
     if factors is None:
         return df
 
-    # Infer original types from factor dict
+    # Infer original types from factor dict. Enums must be cast to strings before
+    # numbers because polars doesn't allow casting Enums directly to numeric types
     compound_expression = []
     for factor, levels in factors.items():
+        as_string = col(factor).cast(String)
         if get_str_numeric_type(levels[0]) is float:
-            compound_expression.append(col(factor).cast(Float64))
+            compound_expression.append(as_string.cast(Float64))
         elif get_str_numeric_type(levels[0]) is int:
-            compound_expression.append(col(factor).cast(Int64))
+            compound_expression.append(as_string.cast(Int64))
         else:
-            compound_expression.append(col(factor).cast(String))
+            compound_expression.append(as_string)
     return df.with_columns(*compound_expression)
 
 

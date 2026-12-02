@@ -9,18 +9,18 @@ lib_stats = importr("stats")
 
 
 class glmer(lmer):
-    """Generalized linear mixed effects model estimated via ML/REML. Inherits from ``lmer``.
+    """Generalized linear mixed effects model estimated via Maximum Likelihood. Inherits from ``lmer``.
 
-    This class implements generalized linear mixed effects models using Maximum Likelihood
-    or Restricted Maximum Likelihood estimation. It extends the linear mixed effects model
-    class to handle different response distributions and link functions while accounting
-    for random effects.
+    This class implements generalized linear mixed effects models using `lme4::glmer() <https://www.rdocumentation.org/packages/lme4/topics/glmer>`_. It extends the linear mixed effects model class to handle different response distributions and link functions while accounting for random effects.
+
+    The likelihood is approximated using the Laplace approximation by default. Pass ``nAGQ`` greater than 1 to use adaptive Gauss-Hermite quadrature instead, e.g. ``glmer(..., nAGQ=10)``. Like ``lme4``, this is only supported for models with a single scalar random effect (e.g. a single random intercept). Any additional keyword arguments are passed to ``lme4::glmer()``.
 
     Args:
         formula (str): R-style formula specifying the model, including random effects
         data (DataFrame): Input data for the model
         family (str): Response distribution family (e.g. "gaussian", "binomial"). Defaults to "gaussian"
         link (str): Link function to use. Defaults to "default" which uses the canonical link for each family
+        control (dict, optional): Optimizer settings, either a dict passed to `lme4::glmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "bobyqa", "optCtrl": {"maxfun": 1e5}}``, or the output of ``tidystats.glmer_control()``. Set them here; ``.fit()`` does not accept ``control``
     """
 
     def __init__(self, formula, data, family="gaussian", link="default", **kwargs):
@@ -44,18 +44,31 @@ class glmer(lmer):
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
+        bootMer_kwargs={},
         **kwargs,
     ):
         """Fit a generalized linear mixed effects model using ``glmer()`` in R.
 
         Args:
+            exponentiate (bool, optional): Whether to exponentiate fixed-effects estimates and BLUPs, e.g. to the odds scale for logistic models. Defaults to False
             summary (bool, optional): Whether to return the model summary. Defaults to False
-            conf_method (str, optional): Method for confidence interval calculation. Defaults to "parametric"
-            ci_type (str, optional): Type of bootstrap confidence intervals. Defaults to "perc"
-            ddf_method (str, optional): Method for computing denominator degrees of freedom. Defaults to "Satterthwaite"
-            nboot (int, optional): Number of bootstrap samples. Defaults to 1000
-            conf_level (float, optional): Confidence level for intervals. Defaults to 0.95
-            type_predict (str, optional): Type of prediction to compute ("response" or "link"). Defaults to "response"
+            conf_method (str, optional): Method for confidence intervals of fixed effects. Defaults to ``"wald"``. One of:
+
+                - ``"wald"`` or ``"normal"``: Wald intervals using a normal distribution
+                - ``"residual"``: Wald intervals using a t-distribution with residual degrees of freedom
+                - ``"ml1"`` or ``"betwithin"``: Wald intervals using a t-distribution with degrees of freedom from the "m-l-1" or between-within heuristics
+                - ``"profile"``: profile-likelihood intervals
+                - ``"boot"``: bootstrapped intervals using `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, which performs a *parametric* bootstrap by default. p-values are still calculated using ``"wald"``
+
+                All values except ``"boot"`` are passed to the ``ci_method`` argument of `parameters::model_parameters() <https://easystats.github.io/parameters/reference/model_parameters.merMod.html>`_. Satterthwaite and Kenward-Roger degrees of freedom are only defined for linear mixed models (``lmer``).
+            nboot (int, optional): Number of bootstrap samples when ``conf_method="boot"``. Defaults to 1000
+            save_boots (bool, optional): Whether to save bootstrap samples to ``.result_boots``. Defaults to True
+            type_predict (str, optional): Scale of the ``'fitted'`` column added to ``.data``: ``"response"`` or ``"link"``. Defaults to "response"
+            parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
+            ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
+            conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"bca"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
+            bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"use_u": True}`` to keep random effects fixed at their estimates and only resample responses. Defaults to {}
+            **kwargs: Additional arguments passed to ``parameters::model_parameters()``
 
         Returns:
             GT, optional: Model summary if ``summary=True``
@@ -69,6 +82,7 @@ class glmer(lmer):
             ncpus=ncpus,
             conf_type=conf_type,
             type_predict=type_predict,
+            bootMer_kwargs=bootMer_kwargs,
             **kwargs,
         )
         if summary:

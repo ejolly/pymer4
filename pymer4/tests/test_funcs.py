@@ -180,6 +180,18 @@ def test_model_params(sleep):
     ols_params = ts.model_params(ols)
     mle_params = ts.model_params(mle)
     assert ols_params.shape == mle_params.shape
-    lmm_params = ts.model_params(lmm)
-    log_lmm_params = ts.model_params(log_lmm, ci_method="wald")
+    # Compare fixed effects only: with lme4 >= 2.0, parameters::model_parameters()
+    # (<= 0.31.0) leaves out the residual SD of GLMMs with a dispersion parameter
+    lmm_params = ts.model_params(lmm, effects="fixed")
+    log_lmm_params = ts.model_params(log_lmm, effects="fixed", ci_method="wald")
     assert lmm_params.shape == log_lmm_params.shape
+
+
+def test_R2numpy_copies_values():
+    """Arrays converted from R own their memory instead of viewing memory R can free,
+    which made predictions intermittently come back as zeros."""
+    import rpy2.robjects as ro
+
+    arr = ts.R2numpy(ro.FloatVector([1.5, 3.0, 4.5]))
+    assert arr.flags.owndata
+    assert arr.tolist() == [1.5, 3.0, 4.5]

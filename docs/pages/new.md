@@ -2,23 +2,42 @@
 
 *You can checkout the [development roadmap on Github](https://github.com/users/ejolly/projects/1/views/1?query=sort%3Aupdated-desc+is%3Aopen)*
 
-## 0.9.3 (Sep '25)
+## 0.9.3 (Dec '26)
 
-## New
+### New
+
+- [#146](https://github.com/ejolly/pymer4/issues/146) `lmer` and `glmer` accept optimizer settings at creation through `control`, either a dict (e.g. `control={'optimizer': 'bobyqa'}`) or the output of `tidystats.lmer_control()` or the new `tidystats.glmer_control()`. `.fit()` now raises an error when given `control` instead of silently ignoring it
 
 All model classes gain the following new private attributes for convenience:  
 - `._init_kwargs` to track initialization arguments passed to `lm(), lmer()`, etc in R  
 - `._REML` to track whether REML or ML estimation was used (`lmer` models only)
 - `._report` the string printed by the `.report()` method (which returns `None`) 
 
-## Fixes
+### Fixes
 
-- [#153](https://github.com/ejolly/pymer4/issues/153) all models now properly support R keyword arguments at initialization time, which is most useful for controlling REML vs ML estimation in `lmer4` models, i.e. `lmer('y~x + (1|x)', data=data, REML=False)`  
+- [#153](https://github.com/ejolly/pymer4/issues/153) all models now properly support R keyword arguments at initialization time, which is most useful for controlling REML vs ML estimation in `lmer` models, i.e. `lmer('y ~ x + (1|group)', data=data, REML=False)`  
+- [#152](https://github.com/ejolly/pymer4/issues/152) `lmer.fit()` and `glmer.fit()` document every supported `conf_method` and raise a clear error for unsupported ones; summary tables report the confidence-interval method actually used instead of always *parametric*; `glmer` docs cover the Laplace approximation and `nAGQ`
+- `fitted`, `resid`, `hat`, and other columns `.fit()` adds to `.data` now line up with the correct rows when data have missing values; rows that R drops get nulls
+- `lmer` and `glmer` models no longer fail when a factor predictor has missing values
+- refitting a model replaces the columns it added to `.data` instead of keeping those from the previous fit
+- factors now always reach R as *unordered*; recent `polars` versions made them ordered, which silently switched R to polynomial contrasts
+- `set_factors()` and `unset_factors()` work with missing values and recent `polars` versions
+- `.emmeans(at=...)` no longer fails on models that never had `set_transforms()` called
+- predictions and other numeric results from R no longer intermittently come back as zeros; they were read from memory R could free
+- `skmer.predict()` handles groups it didn't see during fitting (e.g. with `LeaveOneGroupOut` cross-validation): their rows get fixed-effects-only predictions, while rows from known groups keep their random effects
+- `glmer` models with a dispersion parameter, such as `family="gamma"`, now work with `lme4` 2 and keep the residual SD row in `.ranef_var` and bootstrap results; their random-effect SDs differ from `lme4` 1.1 because `lme4` 2 fixed a bug that scaled them by the dispersion parameter
+
+### Development
+
+- update to R 4.5 and current versions of all R and Python dependencies, including `lme4` 2, `polars` 2, `pandas` 3, `great_tables` 1, and `emmeans` 2; `lme4` 1.1 is still supported
+- cap all runtime dependencies below their next untested major version; require `polars >= 1.44.2`
+- remove unused `r-arrow` dependency
+- add `pixi run ok` to run linting and tests
 
 
 ## 0.9.2 (May '25)
 
-## New
+### New
 
 - `skmer()` class that acts as a `scikit-learn` `Estimator`. See the [api](../api/models/skmer.md) for usage examples
 - Models have additional `.result_fit_stats` from `performance::model_performance()`, including [variance partitioning](../tutorials/03_lmms.ipynb#variance-partitioning) of multi-level models
@@ -49,7 +68,7 @@ As of this version, `pymer4` is now *only* installable via `conda` following the
 - Much more extensive testing
 - Replaced bespoke code with "battle-tested" implementations of helper and utility functions in different R libaries (e.g. `broom`, `insight`, `parameters`)
 - Switched `setup.py` and `requirements.txt/requirements-dev.txt` to `pyproject.toml`
-- Switched over to [Pixi.sh](../contributing/developing.md#development-tooling) for development-tooling and Github Actions
+- Switched over to [Pixi.sh](../development/design.md#development-tooling) for development-tooling and Github Actions
 - Switched documentation from `sphinx` to `jupyterbook`
 - Switched project linting from `black` to `ruff`
 - Exclusively create `noarch` builds for conda

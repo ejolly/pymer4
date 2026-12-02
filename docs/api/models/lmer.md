@@ -7,12 +7,12 @@ Check out the [LMMs ](../../tutorials/03_lmms.ipynb) and [GLMMs tutorial](../../
 
 ## LMMs
 
-**L**inear **M**odels **M**odels fit using Restricted-Maximum-Likelihood-Estimation (REML) or Maximum-Likelihood-Estimation (MLE)
+**L**inear **M**ixed **M**odels fit using Restricted-Maximum-Likelihood-Estimation (REML) or Maximum-Likelihood-Estimation (MLE)
  
 LMMs are also commonly known as linear-mixed-effects (LMEs), multi-level-models (MLMs), hierarchical-linear-models (HLMs), and are particularly useful in situations when observations are non-independent (e.g. repeated-measures designs, hierarchical data, panel-data, time-series, clustered data). To account for this LMMs include *random-effects* parameter estimates that capture cluster-level deviations around fixed effects parameter estimates (e.g. random-intercepts and/or slopes)
 
 ```python
-from pymer4 import load_dataset('sleep')
+from pymer4 import load_dataset
 from pymer4.models import lmer, compare
 
 sleep = load_dataset('sleep')
@@ -25,6 +25,13 @@ lmm_s = lmer('Reaction ~ Days + (Days | Subject)', data=sleep)
 
 # Compare models with different rfx
 compare(lmm_s, lmm_i)
+
+# Switch optimizers or tune their settings if a model fails to converge
+lmm_nm = lmer(
+    'Reaction ~ Days + (Days | Subject)',
+    data=sleep,
+    control={'optimizer': 'Nelder_Mead', 'optCtrl': {'FtolAbs': 1e-8}},
+)
 
 ```
 
@@ -78,7 +85,7 @@ These methods are essential for working *categorical predictors* (factors), cust
 
 ```
 
-## Auxillary Methods
+## Auxiliary Methods
 
 Helper methods for more advanced functionality and debugging
 

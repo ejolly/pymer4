@@ -307,8 +307,7 @@ def test_categorical_emmeans(poker, sleep):
     # Compare them to the actual cell means
     cell_means = (
         poker.group_by(["hand", "skill"])
-        .mean()
-        .drop("limit")
+        .agg(col("balance").mean())
         .sort(by=["hand", "skill"])
     )
     assert np.allclose(emms["emmean"].to_numpy(), cell_means["balance"].to_numpy())
@@ -335,7 +334,7 @@ def test_categorical_emmeans(poker, sleep):
     # Same but use cell means
     means = (
         poker.group_by("hand")
-        .mean()
+        .agg(col("balance").mean())
         .sort(by="hand")
         .select("balance")
         .to_numpy()
@@ -553,3 +552,18 @@ def test_wls(credit):
 
     assert np.allclose(results.statistic[0], wls.result_fit[-1, "t_stat"])
     assert not ols.params.equals(wls.params)
+
+
+def test_emmeans_at_without_transforms(credit):
+    """emmeans(at=...) works on models that never had transforms set"""
+    model = lm("Balance ~ Student * Income", data=credit)
+    model.set_factors("Student")
+    model.fit()
+
+    # With treatment contrasts the Student estimate is the difference between
+    # levels when Income = 0
+    marginal_diff = model.emmeans(
+        "Student", contrasts={"yes_minus_no": [-1, 1]}, at={"Income": 0}
+    )
+    beta = model.params.filter(col("term") == "StudentYes").select("estimate").item()
+    assert np.allclose(marginal_diff.select("estimate").item(), beta)

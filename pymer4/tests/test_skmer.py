@@ -199,3 +199,38 @@ def test_skmer_sklearn_integration(penguins, mtcars, sleep):
     assert len(lmm_is_scores) == len(np.unique(group))
     scores = np.maximum(lmm_is_scores, 0)
     assert scores.mean() > 0.2
+
+
+def test_skmer_predict_unseen_string_groups():
+    """Groups not seen during fit get fixed-effects-only predictions, while groups
+    seen during fit keep their random effects, including in the same call."""
+    from pymer4.models import lmer
+
+    data = penguins.drop_nulls()
+    seen = data.filter(pl.col("species") != "Gentoo")
+    unseen = data.filter(pl.col("species") == "Gentoo")
+    formula = "flipper_length_mm ~ bill_length_mm + (bill_length_mm | species)"
+    columns = ["bill_length_mm", "species"]
+
+    model = skmer(formula).fit(
+        seen[columns].to_numpy(), seen["flipper_length_mm"].to_numpy()
+    )
+    mixed = pl.concat([seen.head(5), unseen.head(5)])
+    predictions = model.predict(mixed[columns].to_numpy())
+
+    reference = lmer(formula, data=seen)
+    reference.fit()
+    with_rfx = reference.predict(seen.head(5))
+    fixed_only = reference.predict(unseen.head(5), use_rfx=False)
+    assert np.allclose(predictions, np.concatenate([with_rfx, fixed_only]))
+
+    # Leave-one-species-out cross-validation predicts a new species every fold
+    scores = cross_val_score(
+        skmer(formula),
+        data[columns].to_numpy(),
+        data["flipper_length_mm"].to_numpy(),
+        groups=data["species"].to_numpy(),
+        cv=LeaveOneGroupOut(),
+        error_score="raise",
+    )
+    assert np.isfinite(scores).all()

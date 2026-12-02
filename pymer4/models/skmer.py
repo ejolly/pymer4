@@ -349,6 +349,7 @@ class skmer(RegressorMixin, BaseEstimator):
                 data_dict[var_name] = col_data
 
         # Add group column if it was used during fit and provided for prediction
+        group_name = None
         if self.term_rfx_ is not None and group is not None:
             group = np.asarray(group)
             # Get the group factor name from the random effects
@@ -366,8 +367,12 @@ class skmer(RegressorMixin, BaseEstimator):
 
         # Apply factor conversions if needed
         if hasattr(self, "_factor_cols") and self._factor_cols:
-            # Convert string columns to categorical with the same levels as training
+            # Convert string columns to categorical with the same levels as training.
+            # The group column is left as strings so it can contain groups not seen
+            # during fit, which lme4 predicts using only fixed effects (see below)
             for col_name in self._factor_cols:
+                if col_name == group_name:
+                    continue
                 if col_name in newdata.columns and col_name in self._factor_levels:
                     # Use the stored factor levels from training
                     levels = self._factor_levels[col_name]
@@ -382,19 +387,13 @@ class skmer(RegressorMixin, BaseEstimator):
         # based on shape of X
         kwargs = {}
         if isinstance(self.model_, (lmer_, glmer_)):
-            # Set use_rfx based on parameter or whether group is provided
-            kwargs["use_rfx"] = True if group is not None else False
-        try:
-            predictions = self.model_.predict(newdata, **kwargs)
-        except Exception as e:
-            # If prediction fails due to new levels, try without random effects
-            if "new levels detected" in str(e) and isinstance(
-                self.model_, (lmer_, glmer_)
-            ):
-                kwargs["use_rfx"] = False
-                predictions = self.model_.predict(newdata, **kwargs)
-            else:
-                raise
+            # Use random effects only when the group column is provided
+            kwargs["use_rfx"] = group is not None
+            if group is not None:
+                # Rows from groups not seen during fit get fixed-effects-only
+                # predictions; rows from seen groups keep their random effects
+                kwargs["allow_new_levels"] = True
+        predictions = self.model_.predict(newdata, **kwargs)
 
         # Extract numpy array from the result
         if isinstance(predictions, pl.DataFrame):

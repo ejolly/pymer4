@@ -1,13 +1,44 @@
 from .base import enable_logging, requires_fit, model
 from ..tidystats.broom import tidy
-from ..tidystats.lmerTest import ranef, lmer as lmer_, bootMer
+from ..tidystats.lmerTest import (
+    ranef,
+    lmer as lmer_,
+    bootMer,
+    lmer_control,
+    glmer_control,
+)
 from ..tidystats.multimodel import coef
+from ..tidystats.stats import sigma
 from ..tidystats.easystats import get_param_names, is_converged
 from ..tidystats.tables import summary_lmm_table
 from ..expressions import logit2odds
-from polars import DataFrame, col
+from polars import DataFrame, Float64, col, concat, lit
 import polars.selectors as cs
 from rpy2.robjects import NULL, NA_Real
+
+# conf_method values parameters::model_parameters() supports for each model type,
+# plus "boot", which pymer4 implements itself using lme4::bootMer()
+LMM_CONF_METHODS = (
+    "satterthwaite",
+    "kenward",
+    "kr",
+    "wald",
+    "normal",
+    "residual",
+    "ml1",
+    "betwithin",
+    "profile",
+    "boot",
+)
+GLMM_CONF_METHODS = (
+    "wald",
+    "normal",
+    "residual",
+    "ml1",
+    "betwithin",
+    "profile",
+    "boot",
+)
 
 
 class lmer(model):
@@ -17,9 +48,12 @@ class lmer(model):
     Restricted Maximum Likelihood estimation. It extends the base linear model class
     to handle random effects and nested data structures.
 
+    Other keyword arguments go to ``lme4::lmer()``, e.g. ``REML=False``.
+
     Args:
         formula (str): R-style formula specifying the model, including random effects
         data (DataFrame): Input data for the model
+        control (dict, optional): Optimizer settings, either a dict passed to `lme4::lmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "Nelder_Mead", "optCtrl": {"FtolAbs": 1e-8}}``, or the output of ``tidystats.lmer_control()``. Set them here; ``.fit()`` does not accept ``control``
     """
 
     def __init__(self, formula, data, **kwargs):
@@ -38,12 +72,46 @@ class lmer(model):
         self.convergence_status = None
         self._REML = self._init_kwargs.get("REML", True)
 
+    def _initialize(self):
+        """Build the R control object from a dict of options, then set up the R model.
+
+        lme4 accepts a plain list of control options for ``lmer()`` but not ``glmer()``, so build it with ``lmerControl()`` or ``glmerControl()`` for both.
+        """
+        control = self._init_kwargs.get("control")
+        if isinstance(control, dict):
+            make_control = lmer_control if self.family is None else glmer_control
+            self._init_kwargs["control"] = make_control(**control)
+        super()._initialize()
+
     def _handle_rfx(self, **kwargs):
         """Sets `.ranef_var` using ``broom.mixed::tidy()`` and ``lme4::ranef()`` and ``lme4::coef()`` to get random effects and BLUPs. Manually exponentiates random effects if ``exponentiate=True`` since ``broom.mixed::tidy()`` does not do this."""
 
+        # GLMMs that estimate a dispersion parameter (e.g. Gamma) need special
+        # handling: lme4 >= 2.0 leaves their residual SD out of VarCorr(), which makes
+        # broom.mixed <= 0.2.9.7 drop it, and error or duplicate rows when
+        # conf_int=True. These models have no random-effect CIs to report anyway
+        # (Wald gives NA and lme4 can't profile them), so skip CIs and add the
+        # residual SD from sigma() if it's missing.
+        has_dispersion = self.family not in (None, "binomial", "poisson")
         self.ranef_var = tidy(
-            self.r_model, effects="ran_pars", conf_int=True, **kwargs
+            self.r_model, effects="ran_pars", conf_int=not has_dispersion, **kwargs
         ).drop("effect", strict=False)
+        if has_dispersion:
+            self.ranef_var = self.ranef_var.with_columns(
+                conf_low=lit(None, Float64), conf_high=lit(None, Float64)
+            )
+            if "Residual" not in self.ranef_var["group"].to_list():
+                residual = DataFrame(
+                    {
+                        "group": ["Residual"],
+                        "term": ["sd__Observation"],
+                        "estimate": [sigma(self.r_model)],
+                        "conf_low": [None],
+                        "conf_high": [None],
+                    },
+                    schema=self.ranef_var.schema,
+                )
+                self.ranef_var = concat([self.ranef_var, residual])
         self.ranef = ranef(self.r_model)
         self.fixef = coef(self.r_model)
 
@@ -129,8 +197,7 @@ class lmer(model):
             cis.filter(~col("term").is_in(fixed_names))
             .with_columns(
                 col("term")
-                .str.split_exact("___", 2)
-                .explode()
+                .str.split_exact("___", 1)
                 .struct.rename_fields(["term", "group"])
                 .struct.unnest()
             )
@@ -160,15 +227,41 @@ class lmer(model):
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False
-            conf_method (str, optional): Method for confidence interval calculation. Defaults to ``"satterthwaite"``. Alternatively, ``"boot"`` for bootstrap CIs.
-            nboot (int, optional): Number of bootstrap samples. Defaults to 1000
+            conf_method (str, optional): Method for confidence intervals and degrees of freedom of fixed effects. Defaults to ``"satterthwaite"``. One of:
+
+                - ``"satterthwaite"``: Satterthwaite-approximated degrees of freedom (``lmerTest``)
+                - ``"kenward"`` or ``"kr"``: Kenward-Roger-approximated degrees of freedom
+                - ``"wald"`` or ``"residual"``: Wald intervals using a t-distribution with residual degrees of freedom
+                - ``"normal"``: Wald intervals using a normal distribution
+                - ``"ml1"`` or ``"betwithin"``: degrees of freedom from the "m-l-1" or between-within heuristics
+                - ``"profile"``: profile-likelihood intervals
+                - ``"boot"``: bootstrapped intervals using `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, which performs a *parametric* bootstrap by default. p-values and degrees of freedom are still calculated using Satterthwaite
+
+                All values except ``"boot"`` are passed to the ``ci_method`` argument of `parameters::model_parameters() <https://easystats.github.io/parameters/reference/model_parameters.merMod.html>`_.
+            nboot (int, optional): Number of bootstrap samples when ``conf_method="boot"``. Defaults to 1000
+            save_boots (bool, optional): Whether to save bootstrap samples to ``.result_boots``. Defaults to True
             parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
-            conf_type (str, optional): Type of confidence interval to calculate. Defaults to "perc"
+            conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"bca"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
+            bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"type": "semiparametric", "use_u": True}`` for a semiparametric bootstrap that resamples residuals. Defaults to {}
+            **kwargs: Additional arguments passed to ``parameters::model_parameters()``
 
         Returns:
             GT, optional: Model summary if ``summary=True``
         """
+
+        if "control" in kwargs:
+            raise TypeError(
+                f"Set control options when creating the model, e.g. {type(self).__name__}(formula, data, control={{'optimizer': 'bobyqa'}}), not in .fit()"
+            )
+
+        valid_conf_methods = (
+            LMM_CONF_METHODS if self.family is None else GLMM_CONF_METHODS
+        )
+        if conf_method not in valid_conf_methods:
+            raise ValueError(
+                f"conf_method must be one of {valid_conf_methods} for {type(self).__name__} models, not {conf_method!r}"
+            )
 
         # Use super to get fixed effects via easystats::model_parameters()
         if conf_method == "boot":
@@ -188,6 +281,7 @@ class lmer(model):
 
         # Store the conf_method in the fit_kwargs since we overwrite it in the super call
         self._fit_kwargs["conf_method"] = conf_method
+        self._fit_kwargs["boot_type"] = bootMer_kwargs.get("type", "parametric")
 
         # Get random effects
         self._handle_rfx(**kwargs)
