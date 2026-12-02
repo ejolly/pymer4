@@ -31,7 +31,7 @@ def check_rlibs():
             missing_libs.append(required_lib)
     if missing_libs:
         raise ModuleNotFoundError(
-            f"The following R packages were not found among your installed packages and are required by pymer4.\nIf you installed pymer4 using pip because you already have R/RStudio installed, then you should manually install this package in R and try using pymer4 again.\nIf you installed pymer4 using conda/pixi then you can try installing any missing packages from conda-forge by prefixing their names with 'r-', e.g. conda install 'r-emmeans' -c conda-forge\nMissing: {missing_libs}"
+            f"The following R packages are required by pymer4 but were not found in its R installation.\nIf you installed pymer4 using conda/pixi, install them from conda-forge by prefixing their names with 'r-', e.g. conda install 'r-emmeans' -c conda-forge\nIf you installed pymer4 using pip, its R download is incomplete: delete the folder shown by pymer4.config.list_managed_r() and import pymer4 again.\nMissing: {missing_libs}"
         )
     else:
         print(f"All required R libraries found:\n{required}")

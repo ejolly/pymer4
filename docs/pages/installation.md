@@ -1,17 +1,102 @@
 # Installation
 
-:::{admonition} **Do NOT use `pip`**
-:class: danger
-Due to the cross-language nature of `pymer4` installing via `pip` is **not officially supported**.  
-Please use one of the options below.
-:::
+`pymer4` runs on macOS (Apple Silicon) and Linux (x86-64 and ARM64) with Python 3.10 or newer.
 
-:::{admonition} ATTENTION: Windows Users
+:::{admonition} Windows Users
 :class: info, dropdown
-*Unfortunately, Windows is not officially supported as package installation can be unreliable. We recommend using the [Windows Subsystem for Linux (WSL)](https://learn.microsoft.com/en-us/windows/wsl/install) and setting up a conda install through there. Alternatively you can try to follow [this guide](https://joonro.github.io/blog/posts/install-rpy2-windows-10/) to setup an R installation with the `rpy2` Python library.*
+*Windows is not supported directly. Use the [Windows Subsystem for Linux (WSL)](https://learn.microsoft.com/en-us/windows/wsl/install), which counts as Linux, and follow the instructions below from inside it.*
 :::
 
-## 1. Using Anaconda
+## 1. Using pip or uv
+
+```bash
+pip install pymer4
+```
+
+or, in a [`uv`](https://docs.astral.sh/uv/) project:
+
+```bash
+uv add pymer4
+```
+
+You do not need to install R. The first time you `import pymer4` it downloads its own copy of R and the R packages it needs, and prints a message while it does:
+
+```
+pymer4: downloading R (340 MB, one time) to /Users/you/Library/Caches/pymer4/r-1a2b3c4d5e6f
+```
+
+The download is 340–400 MB depending on your platform and takes about 1.2 GB once unpacked. It happens once: later imports, and other projects using the same version of `pymer4`, reuse it.
+
+You can test the installation by running:
+
+```bash
+python -c "from pymer4 import test_install; test_install()"
+```
+
+### `pymer4` never touches your own R
+
+If you also use R or RStudio, that setup stays as it is. `pymer4` uses only its own R, and that R ignores your R installation, your installed R packages, and your `~/.Rprofile`, `~/.Renviron`, and saved workspaces (`.RData`). `pymer4` does not install, update, or remove anything in your R either.
+
+The same holds for any R you launch from that Python session afterwards (for example `!Rscript` in a notebook): it is `pymer4`'s R, without your personal settings.
+
+This only works if `pymer4` starts R. If you use `rpy2` directly, import `pymer4` first:
+
+```python
+import pymer4            # first
+import rpy2.robjects     # then rpy2, including %load_ext rpy2.ipython
+```
+
+### Notebooks
+
+`pymer4` works the same way in Jupyter, [marimo](https://marimo.io), and Google Colab: install it with `pip` and import it.
+
+In Colab, run this in the first cell:
+
+```bash
+!pip install -q pymer4
+```
+
+For a [sandboxed marimo notebook](https://docs.marimo.io/guides/package_management/inlining_dependencies/), list `pymer4` in the notebook's dependency header. Every sandboxed notebook gets its own Python environment, but they all share the one R download:
+
+```python
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#     "marimo",
+#     "pymer4",
+# ]
+# ///
+```
+
+marimo notebooks that run entirely in the browser (WebAssembly) are not supported, because R cannot run there.
+
+### Where R is stored
+
+| Platform | Location |
+|---|---|
+| macOS | `~/Library/Caches/pymer4` |
+| Linux | `~/.cache/pymer4` (or `$XDG_CACHE_HOME/pymer4`) |
+
+Set the `PYMER4_CACHE_DIR` environment variable to store it somewhere else, for example on a cluster where your home directory has a small quota. The path cannot contain spaces.
+
+Each release of `pymer4` that changes its R packages downloads a new copy. To see what is stored and delete copies that your current version no longer uses:
+
+```python
+from pymer4.config import list_managed_r, remove_stale_managed_r
+
+list_managed_r()          # a table of stored copies and their sizes
+remove_stale_managed_r()  # delete the ones this version of pymer4 doesn't use
+```
+
+Deleting the whole folder is also safe; `pymer4` downloads R again the next time it is imported.
+
+## 2. Using conda or pixi
+
+Install with `conda` or `pixi` instead if you want to use additional R packages alongside `pymer4`, for example in your own R code via `make_rfunc`. With these tools R lives inside your environment, so you can add R packages to it (e.g. `conda install -c conda-forge r-glmmtmb`). The R that `pip` installs is fixed to the packages `pymer4` itself needs.
+
+The isolation described above applies here too: `pymer4` uses the R inside the environment and ignores any other R on your computer.
+
+### Using Anaconda
 
 *If you don't already have Anaconda/Miniconda setup, first follow the instructions [here](https://www.anaconda.com/docs/getting-started/miniconda/install)*
 
@@ -38,7 +123,7 @@ python -c "from pymer4 import test_install; test_install()"
 The `-c conda-forge` in the `conda` commands above ensures that additional dependencies for `pymer4` are installed via the `conda-forge` channel which contains the relevant R packages, rather than Anaconda `defaults` which does not.
 :::
 
-## 2. Using Pixi
+### Using Pixi
 
 [Pixi.sh](https://pixi.sh/latest/python/tutorial/) is a new modern Python package and environment manager that works with [`uv`](https://docs.astral.sh/uv/) and `conda-forge` allowing you mix-and-match `pip` and `conda` packages. It uses a `pyproject.toml` file as the *blueprints* for an *isolated* environment and python package. Rather than updating that file yourself, you use various [pixi commands](../development/design.md#additional-pixi-commands) which will keep this file up-to-date. This works similarly to [`npm`](https://www.npmjs.com/) in Javascript.
 
@@ -90,42 +175,22 @@ myproject = { path = ".", editable = true }
 [tool.pixi.tasks]
 
 [tool.pixi.dependencies]
-pymer4 = ">=0.9.3,<0.10"
+pymer4 = ">=0.10.0,<0.11"
 ipykernel = ">=6.29.5,<7"
 seaborn = ">=0.13.2,<0.14"
 ```
 
 We can simply place this file and the associated `pixi.lock` under version control and our environment becomes fully reproducible with `pixi install` !
 
-
-## 3. Using Google Colab
-
-If you are having trouble or don't want to install `pymer4` *locally*, you can use it in a Google Colab notebook by following the directions below. Or you can just copy the [Example Notebook](https://colab.research.google.com/drive/19D15LAid9GgqSm9kU_TXy9ERUM7mBvnN?usp=sharing) that we've setup. 
-
-
-### Manually setting up `conda` on Colab 
-
-In the first cell of your notebook add the following code and run it. This will cause your notebook kernel to appear to "crash" and restart - **this is expected**
-
-```bash
-!pip install -q condacolab
-import condacolab
-condacolab.install()
-```
-
-### Installing `pymer4`
-
-Once the kernel restarts, you'll have the `!mamba` command available that you can use to install `pymer4`. You don't need to rerun the previous cell. Just create and run a new cell below it with the following code:
-
-```bash
-!mamba install -q pymer4 -c ejolly -c conda-forge
-```
-
-Then you should be all set!
-
 ## Using the development version of `pymer4`
 
-To support easy installation of the latest "bleeding-edge" version of `pymer4` on the `main` branch of Github you can use the command below to install from the `pre-release` channel on anaconda.org. The `main` branch may often contain upcoming fixes and features slated for a new release.
+The `main` branch on Github often contains fixes and features slated for the next release. Install it with `pip`:
+
+```bash
+pip install git+https://github.com/ejolly/pymer4.git
+```
+
+or from the `pre-release` channel on anaconda.org:
 
 ```bash
 conda install -c ejolly/label/pre-release -c conda-forge pymer4

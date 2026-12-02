@@ -2,6 +2,25 @@
 
 *You can checkout the [development roadmap on Github](https://github.com/users/ejolly/projects/1/views/1?query=sort%3Aupdated-desc+is%3Aopen)*
 
+## 0.10.0 (Dec '26)
+
+### New
+
+- `pymer4` can now be installed with `pip` or `uv` on macOS (Apple Silicon) and Linux (x86-64 and ARM64), with no conda, pixi, or separate R install: `pip install pymer4`. The first `import pymer4` downloads a private copy of R and the R packages `pymer4` needs (340–400 MB, one time); later imports reuse it. This works in Jupyter, marimo (including sandboxed notebooks), and Google Colab. See the updated [installation guide](installation.md)
+- `pymer4.config.list_managed_r()` and `pymer4.config.remove_stale_managed_r()` show and clean up the R copies downloaded by `pip` installs. The `PYMER4_CACHE_DIR` environment variable controls where they are stored
+
+### Changes
+
+- `pymer4`'s R is now isolated from any other R on your computer, including in `conda` and `pixi` installs. Previously the R inside a conda environment could still pick up a personal R package library (the one RStudio installs into), `~/.Rprofile`, `~/.Renviron`, and a saved `.RData` workspace, which could silently swap in different versions of packages like `lme4`. None of these are read anymore. If you relied on your `~/.Rprofile` or personally installed R packages being visible to `pymer4`, install those packages into the conda/pixi environment instead (e.g. `conda install -c conda-forge r-<name>`)
+- `pymer4` must be imported before `rpy2` starts R. `import rpy2.robjects` or `%load_ext rpy2.ipython` before `import pymer4` now raises an error asking you to import `pymer4` first, since R would otherwise already have read your personal R settings
+- The `tidyverse` meta-package is no longer installed with `pymer4`. `dplyr`, `tidyr`, `purrr`, `stringr`, and `tibble` are still installed and available to your own R code (e.g. via `make_rfunc`). Packages that only came along with the meta-package, such as `readr`, `lubridate`, `haven`, and `jsonlite`, are not; with a conda/pixi install you can add them yourself (e.g. `conda install -c conda-forge r-lubridate`)
+
+### Development
+
+- `pixi run r-lock` regenerates `pymer4/resources/r-lock.yml`, the exact R builds `pip` installs download. Run it after changing any `r-*` version bound in `pyproject.toml`
+- A new CI workflow tests the `pip` install on all three platforms from a plain virtual environment
+- Tests that download a real copy of R are marked `provision` and only run with `PYMER4_TEST_PROVISION=1`
+
 ## 0.9.3 (Dec '26)
 
 ### New

@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`pymer4` wraps R's modeling stack (`lme4`/`lmerTest`, `stats`, `emmeans`, `broom`/`broom.mixed`, easystats `parameters`/`performance`/`report`) behind a Python API via `rpy2`. DataFrames are **polars**, not pandas (pandas/pyarrow are only used inside the R↔Python conversion). A working R install with those packages is required for anything to import, so always run code through the pixi environment.
+`pymer4` wraps R's modeling stack (`lme4`/`lmerTest`, `stats`, `emmeans`, `broom`/`broom.mixed`, easystats `parameters`/`performance`/`report`) behind a Python API via `rpy2`. DataFrames are **polars**, not pandas (pandas/pyarrow are only used inside the R↔Python conversion).
+
+Users install either with pip/uv, where pymer4 downloads its own private R from conda-forge on first import, or with conda/pixi, where R lives in the environment. Development uses the pixi environment, so always run code through it.
 
 ## Commands
 
@@ -18,14 +20,17 @@ pixi run tests           # full suite: pytest pymer4/tests/
 pixi run test <pattern>  # pytest pymer4/tests -k '<pattern>'
 pixi run tests-failed    # rerun last failures
 pixi run test-install    # sanity check: R home, required R libs, one lm fit
-pixi run docs-build      # jupyter-book build docs/ (executes notebooks)
+pixi run docs-build      # jupyter-book build docs/ (notebooks are not executed)
+pixi run r-lock          # re-solve pymer4/resources/r-lock.yml; run after changing any r-* bound
 pixi run build-pip       # sdist + wheel into dist/
 pixi run build           # conda-build ./conda
 ```
 
 Single file/test: `pixi run pytest pymer4/tests/test_lmer.py::test_name`. Ad-hoc scripts: `pixi run python ...`.
 
-CI (`.github/workflows/pixi.yml`) runs lint → test-install → tests → docs-build → pip/conda builds on pushes/PRs to `main`. The docs build executes the tutorial notebooks, so API changes can break CI there even when tests pass.
+CI has two workflows on pushes/PRs to `main`. `.github/workflows/pixi.yml` runs lint → test-install → tests → docs-build → pip/conda builds in the pixi environment. `.github/workflows/pip-install.yml` runs `.github/ci/pip_install_check.sh`, which installs the built wheel into a plain virtual environment on linux-64, linux-aarch64 and osx-arm64, lets pymer4 download its R, and runs the test suite plus marimo checks; the script also runs locally. The docs build does not execute the tutorial notebooks (`execute_notebooks: 'off'` in `docs/_config.yml`), so API changes that break them are not caught by CI.
+
+Tests that download a real R (~400 MB) are marked `provision` and skipped unless `PYMER4_TEST_PROVISION=1`; the pip workflow sets it. `pixi run tests` never downloads R.
 
 Add dependencies with `pixi add <pkg>` (conda-forge, incl. `r-*` packages) or `pixi add --feature dev <pkg>`. The conda recipe (`conda/meta.yaml`) reads its runtime requirements from `[tool.pixi.dependencies]`, so version bounds there also constrain what users get from conda. Required R packages are also listed in `pymer4/config.py:check_rlibs`.
 
@@ -36,6 +41,7 @@ Add dependencies with `pixi add <pkg>` (conda-forge, incl. `r-*` packages) or `p
 - **`pymer4/tidystats/bridge.py`** — the core. `@ensure_r_input` converts Python args (polars DataFrames, lists, numpy arrays, dicts, `None`, pymer4 model objects → their `.r_model`) to R types; `@ensure_py_output` converts R results back (FloatVector → numpy, StrVector → list, data.frame/tibble → polars, list of data.frames → list of polars). R column names with `.` become `_`.
 - **`pymer4/tidystats/*.py`** — thin wrappers, one module per R library (`stats`, `lmerTest`, `broom`, `emmeans_lib`, `easystats`, `tibble`, ...). Each does `importr(...)` at module level and decorates functions with the bridge decorators. `multimodel.py` holds functions whose R behavior differs by model type (`predict`, `coef`, `simulate`, `confint`, `boot`). `tables.py` builds `great_tables` summary outputs; `plutils.py` holds polars helpers (factors, `expand_grid`).
 - **`pymer4/models/`** — the user-facing stateful classes. `base.model` implements nearly everything; `lm` and `lmer` extend it (bootstrapping; `lmer` adds random effects), `glm` extends `lm` and `glmer` extends `lmer` (family/link, exponentiation, response-scale predictions). `skmer` is a scikit-learn estimator wrapper that builds a formula-based pymer4 model under the hood. `models/__init__.py:compare` does model comparison via R `anova`.
+- **`pymer4/r_env.py`** and **`pymer4/r_startup.py`** — which R pymer4 uses and how it starts. `pymer4/__init__.py` calls `r_startup.start_r()` before anything else imports `rpy2`. `r_env.ensure_r()` returns the environment's own R (inside `sys.prefix`) or, for pip installs, a "managed" R installed with `py-rattler` from the exact builds in `pymer4/resources/r-lock.yml` into a per-user cache. `start_r()` then removes every environment variable and startup file through which a user's own R setup could leak in, starts R, and verifies it runs only from that R. pymer4 never uses an `R_HOME` or `R` from the shell. `r_env` must not import `rpy2`.
 - `pymer4/rfuncs.py:make_rfunc` turns an R code string into a Python-callable with input conversion; `expressions.py` provides polars expressions (`center`, `zscore`, `logit2prob`, ...).
 
 ### Model lifecycle
