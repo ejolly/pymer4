@@ -23,6 +23,8 @@ All model classes gain the following new private attributes for convenience:
 - factors now always reach R as *unordered*; recent `polars` versions made them ordered, which silently switched R to polynomial contrasts
 - `set_factors()` and `unset_factors()` work with missing values and recent `polars` versions
 - `.emmeans(at=...)` no longer fails on models that never had `set_transforms()` called
+- predictions and other numeric results from R no longer intermittently come back as zeros; they were read from memory R could free
+- `skmer.predict()` handles groups it didn't see during fitting (e.g. with `LeaveOneGroupOut` cross-validation): their rows get fixed-effects-only predictions, while rows from known groups keep their random effects
 - `glmer` models with a dispersion parameter, such as `family="gamma"`, now work with `lme4` 2 and keep the residual SD row in `.ranef_var` and bootstrap results; their random-effect SDs differ from `lme4` 1.1 because `lme4` 2 fixed a bug that scaled them by the dispersion parameter
 
 ### Development
