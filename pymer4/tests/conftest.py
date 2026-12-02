@@ -98,3 +98,86 @@ def load_r_env_snippet():
         "sys.modules['pymer4.r_env'] = r_env\n"
         "_spec.loader.exec_module(r_env)\n"
     )
+
+
+@fixture
+def student_home(tmp_path):
+    """A home directory set up like a student's who also uses R and RStudio.
+
+    It has every personal R setting that could leak into pymer4's R: a
+    `.Rprofile`, a `.Renviron` naming a personal library, a personal library
+    at R's default location, a saved workspace (`.RData`) in the working
+    directory, and R_HOME / R_LIBS / PATH pointing at a decoy R.
+
+    Returns a dict with the `env` and `cwd` to run a subprocess with, plus
+    the `home` path.
+    """
+    import subprocess
+
+    import rpy2.robjects as ro
+
+    from pymer4 import r_env
+
+    rscript = os.path.join(ro.r("R.home()")[0], "bin", "Rscript")
+    real_cache_dir = r_env.cache_dir()
+
+    home = tmp_path / "home"
+    work = home / "work"
+    work.mkdir(parents=True)
+    clean_env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+
+    def run_r(code, cwd):
+        result = subprocess.run(
+            [rscript, "--vanilla", "-e", code],
+            env=clean_env,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stdout
+
+    # Personal library where R looks by default (where RStudio installs packages)
+    default_user_library = run_r('cat(Sys.getenv("R_LIBS_USER"))', home)
+    assert default_user_library.startswith(str(home))
+    os.makedirs(os.path.join(default_user_library, "studentpkg"))
+
+    # Personal library named in ~/.Renviron
+    renviron_library = home / "renviron-library"
+    (renviron_library / "studentpkg").mkdir(parents=True)
+    (home / ".Renviron").write_text(f"R_LIBS_USER={renviron_library}\n")
+
+    # ~/.Rprofile sets an option and leaves a file behind, so it is detected
+    # whether the embedded R or any child R process runs it
+    (home / ".Rprofile").write_text(
+        "options(leaked_rprofile = TRUE)\n"
+        'file.create(file.path(Sys.getenv("HOME"), "rprofile-ran"))\n'
+    )
+
+    # Saved workspace in the working directory
+    run_r('leaked_rdata <- 1; save.image(".RData")', work)
+
+    # A different R that must never be picked up
+    decoy_r_home = home / "decoy-r"
+    (decoy_r_home / "bin").mkdir(parents=True)
+    decoy_r = decoy_r_home / "bin" / "R"
+    decoy_r.write_text(f"#!/bin/sh\necho {decoy_r_home}\n")
+    decoy_r.chmod(0o755)
+
+    lockdown_variables = (
+        "R_ENVIRON_USER",
+        "R_PROFILE_USER",
+        "R_LIBS_USER",
+        "RPY2_CFFI_MODE",
+    )
+    env = {k: v for k, v in os.environ.items() if k not in lockdown_variables}
+    env.update(
+        HOME=str(home),
+        R_HOME=str(decoy_r_home),
+        R_LIBS=str(renviron_library),
+        R_LIBS_SITE=str(renviron_library),
+        PATH=f"{decoy_r_home / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        # Changing HOME would move the default cache; keep using the real one
+        PYMER4_CACHE_DIR=str(real_cache_dir),
+    )
+    return {"env": env, "cwd": str(work), "home": home}
