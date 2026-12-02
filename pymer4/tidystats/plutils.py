@@ -46,7 +46,7 @@ def get_str_numeric_type(x):
 def join_on_common_cols(df1, df2):
     """Join two polars DataFrames on common columns"""
     common_cols = list(set(df1.columns).intersection(set(df2.columns)))
-    result_df = concat([df1, df2.drop(common_cols)], how="horizontal")
+    result_df = concat([df1, df2.drop(common_cols)], how="horizontal_extend")
     return result_df
 
 

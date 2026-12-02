@@ -153,8 +153,7 @@ class lmer(model):
             cis.filter(~col("term").is_in(fixed_names))
             .with_columns(
                 col("term")
-                .str.split_exact("___", 2)
-                .explode()
+                .str.split_exact("___", 1)
                 .struct.rename_fields(["term", "group"])
                 .struct.unnest()
             )
