@@ -192,7 +192,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/pyyaml-6.0.3-py313h2af15c8_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/pyzmq-27.3.0-py312h8a5ba0d_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/qhull-2020.2-haf43d43_6.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/r-arrow-25.0.1-r45hd2095e1_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/r-askpass-1.2.1-r45h54b55ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/r-backports-1.5.1-r45h54b55ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/r-base-4.5.3-hd9d65d3_6.conda
@@ -1048,7 +1047,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/pyyaml-6.0.3-py312h05c94ff_4.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/pyzmq-27.3.0-py312h6ba1a2d_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/qhull-2020.2-h48a1422_6.conda
-      - conda: https://conda.anaconda.org/conda-forge/osx-arm64/r-arrow-25.0.1-r45h6111c0a_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/r-askpass-1.2.1-r45h6168396_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/r-backports-1.5.1-r45hbe92478_0.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/r-base-4.5.3-h73f8cb9_6.conda
@@ -4173,32 +4171,6 @@ packages:
     - qhull >=2020.2,<2020.3.0a0
   size: 559232
   timestamp: 1793908291696
-- conda: https://conda.anaconda.org/conda-forge/linux-64/r-arrow-25.0.1-r45hd2095e1_0.conda
-  sha256: 76801fff5eace2377001fe6544c3d3a4b674e5cd5cad496450cf520c14641b5e
-  md5: eb300b19401ef640da28b81894350365
-  depends:
-  - __glibc >=2.17,<3.0.a0
-  - libarrow >=25.0.1,<25.1.0a0
-  - libarrow-acero >=25.0.1,<25.1.0a0
-  - libarrow-compute >=25.0.1,<25.1.0a0
-  - libarrow-dataset >=25.0.1,<25.1.0a0
-  - libarrow-substrait >=25.0.1,<25.1.0a0
-  - libgcc >=15
-  - libparquet >=25.0.1,<25.1.0a0
-  - libstdcxx >=15
-  - r-assertthat
-  - r-base >=4.5,<4.6.0a0
-  - r-bit64
-  - r-purrr
-  - r-r6
-  - r-rlang
-  - r-tidyselect
-  license: Apache-2.0
-  license_family: APACHE
-  purls: []
-  run_exports: {}
-  size: 4612801
-  timestamp: 1793533324787
 - conda: https://conda.anaconda.org/conda-forge/linux-64/r-askpass-1.2.1-r45h54b55ab_1.conda
   sha256: 5c4d2bcc1beba7703acbfe1610a846ce2a4010456714705dfa63989cee722a00
   md5: 1ae3c72e90c6a3871c594448d3e152e4
@@ -13341,31 +13313,6 @@ packages:
     - qhull >=2020.2,<2020.3.0a0
   size: 518464
   timestamp: 1793908704413
-- conda: https://conda.anaconda.org/conda-forge/osx-arm64/r-arrow-25.0.1-r45h6111c0a_0.conda
-  sha256: bb121890b81f207cbb30855bba0ce5c7262c63fa0c5144ac30a7df38a4189d7b
-  md5: 2bcd11a44aa163630c270613c35ec03c
-  depends:
-  - __osx >=11.0
-  - libarrow >=25.0.1,<25.1.0a0
-  - libarrow-acero >=25.0.1,<25.1.0a0
-  - libarrow-compute >=25.0.1,<25.1.0a0
-  - libarrow-dataset >=25.0.1,<25.1.0a0
-  - libarrow-substrait >=25.0.1,<25.1.0a0
-  - libcxx >=21
-  - libparquet >=25.0.1,<25.1.0a0
-  - r-assertthat
-  - r-base >=4.5,<4.6.0a0
-  - r-bit64
-  - r-purrr
-  - r-r6
-  - r-rlang
-  - r-tidyselect
-  license: Apache-2.0
-  license_family: APACHE
-  purls: []
-  run_exports: {}
-  size: 4315813
-  timestamp: 1793533211365
 - conda: https://conda.anaconda.org/conda-forge/osx-arm64/r-askpass-1.2.1-r45h6168396_1.conda
   sha256: 6447059ddf3e1bcb7f680d78e4afe089cd17fb95978410a0753f7414fe43b965
   md5: 795fc9184553e27be2531731052e34b4
