@@ -40,3 +40,5 @@ bak/
 .cursor
 test_new.py
 conda-forge/*
+# marimo session files
+__marimo__/

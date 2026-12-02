@@ -46,9 +46,12 @@ step "Full test suite against the installed wheel"
 cp -r "$REPO/pymer4/tests" "$WORK/tests"
 PYMER4_TEST_PROVISION=1 "$PYTHON" -m pytest "$WORK/tests" -q
 
+# marimo writes session files beside the notebook, so run a copy
+cp "$REPO/.github/ci/marimo_lmer.py" "$WORK/marimo_lmer.py"
+
 step "marimo notebook with an empty cache: downloads R and fits a model"
 PYMER4_CACHE_DIR="$WORK/marimo-cache" \
-    "$MARIMO" export html "$REPO/.github/ci/marimo_lmer.py" -o "$WORK/marimo.html" \
+    "$MARIMO" export html "$WORK/marimo_lmer.py" -o "$WORK/marimo.html" \
     > "$WORK/marimo.log" 2>&1 || { cat "$WORK/marimo.log"; exit 1; }
 grep -q "$EXPECTED" "$WORK/marimo.html"
 
@@ -56,7 +59,7 @@ step "marimo sandbox: each run gets a fresh environment but shares one R"
 export UV_FIND_LINKS="$WORK/dist"
 export PYMER4_CACHE_DIR="$WORK/sandbox-cache"
 for run in first second; do
-    "$MARIMO" export html --sandbox "$REPO/.github/ci/marimo_lmer.py" \
+    "$MARIMO" export html --sandbox "$WORK/marimo_lmer.py" \
         -o "$WORK/sandbox-$run.html" > "$WORK/sandbox-$run.log" 2>&1 \
         || { cat "$WORK/sandbox-$run.log"; exit 1; }
     grep -q "$EXPECTED" "$WORK/sandbox-$run.html"

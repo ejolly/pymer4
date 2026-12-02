@@ -187,10 +187,7 @@ import pymer4
 
 
 def snapshot(folder):
-    return {
-        str(path): path.lstat().st_mtime_ns
-        for path in Path(folder).rglob("*")
-    }
+    return {str(path): path.lstat().st_mtime_ns for path in Path(folder).rglob("*")}
 
 
 def changed_paths(before, after):

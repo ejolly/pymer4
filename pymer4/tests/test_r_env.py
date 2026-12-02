@@ -27,7 +27,9 @@ def test_lock_satisfies_pixi_r_bounds():
         "dependencies"
     ]
     r_bounds = {
-        name: bounds for name, bounds in pixi_dependencies.items() if name.startswith("r-")
+        name: bounds
+        for name, bounds in pixi_dependencies.items()
+        if name.startswith("r-")
     }
     assert "r-base" in r_bounds
 
@@ -497,3 +499,106 @@ def test_four_concurrent_processes_share_one_managed_r(tmp_path):
     managed = [path for path in tmp_path.iterdir() if path.is_dir()]
     assert len(managed) == 1
     assert (managed[0] / r_env.COMPLETE_MARKER).exists()
+
+
+# --- Listing and removing managed R copies ---
+
+
+def make_managed_r(cache, name, complete=True, megabytes=0):
+    prefix = cache / name
+    (prefix / "lib" / "R").mkdir(parents=True)
+    if megabytes:
+        (prefix / "lib" / "R" / "payload").write_bytes(b"x" * megabytes * 1_000_000)
+    if complete:
+        (prefix / r_env.COMPLETE_MARKER).write_text("")
+    return prefix
+
+
+def test_list_managed_r_reports_current_and_stale(no_env_r, fake_install):
+    r_env.ensure_r()
+    current = r_env.managed_r_prefix()
+    stale = make_managed_r(no_env_r, "r-000000000000", megabytes=3)
+    unfinished = make_managed_r(no_env_r, "r-111111111111", complete=False)
+
+    listing = r_env.list_managed_r()
+
+    assert listing.columns == ["path", "size_mb", "current", "complete"]
+    rows = {row["path"]: row for row in listing.to_dicts()}
+    assert set(rows) == {str(current), str(stale), str(unfinished)}
+    assert rows[str(current)]["current"] is True
+    assert rows[str(current)]["complete"] is True
+    assert rows[str(stale)]["current"] is False
+    assert rows[str(stale)]["size_mb"] == 3
+    assert rows[str(unfinished)]["complete"] is False
+
+
+def test_list_managed_r_ignores_lock_files_and_download_caches(no_env_r, fake_install):
+    r_env.ensure_r()
+    (no_env_r / "pkgs-000000000000").mkdir()
+
+    listing = r_env.list_managed_r()
+
+    assert listing["path"].to_list() == [str(r_env.managed_r_prefix())]
+
+
+def test_list_managed_r_empty_cache(no_env_r):
+    listing = r_env.list_managed_r()
+    assert listing.height == 0
+    assert listing.columns == ["path", "size_mb", "current", "complete"]
+    assert not no_env_r.exists()
+
+
+def test_remove_stale_keeps_current(no_env_r, fake_install):
+    r_env.ensure_r()
+    current = r_env.managed_r_prefix()
+    stale = make_managed_r(no_env_r, "r-000000000000")
+    leftover_downloads = no_env_r / "pkgs-000000000000"
+    leftover_downloads.mkdir()
+    stale_lock = no_env_r / "r-000000000000.lock"
+    stale_lock.write_text("")
+    current_lock = no_env_r / f"{current.name}.lock"
+
+    removed = r_env.remove_stale_managed_r()
+
+    assert sorted(removed) == sorted(
+        [str(stale), str(leftover_downloads), str(stale_lock)]
+    )
+    assert not stale.exists()
+    assert not leftover_downloads.exists()
+    assert not stale_lock.exists()
+    assert (current / r_env.COMPLETE_MARKER).exists()
+    assert current_lock.exists()
+
+
+def test_remove_stale_with_empty_cache(no_env_r):
+    assert r_env.remove_stale_managed_r() == []
+
+
+def test_remove_stale_leaves_unrelated_files_alone(no_env_r, fake_install):
+    r_env.ensure_r()
+    unrelated = no_env_r / "notes.txt"
+    unrelated.write_text("mine")
+
+    assert r_env.remove_stale_managed_r() == []
+    assert unrelated.exists()
+
+
+def test_two_venvs_share_one_managed_r(no_env_r, fake_install, tmp_path, monkeypatch):
+    first_r_home, _ = r_env.ensure_r()
+
+    other_venv = tmp_path / "other-venv"
+    other_venv.mkdir()
+    monkeypatch.setattr("sys.prefix", str(other_venv))
+    second_r_home, _ = r_env.ensure_r()
+
+    assert first_r_home == second_r_home
+    assert len(fake_install) == 1
+
+
+def test_config_exposes_managed_r_functions():
+    from pymer4 import config
+
+    assert config.list_managed_r is r_env.list_managed_r
+    assert config.remove_stale_managed_r is r_env.remove_stale_managed_r
+    assert "list_managed_r" in config.__all__
+    assert "remove_stale_managed_r" in config.__all__

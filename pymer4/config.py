@@ -2,11 +2,18 @@ from rpy2.situation import get_r_home
 from rpy2.robjects.packages import importr
 from .models import lm
 from .io import load_dataset
-from .r_env import REQUIRED_R_PACKAGES
+from .r_env import REQUIRED_R_PACKAGES, list_managed_r, remove_stale_managed_r
 
 installed_packages = importr("utils").installed_packages
 
-__all__ = ["Rhome", "check_rlibs", "check_modelfit", "test_install"]
+__all__ = [
+    "Rhome",
+    "check_rlibs",
+    "check_modelfit",
+    "test_install",
+    "list_managed_r",
+    "remove_stale_managed_r",
+]
 
 
 def Rhome():

@@ -160,9 +160,7 @@ def check_platform_supported():
     """Raise RSetupError if a managed R cannot work on this machine."""
     this_platform = current_platform()
     supported = locked_platforms()
-    conda_advice = (
-        f"Install pymer4 with conda or pixi instead: {INSTALL_DOCS_URL}"
-    )
+    conda_advice = f"Install pymer4 with conda or pixi instead: {INSTALL_DOCS_URL}"
 
     if this_platform not in supported:
         raise RSetupError(
@@ -380,3 +378,83 @@ def ensure_r():
             f"conda install -c conda-forge {conda_names}"
         )
     return r_home, False
+
+
+def _directory_size_mb(folder):
+    """Total size of the files in a folder, in MB (links are not followed)."""
+    total_bytes = sum(
+        path.lstat().st_size for path in folder.rglob("*") if not path.is_dir()
+    )
+    return round(total_bytes / 1e6)
+
+
+def list_managed_r():
+    """List the copies of R that pymer4 has downloaded for pip installs.
+
+    Each pymer4 release that changes its R packages downloads a new copy and
+    leaves older ones in place, since another Python environment may still
+    use them.
+
+    Returns:
+        polars.DataFrame: one row per copy, with its ``path``, ``size_mb``,
+        whether it is the one this pymer4 uses (``current``), and whether its
+        download finished (``complete``)
+    """
+    import polars as pl
+
+    rows = []
+    if cache_dir().is_dir():
+        current_name = managed_r_prefix().name
+        for folder in sorted(cache_dir().glob("r-*")):
+            if not folder.is_dir():
+                continue
+            rows.append(
+                {
+                    "path": str(folder),
+                    "size_mb": _directory_size_mb(folder),
+                    "current": folder.name == current_name,
+                    "complete": (folder / COMPLETE_MARKER).exists(),
+                }
+            )
+    schema = {
+        "path": pl.String,
+        "size_mb": pl.Int64,
+        "current": pl.Boolean,
+        "complete": pl.Boolean,
+    }
+    return pl.DataFrame(rows, schema=schema)
+
+
+def remove_stale_managed_r():
+    """Delete downloaded copies of R that this version of pymer4 does not use.
+
+    Also deletes leftover download folders. The copy this pymer4 uses is
+    kept. Do not run this while another Python environment with a different
+    pymer4 version is running; it would need to download its R again.
+
+    Returns:
+        list[str]: the paths that were deleted
+    """
+    if not cache_dir().is_dir():
+        return []
+
+    current_name = managed_r_prefix().name
+    removed = []
+    for path in sorted(cache_dir().iterdir()):
+        is_stale_r = (
+            path.is_dir() and path.name.startswith("r-") and path.name != current_name
+        )
+        is_download_cache = path.is_dir() and path.name.startswith("pkgs-")
+        is_stale_lock = (
+            path.is_file()
+            and path.name.startswith("r-")
+            and path.suffix == ".lock"
+            and path.stem != current_name
+        )
+        if is_stale_r or is_download_cache:
+            shutil.rmtree(path)
+            removed.append(str(path))
+        elif is_stale_lock:
+            path.unlink()
+            removed.append(str(path))
+    return removed
