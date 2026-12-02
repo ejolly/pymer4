@@ -1,6 +1,6 @@
 # Installation
 
-`pymer4` runs on macOS (Apple Silicon) and Linux (x86-64 and ARM64) with Python 3.10 or newer.
+`pymer4` runs on macOS (Apple Silicon) and Linux (x86-64 and ARM64, glibc 2.28 or newer, e.g. Ubuntu 20.04+, Debian 10+, RHEL 8+) with Python 3.10 or newer.
 
 :::{admonition} Windows Users
 :class: info, dropdown
@@ -37,14 +37,14 @@ python -c "from pymer4 import test_install; test_install()"
 
 If you also use R or RStudio, that setup stays as it is. `pymer4` uses only its own R, and that R ignores your R installation, your installed R packages, and your `~/.Rprofile`, `~/.Renviron`, and saved workspaces (`.RData`). `pymer4` does not install, update, or remove anything in your R either.
 
-The same holds for any R you launch from that Python session afterwards (for example `!Rscript` in a notebook): it is `pymer4`'s R, without your personal settings.
-
 This only works if `pymer4` starts R. If you use `rpy2` directly, import `pymer4` first:
 
 ```python
 import pymer4            # first
 import rpy2.robjects     # then rpy2, including %load_ext rpy2.ipython
 ```
+
+One side effect: to keep its R isolated, `pymer4` changes R's environment variables for the rest of that Python session. If you run your own R from the same session (for example `!Rscript analysis.R` in a notebook), that R will not see your personally installed packages or your `~/.Rprofile`, and prints a warning about `R_HOME`. Run your own R scripts from a separate terminal or session instead. R outside that Python session is unaffected.
 
 ### Notebooks
 

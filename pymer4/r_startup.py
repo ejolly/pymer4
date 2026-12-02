@@ -55,6 +55,11 @@ ENVIRONMENT_TO_REMOVE = (
     "R_INCLUDE_DIR",
     "R_DOC_DIR",
     "R_ARCH",
+    "R_TRANSLATIONS",
+    # Rscript uses RHOME in place of R_HOME
+    "RHOME",
+    # R's own startup code runs the file this names, in every R session
+    "R_TESTS",
 )
 
 _start_lock = threading.Lock()
@@ -106,9 +111,10 @@ def _lock_down_environment(r_home, is_managed):
     os.environ.update(ENVIRONMENT_TO_SET)
     for name in ENVIRONMENT_TO_REMOVE:
         os.environ.pop(name, None)
-    if is_managed:
-        # rpy2's compiled interface from PyPI is built against a different R,
-        # so load the managed R's library at runtime instead
+    if is_managed or not r_env.rpy2_is_conda_package():
+        # rpy2's compiled interface from PyPI is built against a different R
+        # and would load that one. Load pymer4's R at runtime instead. Only
+        # rpy2 from conda is built against the environment's own R.
         os.environ["RPY2_CFFI_MODE"] = "ABI"
 
 

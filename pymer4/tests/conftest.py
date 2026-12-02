@@ -179,6 +179,11 @@ def student_home(tmp_path):
     )
     site_environ = home / "site-environ"
     site_environ.write_text("LEAKED_FROM_SITE_RENVIRON=yes\n")
+    # R's own startup code runs the file named by R_TESTS in every R session
+    tests_startup = home / "tests-startup.R"
+    tests_startup.write_text(
+        'file.create(file.path(Sys.getenv("HOME"), "r-tests-file-ran"))\n'
+    )
 
     # A different R that must never be picked up
     decoy_r_home = home / "decoy-r"
@@ -202,6 +207,9 @@ def student_home(tmp_path):
         R_PROFILE=str(site_profile),
         R_ENVIRON=str(site_environ),
         R_DEFAULT_PACKAGES="studentpkg",
+        R_TESTS=str(tests_startup),
+        RHOME=str(decoy_r_home),
+        R_TRANSLATIONS=str(decoy_r_home / "translations"),
         R_SHARE_DIR=str(decoy_r_home / "share"),
         R_INCLUDE_DIR=str(decoy_r_home / "include"),
         R_DOC_DIR=str(decoy_r_home / "doc"),

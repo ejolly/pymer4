@@ -9,7 +9,6 @@ This module must not import ``rpy2``: it runs before R is started.
 """
 
 import asyncio
-import fcntl
 import hashlib
 import os
 import platform
@@ -92,16 +91,33 @@ class RSetupError(ImportError):
 def env_r_home():
     """The R inside the conda/pixi environment pymer4 is installed into.
 
-    Only ``sys.prefix`` is checked. An ``R_HOME`` variable or an ``R`` on the
-    ``PATH`` is deliberately ignored so pymer4 never uses someone's own R.
+    Only ``sys.prefix`` is checked, and only if it is a conda environment. An
+    ``R_HOME`` variable or an ``R`` on the ``PATH`` is deliberately ignored so
+    pymer4 never uses someone's own R.
 
     Returns:
         Path | None: the environment's ``R_HOME``, or None if it has no R
     """
-    r_home = Path(sys.prefix) / "lib" / "R"
+    prefix = Path(sys.prefix)
+    # Every conda/pixi environment has this folder. Without the check, a
+    # system Python in /usr would claim a person's own R in /usr/lib/R
+    # (the layout on Debian, Ubuntu and Google Colab).
+    if not (prefix / "conda-meta").is_dir():
+        return None
+    r_home = prefix / "lib" / "R"
     if (r_home / "bin" / "R").exists():
         return r_home
     return None
+
+
+def rpy2_is_conda_package():
+    """Whether rpy2 was installed by conda into this environment.
+
+    conda builds rpy2 against the environment's own R. rpy2 from PyPI is
+    built against a different R, so it must load pymer4's R at runtime.
+    """
+    conda_meta = Path(sys.prefix) / "conda-meta"
+    return any(conda_meta.glob("rpy2-[0-9]*.json"))
 
 
 def missing_r_packages(r_home):
@@ -296,6 +312,9 @@ def provision():
     marker = prefix / COMPLETE_MARKER
     if marker.exists():
         return r_home
+
+    # Imported here because Windows has no fcntl; it is turned away above
+    import fcntl
 
     size_mb = download_size_mb()
     try:

@@ -42,6 +42,19 @@ PY
 step "test_install() passes (first import downloads R)"
 "$PYTHON" -c "from pymer4 import test_install; test_install()"
 
+step "Works when other compiled libraries are imported before pymer4"
+# On Linux these load the system's C++ runtime first; pymer4's R must still
+# load its own compiled packages afterwards
+"$PYTHON" - <<'PY'
+import pyarrow, pandas, sklearn, numpy  # noqa: F401
+from pymer4 import load_dataset
+from pymer4.models import lmer
+model = lmer("Reaction ~ Days + (Days | Subject)", data=load_dataset("sleep"))
+model.fit()
+assert abs(model.result_fit["estimate"][1] - 10.467) < 1e-3
+print("ok")
+PY
+
 step "Full test suite against the installed wheel"
 cp -r "$REPO/pymer4/tests" "$WORK/tests"
 PYMER4_TEST_PROVISION=1 "$PYTHON" -m pytest "$WORK/tests" -q
@@ -56,6 +69,7 @@ PYMER4_CACHE_DIR="$WORK/marimo-cache" \
 grep -q "$EXPECTED" "$WORK/marimo.html"
 
 step "marimo sandbox: each run gets a fresh environment but shares one R"
+BUILT_VERSION="$("$PYTHON" -c "import pymer4; print(pymer4.__version__)")"
 export UV_FIND_LINKS="$WORK/dist"
 export PYMER4_CACHE_DIR="$WORK/sandbox-cache"
 for run in first second; do
@@ -63,6 +77,8 @@ for run in first second; do
         -o "$WORK/sandbox-$run.html" > "$WORK/sandbox-$run.log" 2>&1 \
         || { cat "$WORK/sandbox-$run.log"; exit 1; }
     grep -q "$EXPECTED" "$WORK/sandbox-$run.html"
+    # the sandbox must have installed the wheel built above, not one from PyPI
+    grep -q "PYMER4_VERSION $BUILT_VERSION" "$WORK/sandbox-$run.html"
 done
 grep -q "$NOTICE" "$WORK/sandbox-first.log" "$WORK/sandbox-first.html"
 if grep -q "$NOTICE" "$WORK/sandbox-second.log" "$WORK/sandbox-second.html"; then

@@ -85,6 +85,7 @@ print(json.dumps({
     assert not (home / "rprofile-ran").exists()
     assert not (home / "site-rprofile-ran").exists()
     assert not (home / "project-rprofile-ran").exists()
+    assert not (home / "r-tests-file-ran").exists()
 
 
 def test_rpy2_started_first_is_an_error(student_home):
@@ -93,7 +94,7 @@ def test_rpy2_started_first_is_an_error(student_home):
     # rpy2 on its own cannot even start with some of the student's settings,
     # so leave out the ones that would stop it before pymer4 gets to object
     env = dict(student_home["env"], R_HOME=str(expected_r_home()))
-    for name in ("R_DEFAULT_PACKAGES", "R_PROFILE", "R_ENVIRON"):
+    for name in ("R_DEFAULT_PACKAGES", "R_PROFILE", "R_ENVIRON", "R_TESTS", "RHOME"):
         del env[name]
     result = run_python(
         "import rpy2.robjects\nimport pymer4", {**student_home, "env": env}
@@ -119,9 +120,9 @@ sys.exit(child.returncode)
     assert result.returncode == 0, result.stderr
 
 
-def test_r_launched_from_python_is_isolated_too(student_home):
-    # e.g. `!Rscript ...` in a notebook after importing pymer4: that R is
-    # pymer4's R, and it must not pick up the personal setup either
+def test_pymer4s_r_launched_as_a_subprocess_is_isolated_too(student_home):
+    # R packages start worker R processes this way (e.g. parallel bootstraps);
+    # they are pymer4's R and must not pick up the personal setup either
     code = """
 import json, os, subprocess
 import pymer4
@@ -136,6 +137,30 @@ print(json.dumps(child.stdout.split()))
         assert is_inside(lib_path, expected_r_home()), lib_path
     assert not (student_home["home"] / "rprofile-ran").exists()
     assert not (student_home["home"] / "site-rprofile-ran").exists()
+
+
+def test_rpy2_from_pip_loads_r_at_runtime(tmp_path, monkeypatch):
+    # rpy2's compiled interface from PyPI is linked against some other R, so
+    # it may only be used when rpy2 came from conda alongside the env's R
+    from pymer4 import r_startup
+
+    environment = {}
+    monkeypatch.setattr(r_startup.os, "environ", environment)
+    r_home = tmp_path / "lib" / "R"
+
+    monkeypatch.setattr(r_env, "rpy2_is_conda_package", lambda: True)
+    r_startup._lock_down_environment(r_home, is_managed=False)
+    assert "RPY2_CFFI_MODE" not in environment
+
+    monkeypatch.setattr(r_env, "rpy2_is_conda_package", lambda: False)
+    r_startup._lock_down_environment(r_home, is_managed=False)
+    assert environment["RPY2_CFFI_MODE"] == "ABI"
+
+    environment.clear()
+    monkeypatch.setattr(r_env, "rpy2_is_conda_package", lambda: True)
+    r_startup._lock_down_environment(r_home, is_managed=True)
+    assert environment["RPY2_CFFI_MODE"] == "ABI"
+    assert environment["R_HOME"] == str(r_home)
 
 
 def test_importing_pymer4_twice_starts_r_once(student_home):

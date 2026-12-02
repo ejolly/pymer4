@@ -58,8 +58,10 @@ def test_locked_records_rejects_unknown_platform():
 # --- Choosing pymer4's R ---
 
 
-def make_fake_r_home(prefix, packages=r_env.REQUIRED_R_PACKAGES):
-    """Lay out just enough of an R installation for r_env to recognise it."""
+def make_fake_r_home(prefix, packages=r_env.REQUIRED_R_PACKAGES, conda=True):
+    """Lay out just enough of a conda environment with R for r_env to recognise it."""
+    if conda:
+        (prefix / "conda-meta").mkdir(parents=True)
     r_home = prefix / "lib" / "R"
     (r_home / "bin").mkdir(parents=True)
     (r_home / "bin" / "R").write_text("#!/bin/sh\n")
@@ -72,6 +74,47 @@ def test_env_r_detected_inside_sys_prefix(tmp_path, monkeypatch):
     r_home = make_fake_r_home(tmp_path)
     monkeypatch.setattr("sys.prefix", str(tmp_path))
     assert r_env.env_r_home() == r_home
+
+
+def test_system_r_beside_system_python_is_not_env_r(tmp_path, monkeypatch):
+    # Debian/Ubuntu and Colab: Python's prefix is /usr and the person's own
+    # apt-installed R sits at /usr/lib/R. That is not a conda environment.
+    make_fake_r_home(tmp_path, conda=False)
+    monkeypatch.setattr("sys.prefix", str(tmp_path))
+    assert r_env.env_r_home() is None
+
+
+def test_rpy2_from_conda_is_detected(tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.prefix", str(tmp_path))
+    assert r_env.rpy2_is_conda_package() is False
+    (tmp_path / "conda-meta").mkdir()
+    (tmp_path / "conda-meta" / "numpy-2.2.6-py312_0.json").write_text("{}")
+    assert r_env.rpy2_is_conda_package() is False
+    (tmp_path / "conda-meta" / "rpy2-3.6.9-py312r45_0.json").write_text("{}")
+    assert r_env.rpy2_is_conda_package() is True
+
+
+def test_module_loads_without_fcntl_and_reports_unsupported_platform():
+    # Windows has no fcntl; importing pymer4 there must still reach the
+    # "unsupported platform" message instead of failing on the import
+    import subprocess
+    import sys
+
+    from conftest import load_r_env_snippet
+
+    code = (
+        "import sys\nsys.modules['fcntl'] = None\n"
+        + load_r_env_snippet()
+        + """
+r_env.current_platform = lambda: "win-64"
+try:
+    r_env.provision()
+except r_env.RSetupError as error:
+    print("UNSUPPORTED", "win-64" in str(error))
+"""
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert result.stdout.strip() == "UNSUPPORTED True", result.stderr
 
 
 def test_no_env_r_when_sys_prefix_has_no_r(tmp_path, monkeypatch):
