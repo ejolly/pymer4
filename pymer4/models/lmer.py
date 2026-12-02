@@ -1,6 +1,12 @@
 from .base import enable_logging, requires_fit, model
 from ..tidystats.broom import tidy
-from ..tidystats.lmerTest import ranef, lmer as lmer_, bootMer
+from ..tidystats.lmerTest import (
+    ranef,
+    lmer as lmer_,
+    bootMer,
+    lmer_control,
+    glmer_control,
+)
 from ..tidystats.multimodel import coef
 from ..tidystats.stats import sigma
 from ..tidystats.easystats import get_param_names, is_converged
@@ -42,9 +48,12 @@ class lmer(model):
     Restricted Maximum Likelihood estimation. It extends the base linear model class
     to handle random effects and nested data structures.
 
+    Other keyword arguments go to ``lme4::lmer()``, e.g. ``REML=False``.
+
     Args:
         formula (str): R-style formula specifying the model, including random effects
         data (DataFrame): Input data for the model
+        control (dict, optional): Optimizer settings, either a dict passed to `lme4::lmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "Nelder_Mead", "optCtrl": {"FtolAbs": 1e-8}}``, or the output of ``tidystats.lmer_control()``. Set them here; ``.fit()`` does not accept ``control``
     """
 
     def __init__(self, formula, data, **kwargs):
@@ -62,6 +71,17 @@ class lmer(model):
         self.ranef_var = None
         self.convergence_status = None
         self._REML = self._init_kwargs.get("REML", True)
+
+    def _initialize(self):
+        """Build the R control object from a dict of options, then set up the R model.
+
+        lme4 accepts a plain list of control options for ``lmer()`` but not ``glmer()``, so build it with ``lmerControl()`` or ``glmerControl()`` for both.
+        """
+        control = self._init_kwargs.get("control")
+        if isinstance(control, dict):
+            make_control = lmer_control if self.family is None else glmer_control
+            self._init_kwargs["control"] = make_control(**control)
+        super()._initialize()
 
     def _handle_rfx(self, **kwargs):
         """Sets `.ranef_var` using ``broom.mixed::tidy()`` and ``lme4::ranef()`` and ``lme4::coef()`` to get random effects and BLUPs. Manually exponentiates random effects if ``exponentiate=True`` since ``broom.mixed::tidy()`` does not do this."""
@@ -229,6 +249,11 @@ class lmer(model):
         Returns:
             GT, optional: Model summary if ``summary=True``
         """
+
+        if "control" in kwargs:
+            raise TypeError(
+                f"Set control options when creating the model, e.g. {type(self).__name__}(formula, data, control={{'optimizer': 'bobyqa'}}), not in .fit()"
+            )
 
         valid_conf_methods = (
             LMM_CONF_METHODS if self.family is None else GLMM_CONF_METHODS

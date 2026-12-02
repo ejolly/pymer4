@@ -260,3 +260,36 @@ def test_dispersion_glmer_ranef_var(sleep, conf_method):
     if conf_method == "boot":
         assert model.ranef_var["conf_low"].null_count() == 0
     assert isinstance(model.summary(), GT)
+
+
+def test_glmer_control_options(titanic):
+    """Control options set at initialization reach lme4, as a dict or glmer_control().
+    lme4 itself rejects a plain list of options for glmer()."""
+    import rpy2.robjects as ro
+    from pymer4.tidystats import glmer_control
+
+    optimizer = ro.r("function(m) m@optinfo$optimizer")
+    maxfun = ro.r("function(m) m@optinfo$control$maxfun")
+    formula = "survived ~ fare + (1 | pclass)"
+
+    from_dict = glmer(
+        formula,
+        data=titanic,
+        family="binomial",
+        control={"optimizer": "bobyqa", "optCtrl": {"maxfun": 1e5}},
+    )
+    from_dict.fit()
+    assert optimizer(from_dict.r_model)[0] == "bobyqa"
+    assert maxfun(from_dict.r_model)[0] == 1e5
+
+    from_func = glmer(
+        formula,
+        data=titanic,
+        family="binomial",
+        control=glmer_control(optimizer="bobyqa", optCtrl={"maxfun": 1e5}),
+    )
+    from_func.fit()
+    assert optimizer(from_func.r_model)[0] == "bobyqa"
+
+    with pytest.raises(TypeError, match="when creating the model"):
+        from_func.fit(control={"optimizer": "bobyqa"})

@@ -26,6 +26,13 @@ lmm_s = lmer('Reaction ~ Days + (Days | Subject)', data=sleep)
 # Compare models with different rfx
 compare(lmm_s, lmm_i)
 
+# Switch optimizers or tune their settings if a model fails to converge
+lmm_nm = lmer(
+    'Reaction ~ Days + (Days | Subject)',
+    data=sleep,
+    control={'optimizer': 'Nelder_Mead', 'optCtrl': {'FtolAbs': 1e-8}},
+)
+
 ```
 
 ---

@@ -5,7 +5,16 @@ from rpy2.robjects import RS4, r
 from .bridge import R2polars, R2numpy
 import polars as pl
 
-__all__ = ["lmer", "glmer", "fixef", "ranef", "bootMer", "is_singular"]
+__all__ = [
+    "lmer",
+    "glmer",
+    "fixef",
+    "ranef",
+    "lmer_control",
+    "glmer_control",
+    "bootMer",
+    "is_singular",
+]
 
 lib_lmerTest = importr("lmerTest")
 lib_lmer = importr("lme4")
@@ -54,8 +63,14 @@ def ranef(model, *args, **kwargs) -> ndarray:
 
 @ensure_r_input
 def lmer_control(*args, **kwargs):
-    """Set control options for lmer models"""
+    """Build optimizer settings for ``lmer(..., control=...)`` with `lmerControl <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``lmer_control(optimizer="Nelder_Mead", optCtrl={"FtolAbs": 1e-8})``"""
     return lib_lmer.lmerControl(*args, **kwargs)
+
+
+@ensure_r_input
+def glmer_control(*args, **kwargs):
+    """Build optimizer settings for ``glmer(..., control=...)`` with `glmerControl <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``glmer_control(optimizer="bobyqa", optCtrl={"maxfun": 1e5})``"""
+    return lib_lmer.glmerControl(*args, **kwargs)
 
 
 # TODO: Add support for returning coef(model) for BLUPs CIs

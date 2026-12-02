@@ -6,6 +6,8 @@
 
 ### New
 
+- [#146](https://github.com/ejolly/pymer4/issues/146) `lmer` and `glmer` accept optimizer settings at creation through `control`, either a dict (e.g. `control={'optimizer': 'bobyqa'}`) or the output of `tidystats.lmer_control()` or the new `tidystats.glmer_control()`. `.fit()` now raises an error when given `control` instead of silently ignoring it
+
 All model classes gain the following new private attributes for convenience:  
 - `._init_kwargs` to track initialization arguments passed to `lm(), lmer()`, etc in R  
 - `._REML` to track whether REML or ML estimation was used (`lmer` models only)
