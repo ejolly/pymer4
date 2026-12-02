@@ -2,10 +2,11 @@ from .base import enable_logging, requires_fit, model
 from ..tidystats.broom import tidy
 from ..tidystats.lmerTest import ranef, lmer as lmer_, bootMer
 from ..tidystats.multimodel import coef
+from ..tidystats.stats import sigma
 from ..tidystats.easystats import get_param_names, is_converged
 from ..tidystats.tables import summary_lmm_table
 from ..expressions import logit2odds
-from polars import DataFrame, col
+from polars import DataFrame, Float64, col, concat, lit
 import polars.selectors as cs
 from rpy2.robjects import NULL, NA_Real
 
@@ -65,9 +66,32 @@ class lmer(model):
     def _handle_rfx(self, **kwargs):
         """Sets `.ranef_var` using ``broom.mixed::tidy()`` and ``lme4::ranef()`` and ``lme4::coef()`` to get random effects and BLUPs. Manually exponentiates random effects if ``exponentiate=True`` since ``broom.mixed::tidy()`` does not do this."""
 
+        # GLMMs that estimate a dispersion parameter (e.g. Gamma) need special
+        # handling: lme4 >= 2.0 leaves their residual SD out of VarCorr(), which makes
+        # broom.mixed <= 0.2.9.7 drop it, and error or duplicate rows when
+        # conf_int=True. These models have no random-effect CIs to report anyway
+        # (Wald gives NA and lme4 can't profile them), so skip CIs and add the
+        # residual SD from sigma() if it's missing.
+        has_dispersion = self.family not in (None, "binomial", "poisson")
         self.ranef_var = tidy(
-            self.r_model, effects="ran_pars", conf_int=True, **kwargs
+            self.r_model, effects="ran_pars", conf_int=not has_dispersion, **kwargs
         ).drop("effect", strict=False)
+        if has_dispersion:
+            self.ranef_var = self.ranef_var.with_columns(
+                conf_low=lit(None, Float64), conf_high=lit(None, Float64)
+            )
+            if "Residual" not in self.ranef_var["group"].to_list():
+                residual = DataFrame(
+                    {
+                        "group": ["Residual"],
+                        "term": ["sd__Observation"],
+                        "estimate": [sigma(self.r_model)],
+                        "conf_low": [None],
+                        "conf_high": [None],
+                    },
+                    schema=self.ranef_var.schema,
+                )
+                self.ranef_var = concat([self.ranef_var, residual])
         self.ranef = ranef(self.r_model)
         self.fixef = coef(self.r_model)
 

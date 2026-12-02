@@ -21,11 +21,11 @@ All model classes gain the following new private attributes for convenience:
 - factors now always reach R as *unordered*; recent `polars` versions made them ordered, which silently switched R to polynomial contrasts
 - `set_factors()` and `unset_factors()` work with missing values and recent `polars` versions
 - `.emmeans(at=...)` no longer fails on models that never had `set_transforms()` called
+- `glmer` models with a dispersion parameter, such as `family="gamma"`, now work with `lme4` 2 and keep the residual SD row in `.ranef_var` and bootstrap results; their random-effect SDs differ from `lme4` 1.1 because `lme4` 2 fixed a bug that scaled them by the dispersion parameter
 
 ### Development
 
-- update to R 4.5 and current versions of all R and Python dependencies, including `polars` 2, `pandas` 3, `great_tables` 1, and `emmeans` 2
-- hold `lme4` below 2.0 until `broom.mixed` supports it
+- update to R 4.5 and current versions of all R and Python dependencies, including `lme4` 2, `polars` 2, `pandas` 3, `great_tables` 1, and `emmeans` 2; `lme4` 1.1 is still supported
 - cap all runtime dependencies below their next untested major version; require `polars >= 1.44.2`
 - remove unused `r-arrow` dependency
 - add `pixi run ok` to run linting and tests

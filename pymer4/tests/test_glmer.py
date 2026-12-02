@@ -236,3 +236,27 @@ def test_glmer_conf_methods_and_nagq(titanic):
     )
     model_agq.fit()
     assert get_nagq(model_agq.r_model)[0] == 5
+
+
+@pytest.mark.parametrize("conf_method", ["wald", "boot"])
+def test_dispersion_glmer_ranef_var(sleep, conf_method):
+    """Random-effect table for a GLMM with a dispersion parameter has one row per
+    parameter plus the residual SD, which lme4 >= 2.0 leaves out of VarCorr()."""
+    from pymer4.tidystats import sigma
+
+    model = glmer(
+        "Reaction ~ Days + (Days | Subject)", data=sleep, family="gamma", link="log"
+    )
+    model.fit(conf_method=conf_method, nboot=20, parallel="no", ncpus=1)
+
+    assert sorted(zip(model.ranef_var["group"], model.ranef_var["term"])) == [
+        ("Residual", "sd__Observation"),
+        ("Subject", "cor__(Intercept).Days"),
+        ("Subject", "sd__(Intercept)"),
+        ("Subject", "sd__Days"),
+    ]
+    residual = model.ranef_var.filter(model.ranef_var["group"] == "Residual")
+    assert np.isclose(residual["estimate"].item(), sigma(model.r_model))
+    if conf_method == "boot":
+        assert model.ranef_var["conf_low"].null_count() == 0
+    assert isinstance(model.summary(), GT)

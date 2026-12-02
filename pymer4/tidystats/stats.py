@@ -4,7 +4,7 @@ from rpy2.robjects.packages import importr
 from .bridge import ensure_py_output, ensure_r_input
 from .tibble import as_tibble
 
-__all__ = ["lm", "glm", "anova", "resid", "model_matrix", "dropped_rows"]
+__all__ = ["lm", "glm", "anova", "resid", "model_matrix", "dropped_rows", "sigma"]
 
 lib_stats = importr("stats")
 
@@ -89,3 +89,16 @@ def dropped_rows(model):
         ndarray: 0-based row numbers; empty if no rows were dropped
     """
     return np.array(_r_dropped_rows(model), dtype=int) - 1
+
+
+@ensure_r_input
+def sigma(model):
+    """Residual standard deviation of a model using `stats::sigma <https://www.rdocumentation.org/packages/stats/topics/sigma>`_
+
+    Args:
+        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+
+    Returns:
+        float: residual standard deviation (the dispersion parameter for GLMs)
+    """
+    return lib_stats.sigma(model)[0]

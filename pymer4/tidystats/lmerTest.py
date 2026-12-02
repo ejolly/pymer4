@@ -93,6 +93,14 @@ def bootMer(
             re <- broom.mixed::tidy(model, effects="ran_pars")
             vc <- re$estimate
             names(vc) <- paste(re$term, re$group, sep="___")
+            # lme4 >= 2.0 leaves the residual SD of GLMMs with a dispersion
+            # parameter (e.g. Gamma) out of VarCorr(), so broom.mixed <= 0.2.9.7
+            # drops it
+            has_dispersion <- lme4::isGLMM(model) &&
+                !(stats::family(model)$family %in% c("binomial", "poisson"))
+            if (has_dispersion && !("Residual" %in% re$group)) {{
+                vc <- c(vc, "sd__Observation___Residual" = stats::sigma(model))
+            }}
             return(c(fe, vc))
             }}
             """

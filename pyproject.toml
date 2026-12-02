@@ -56,9 +56,9 @@ pymer4 = { path = ".", editable = true }
 # minor version for 0.x packages). Raise them after running `pixi run ok`.
 r-base = ">=4.3,<5"
 r-lmertest = ">=3.1_3,<4"
-# lme4 2.x breaks broom.mixed::tidy(conf.int=TRUE) for GLMMs with a dispersion
-# parameter (e.g. Gamma) as of broom.mixed 0.2.9.7
-r-lme4 = ">=1.1_37,<2"
+# lmer._handle_rfx and tidystats.bootMer work around broom.mixed <= 0.2.9.7
+# dropping the residual SD of dispersion GLMMs (e.g. Gamma) on lme4 2.x
+r-lme4 = ">=1.1_37,<3"
 r-emmeans = ">=1.10.7,<3"
 r-parameters = ">=0.26.0,<0.30"
 r-performance = ">=0.14.0,<0.21"
