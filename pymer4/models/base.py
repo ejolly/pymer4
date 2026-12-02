@@ -125,7 +125,6 @@ class model(object):
         self.fitted = False
         self.nboot = None
         self.conf_method = None
-        self.ci_type = None
         self.conf_level = None
         self.r_console = []
         self._init_kwargs = kwargs

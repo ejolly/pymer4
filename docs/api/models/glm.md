@@ -14,7 +14,7 @@ GLMs are useful for estimating models with non-gaussian outcome variables. These
 For some models like logistic regression, it can be helpful to use `.fit(exponentiate=True)` to transform estimates to the odds scale to aid interpretability. By default the `'fitted'` column in `model.data` and the output of `model.predict()` uses `type_predict = 'response'` so that model predictions are on the *response* scale, i.e. probabilities for logistic regression.
 
 ```python
-from pymer4 import load_dataset('titanic')
+from pymer4 import load_dataset
 from pymer4.models import glm
 
 titanic = load_dataset('titanic')

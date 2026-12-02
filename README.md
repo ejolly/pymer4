@@ -9,7 +9,7 @@ Check out the [documentation here](https://eshinjolly.com/pymer4)
 
 ```python
 from pymer4.models import lm, lmer
-from pymer4 import load_dataset('sleep')
+from pymer4 import load_dataset
 
 sleep = load_dataset('sleep')
 

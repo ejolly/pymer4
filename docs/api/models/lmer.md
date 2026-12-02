@@ -7,12 +7,12 @@ Check out the [LMMs ](../../tutorials/03_lmms.ipynb) and [GLMMs tutorial](../../
 
 ## LMMs
 
-**L**inear **M**odels **M**odels fit using Restricted-Maximum-Likelihood-Estimation (REML) or Maximum-Likelihood-Estimation (MLE)
+**L**inear **M**ixed **M**odels fit using Restricted-Maximum-Likelihood-Estimation (REML) or Maximum-Likelihood-Estimation (MLE)
  
 LMMs are also commonly known as linear-mixed-effects (LMEs), multi-level-models (MLMs), hierarchical-linear-models (HLMs), and are particularly useful in situations when observations are non-independent (e.g. repeated-measures designs, hierarchical data, panel-data, time-series, clustered data). To account for this LMMs include *random-effects* parameter estimates that capture cluster-level deviations around fixed effects parameter estimates (e.g. random-intercepts and/or slopes)
 
 ```python
-from pymer4 import load_dataset('sleep')
+from pymer4 import load_dataset
 from pymer4.models import lmer, compare
 
 sleep = load_dataset('sleep')

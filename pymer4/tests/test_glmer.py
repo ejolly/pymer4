@@ -2,6 +2,7 @@ import numpy as np
 from pymer4.models import glmer
 from great_tables import GT
 import polars.selectors as cs
+import pytest
 
 
 def test_glmer_basics(titanic):
@@ -97,7 +98,7 @@ def test_glmer_boot(titanic):
     assert not np.allclose(standard_ci, boot_ci)
 
     # Test different bootstrapped CI types
-    model.fit(conf_method="boot", nboot=100, ci_type="basic")
+    model.fit(conf_method="boot", nboot=100, conf_type="basic")
     boot_ci_basic = model.result_fit.select("conf_low", "conf_high").to_numpy()
     assert not np.allclose(boot_ci, boot_ci_basic)
 
@@ -205,3 +206,33 @@ def test_glmer_predict_simulate(titanic):
 
     sims = sims[:, 0].to_numpy()
     assert not np.allclose(sims, sims_no_rfx)
+
+
+def test_glmer_conf_methods_and_nagq(titanic):
+    """Test GLMM-specific conf_method validation, summary labels, and nAGQ pass-through."""
+    from pymer4.tidystats.tables import _ci_label
+    from rpy2.robjects import r
+
+    model = glmer("survived ~ fare + (1 | pclass)", data=titanic, family="binomial")
+    model.fit()
+    assert _ci_label(model) == "wald"
+    wald_ci = model.result_fit.select("conf_low", "conf_high").to_numpy()
+
+    model.fit(conf_method="profile")
+    assert _ci_label(model) == "profile"
+    profile_ci = model.result_fit.select("conf_low", "conf_high").to_numpy()
+    assert not np.allclose(wald_ci, profile_ci)
+
+    # Satterthwaite and Kenward-Roger df are only defined for LMMs
+    for conf_method in ["satterthwaite", "kr", "parametric"]:
+        with pytest.raises(ValueError, match="conf_method must be one of"):
+            model.fit(conf_method=conf_method)
+
+    # Laplace approximation by default; nAGQ is passed through to lme4::glmer()
+    get_nagq = r("function(m) m@devcomp$dims[['nAGQ']]")
+    assert get_nagq(model.r_model)[0] == 1
+    model_agq = glmer(
+        "survived ~ fare + (1 | pclass)", data=titanic, family="binomial", nAGQ=5
+    )
+    model_agq.fit()
+    assert get_nagq(model_agq.r_model)[0] == 5

@@ -2,12 +2,12 @@
 
 :::{admonition} Tutorial
 :class: tip
-Check out the [LMMs ](../../tutorials/03_lmms.ipynb) and [GLMMs tutorial](../../tutorials/04_glmms.ipynb) for usage examples
+Check out the [LMMs](../../tutorials/03_lmms.ipynb) and [GLMMs tutorial](../../tutorials/04_glmms.ipynb) for usage examples
 :::
 
 ## GLMMs
 
-**G**eneralized **L**inear **M**odels **M**odels fit using Restricted-Maximum-Likelihood-Estimation (REML) or Maximum-Likelihood-Estimation (MLE)
+**G**eneralized **L**inear **M**ixed **M**odels fit using Maximum-Likelihood-Estimation (MLE) 
  
 GLMMs generalize LMMs like GLMs generalize LMs. They are well suited for non-independent data and non-gaussian outcome variables such as binary outcomes or counts. This includes models like mixed-effects logistic-regression and multi-level poisson models. 
 
@@ -15,19 +15,29 @@ Like LMMs they are particularly useful in situations when observations are non-i
 
 For some models like mixed logistic-regression, it can be helpful to use `.fit(exponentiate=True)` to transform estimates to the odds scale to aid interpretability. By default the `'fitted'` column in `model.data` and the output of `model.predict()` uses `type_predict = 'response'` so that model predictions are on the *response* scale, i.e. probabilities for mixed logistic-regression.
 
+Models are estimated with [`lme4::glmer()`](https://www.rdocumentation.org/packages/lme4/topics/glmer), which approximates the likelihood using the Laplace approximation by default. For models with a single random intercept you can use adaptive Gauss-Hermite quadrature instead by passing `nAGQ` when creating the model, e.g. `glmer(..., nAGQ=10)`.
+
+Fixed-effects confidence intervals use Wald intervals by default. Use `.fit(conf_method=...)` to choose a different method, such as `'profile'` for profile-likelihood intervals or `'boot'` for a parametric bootstrap via [`lme4::bootMer()`](https://www.rdocumentation.org/packages/lme4/topics/bootMer). See `fit()` below for all options.
+
 ```python
-from pymer4 import load_dataset('titanic')
-from pymer4.models import glm
+from pymer4 import load_dataset
+from pymer4.models import glmer
 
 titanic = load_dataset('titanic')
 
-# Logistic regression accounting repeated observations within pclass
+# Logistic regression accounting for repeated observations within pclass
 # by estimating a random intercept per level of pclass
-log_reg = glm('survived ~ fare + (1|plass)', family='binomial', data=titanic)
-log_reg.set_factors('pclass')
+log_reg = glmer('survived ~ fare + (1|pclass)', family='binomial', data=titanic)
 
 # See parameter estimates on odds scale
 log_reg.fit(exponentiate=True)
+
+# Profile-likelihood confidence intervals
+log_reg.fit(conf_method='profile')
+
+# Gauss-Hermite quadrature with 10 points instead of the Laplace approximation
+log_reg_agq = glmer('survived ~ fare + (1|pclass)', family='binomial', data=titanic, nAGQ=10)
+log_reg_agq.fit()
 ```
 
 ---

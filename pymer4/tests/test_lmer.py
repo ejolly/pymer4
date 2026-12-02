@@ -98,6 +98,10 @@ def test_lmm_conf_methods(sleep):
     assert len(lmm.fixef.keys()) == 2
     assert len(lmm.ranef.keys()) == 2
 
+    # Unsupported methods fail before calling R with a clear error
+    with pytest.raises(ValueError, match="conf_method must be one of"):
+        lmm.fit(conf_method="parametric")
+
 
 def test_lmm_logging(sleep, capsys):
     # By default we log and display all R messages

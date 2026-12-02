@@ -9,6 +9,30 @@ from polars import DataFrame, col
 import polars.selectors as cs
 from rpy2.robjects import NULL, NA_Real
 
+# conf_method values parameters::model_parameters() supports for each model type,
+# plus "boot", which pymer4 implements itself using lme4::bootMer()
+LMM_CONF_METHODS = (
+    "satterthwaite",
+    "kenward",
+    "kr",
+    "wald",
+    "normal",
+    "residual",
+    "ml1",
+    "betwithin",
+    "profile",
+    "boot",
+)
+GLMM_CONF_METHODS = (
+    "wald",
+    "normal",
+    "residual",
+    "ml1",
+    "betwithin",
+    "profile",
+    "boot",
+)
+
 
 class lmer(model):
     """Linear mixed effects model estimated via ML/REML. Inherits from ``lm``.
@@ -160,15 +184,36 @@ class lmer(model):
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False
-            conf_method (str, optional): Method for confidence interval calculation. Defaults to ``"satterthwaite"``. Alternatively, ``"boot"`` for bootstrap CIs.
-            nboot (int, optional): Number of bootstrap samples. Defaults to 1000
+            conf_method (str, optional): Method for confidence intervals and degrees of freedom of fixed effects. Defaults to ``"satterthwaite"``. One of:
+
+                - ``"satterthwaite"``: Satterthwaite-approximated degrees of freedom (``lmerTest``)
+                - ``"kenward"`` or ``"kr"``: Kenward-Roger-approximated degrees of freedom
+                - ``"wald"`` or ``"residual"``: Wald intervals using a t-distribution with residual degrees of freedom
+                - ``"normal"``: Wald intervals using a normal distribution
+                - ``"ml1"`` or ``"betwithin"``: degrees of freedom from the "m-l-1" or between-within heuristics
+                - ``"profile"``: profile-likelihood intervals
+                - ``"boot"``: bootstrapped intervals using `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, which performs a *parametric* bootstrap by default. p-values and degrees of freedom are still calculated using Satterthwaite
+
+                All values except ``"boot"`` are passed to the ``ci_method`` argument of `parameters::model_parameters() <https://easystats.github.io/parameters/reference/model_parameters.merMod.html>`_.
+            nboot (int, optional): Number of bootstrap samples when ``conf_method="boot"``. Defaults to 1000
+            save_boots (bool, optional): Whether to save bootstrap samples to ``.result_boots``. Defaults to True
             parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
-            conf_type (str, optional): Type of confidence interval to calculate. Defaults to "perc"
+            conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"bca"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
+            bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"type": "semiparametric", "use_u": True}`` for a semiparametric bootstrap that resamples residuals. Defaults to {}
+            **kwargs: Additional arguments passed to ``parameters::model_parameters()``
 
         Returns:
             GT, optional: Model summary if ``summary=True``
         """
+
+        valid_conf_methods = (
+            LMM_CONF_METHODS if self.family is None else GLMM_CONF_METHODS
+        )
+        if conf_method not in valid_conf_methods:
+            raise ValueError(
+                f"conf_method must be one of {valid_conf_methods} for {type(self).__name__} models, not {conf_method!r}"
+            )
 
         # Use super to get fixed effects via easystats::model_parameters()
         if conf_method == "boot":
@@ -188,6 +233,7 @@ class lmer(model):
 
         # Store the conf_method in the fit_kwargs since we overwrite it in the super call
         self._fit_kwargs["conf_method"] = conf_method
+        self._fit_kwargs["boot_type"] = bootMer_kwargs.get("type", "parametric")
 
         # Get random effects
         self._handle_rfx(**kwargs)

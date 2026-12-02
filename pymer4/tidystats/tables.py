@@ -28,6 +28,17 @@ def _sig_stars(val):
     return star
 
 
+def _ci_label(model):
+    """Describe how a model's confidence intervals were calculated, for summary table subtitles."""
+    conf_method = model._fit_kwargs["conf_method"]
+    if conf_method != "boot":
+        return conf_method
+    # lm/glm models bootstrap by resampling rows; lmer/glmer models store the
+    # lme4::bootMer() type ("parametric" by default) when they are fit
+    boot_type = model._fit_kwargs.get("boot_type", "nonparametric")
+    return f"{boot_type} bootstrap"
+
+
 def summary_lm_table(model, decimals=2):
     """
     Create a summary table for a model.
@@ -87,7 +98,7 @@ def summary_lm_table(model, decimals=2):
     if model._fit_kwargs["conf_method"] == "boot":
         subtitle = md(
             f"""Number of observations: *{nobs}*  
-            Confidence intervals: *{model._fit_kwargs["conf_method"]}*  
+            Confidence intervals: *{_ci_label(model)}*  
             Bootstrap Iterations: *{model._fit_kwargs["nboot"]}*  
             ---------------------  
             R-squared: *{r_squared}*  
@@ -101,7 +112,7 @@ def summary_lm_table(model, decimals=2):
     else:
         subtitle = md(
             f"""Number of observations: *{nobs}*  
-            Confidence intervals: *parametric*  
+            Confidence intervals: *{_ci_label(model)}*  
             ---------------------  
             R-squared: *{r_squared}*  
             R-squared-adj: *{adj_r_squared}*  
@@ -190,7 +201,7 @@ def summary_glm_table(model, show_odds=False, decimals=2):
         subtitle = md(
             f"""Family: *{model.family} (link: *{model.link}*)*  
             Number of observations: *{model.result_fit_stats["nobs"].item()}*  
-            Confidence intervals: *{model._fit_kwargs["conf_method"]}*  
+            Confidence intervals: *{_ci_label(model)}*  
             Bootstrap Iterations: *{model._fit_kwargs["nboot"]}*   
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
@@ -202,7 +213,7 @@ def summary_glm_table(model, show_odds=False, decimals=2):
         subtitle = md(
             f"""Family: *{model.family} (link: *{model.link}*)*  
             Number of observations: *{model.result_fit_stats["nobs"].item()}*  
-            Confidence intervals: *parametric*  
+            Confidence intervals: *{_ci_label(model)}*  
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
             AIC: *{aic}* | BIC: *{bic}*  
@@ -321,7 +332,7 @@ def summary_lmm_table(model, decimals=2):
     if model._fit_kwargs["conf_method"] == "boot":
         subtitle = md(
             f"""Number of observations: *{nobs}*  
-            Confidence intervals: *{model._fit_kwargs["conf_method"]}*  
+            Confidence intervals: *{_ci_label(model)}*  
             Bootstrap Iterations: *{model._fit_kwargs["nboot"]}*  
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
@@ -332,7 +343,7 @@ def summary_lmm_table(model, decimals=2):
     else:
         subtitle = md(
             f"""Number of observations: *{nobs}*  
-            Confidence intervals: *parametric*  
+            Confidence intervals: *{_ci_label(model)}*  
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
             AIC: *{aic}* | BIC: *{bic}*  
@@ -460,7 +471,7 @@ def summary_glmm_table(model, show_odds=False, decimals=2):
         subtitle = md(
             f"""Family: *{model.family} (link: *{model.link}*)*  
             Number of observations: *{nobs}*  
-            Confidence intervals: *{model._fit_kwargs["conf_method"]}*   
+            Confidence intervals: *{_ci_label(model)}*   
             Bootstrap Iterations: *{model._fit_kwargs["nboot"]}*  
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
@@ -472,7 +483,7 @@ def summary_glmm_table(model, show_odds=False, decimals=2):
         subtitle = md(
             f"""Family: *{model.family} (link: *{model.link}*)*  
             Number of observations: *{model.result_fit_stats["nobs"].item()}*  
-            Confidence intervals: *parametric*  
+            Confidence intervals: *{_ci_label(model)}*  
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
             AIC: *{aic}* | BIC: *{bic}*  
