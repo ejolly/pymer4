@@ -1,3 +1,3 @@
 """Specifies current version of pymer4 to be used by pyproject.toml"""
 
-__version__ = "0.9.2"
+__version__ = "0.9.3"
