@@ -125,6 +125,9 @@ ok = { depends-on = ["lint", "tests"] }
 tests-failed = "pytest pymer4/tests/ --lf"
 test-install = "python -c 'from pymer4 import test_install; test_install()'"
 
+# Re-solve the R packages pip installs download; run after changing any r-* bound
+r-lock = "python scripts/make_r_lock.py"
+
 docs-build = "jupyter-book build docs/"
 docs-clean = "jupyter-book clean docs/"
 docs-preview = "open docs/_build/html/index.html"
