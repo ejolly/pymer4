@@ -1,8 +1,10 @@
+import numpy as np
+import rpy2.robjects as ro
 from rpy2.robjects.packages import importr
 from .bridge import ensure_py_output, ensure_r_input
 from .tibble import as_tibble
 
-__all__ = ["lm", "glm", "anova", "resid", "model_matrix"]
+__all__ = ["lm", "glm", "anova", "resid", "model_matrix", "dropped_rows"]
 
 lib_stats = importr("stats")
 
@@ -69,3 +71,21 @@ def model_matrix(model, unique=True):
     out = return_tibble(model)
     out = out.unique(maintain_order=True) if unique else out
     return out
+
+
+_r_dropped_rows = ro.r(
+    'function(model) as.integer(attr(stats::model.frame(model), "na.action"))'
+)
+
+
+@ensure_r_input
+def dropped_rows(model):
+    """Rows of the input data that R dropped when fitting a model because of missing values.
+
+    Args:
+        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+
+    Returns:
+        ndarray: 0-based row numbers; empty if no rows were dropped
+    """
+    return np.array(_r_dropped_rows(model), dtype=int) - 1

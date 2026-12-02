@@ -72,7 +72,7 @@ pyarrow = ">=19.0.1,<26"
 r-report = ">=0.6.1,<0.7"
 great_tables = ">=0.14.0,<2"
 numpy = ">=2.2.6,<3"
-# 1.44 is the oldest version tested with concat(how="horizontal_extend")
+# 1.44.2 is the oldest version the test suite has run on
 polars = ">=1.44.2,<3"
 joblib = ">=1.5.0,<2"
 pandas = ">=2.2.3,<4"

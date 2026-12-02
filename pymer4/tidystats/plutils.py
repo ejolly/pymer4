@@ -44,9 +44,13 @@ def get_str_numeric_type(x):
 
 
 def join_on_common_cols(df1, df2):
-    """Join two polars DataFrames on common columns"""
+    """Combine two polars DataFrames side by side, keeping ``df1``'s version of any columns they share. Both must have the same rows in the same order."""
+    if df1.height != df2.height:
+        raise ValueError(
+            f"Can't combine DataFrames with different numbers of rows ({df1.height} and {df2.height})"
+        )
     common_cols = list(set(df1.columns).intersection(set(df2.columns)))
-    result_df = concat([df1, df2.drop(common_cols)], how="horizontal_extend")
+    result_df = concat([df1, df2.drop(common_cols)], how="horizontal")
     return result_df
 
 
@@ -69,7 +73,7 @@ def make_factors(
 
     if isinstance(factors_and_levels, list):
         factors_and_levels = {
-            factor: df[factor].unique().cast(String).sort().to_list()
+            factor: df[factor].drop_nulls().unique().cast(String).sort().to_list()
             for factor in factors_and_levels
         }
 
