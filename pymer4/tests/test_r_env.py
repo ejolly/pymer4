@@ -645,3 +645,61 @@ def test_config_exposes_managed_r_functions():
     assert config.remove_stale_managed_r is r_env.remove_stale_managed_r
     assert "list_managed_r" in config.__all__
     assert "remove_stale_managed_r" in config.__all__
+
+
+# --- rpy2 for pip installs comes from the managed R, not from PyPI ---
+
+
+def test_lock_has_rpy2_for_every_platform():
+    for platform in r_env.locked_platforms():
+        names = {record.name.normalized for record in r_env.locked_records(platform)}
+        assert "rpy2" in names
+
+
+def make_conda_rpy2(prefix):
+    """Lay out rpy2 the way conda installs it, beside an unrelated package."""
+    site_packages = prefix / "lib" / "python3.15" / "site-packages"
+    (site_packages / "rpy2" / "rinterface_lib").mkdir(parents=True)
+    (site_packages / "rpy2" / "rinterface_lib" / "openrlib.py").write_text("")
+    (site_packages / "rpy2" / "rinterface_lib" / "_buffer.cpython-315.so").write_text("")
+    (site_packages / "rpy2" / "__pycache__").mkdir()
+    (site_packages / "rpy2" / "__pycache__" / "x.cpython-315.pyc").write_text("")
+    (site_packages / "_rinterface_cffi_abi.py").write_text("")
+    (site_packages / "_rinterface_cffi_api.abi3.so").write_text("")
+    (site_packages / "numpy").mkdir()
+    (site_packages / "numpy" / "__init__.py").write_text("")
+
+
+def test_expose_rpy2_copies_only_its_python_files(tmp_path):
+    make_conda_rpy2(tmp_path)
+    r_env._expose_rpy2(tmp_path)
+
+    exposed = r_env.managed_rpy2_path(tmp_path)
+    copied = sorted(
+        str(path.relative_to(exposed)) for path in exposed.rglob("*") if path.is_file()
+    )
+    assert copied == ["_rinterface_cffi_abi.py", "rpy2/rinterface_lib/openrlib.py"]
+
+
+def test_expose_rpy2_fails_when_the_install_has_no_rpy2(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        r_env._expose_rpy2(tmp_path)
+
+
+def test_provision_exposes_rpy2(no_env_r, fake_install):
+    r_env.provision()
+    exposed = r_env.managed_rpy2_path(r_env.managed_r_prefix())
+    assert (exposed / "_rinterface_cffi_abi.py").exists()
+    assert (exposed / "rpy2").is_dir()
+
+
+def test_env_r_without_rpy2_raises(tmp_path, monkeypatch, fake_install):
+    make_fake_r_home(tmp_path)
+    monkeypatch.setattr("sys.prefix", str(tmp_path))
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+
+    with pytest.raises(r_env.RSetupError) as error:
+        r_env.ensure_r()
+
+    assert "conda install -c conda-forge rpy2" in str(error.value)
+    assert fake_install == []

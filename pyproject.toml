@@ -22,7 +22,10 @@ keywords = ["statistics", "multi-level-modeling", "regression", "analysis"]
 # Keep in sync with the non-R entries of [tool.pixi.dependencies];
 # pymer4/tests/test_packaging.py checks this
 dependencies = [
-    "rpy2>=3.5.11,<4",
+    # rpy2 itself comes with the R that pymer4 downloads; these are what it needs
+    "cffi>=1.15.1",
+    "jinja2",
+    "tzlocal",
     "pyarrow>=19.0.1,<26",
     "great_tables>=0.14.0,<2",
     "numpy>=2.2.6,<3",

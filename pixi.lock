@@ -13077,7 +13077,9 @@ packages:
 - pypi: ./
   name: pymer4
   requires_dist:
-  - rpy2>=3.5.11,<4
+  - cffi>=1.15.1
+  - jinja2
+  - tzlocal
   - pyarrow>=19.0.1,<26
   - great-tables>=0.14.0,<2
   - numpy>=2.2.6,<3

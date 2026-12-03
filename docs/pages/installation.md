@@ -37,7 +37,7 @@ python -c "from pymer4 import test_install; test_install()"
 
 If you also use R or RStudio, that setup stays as it is. `pymer4` uses only its own R, and that R ignores your R installation, your installed R packages, and your `~/.Rprofile`, `~/.Renviron`, and saved workspaces (`.RData`). `pymer4` does not install, update, or remove anything in your R either.
 
-This only works if `pymer4` starts R. If you use `rpy2` directly, import `pymer4` first:
+This only works if `pymer4` starts R. If you use `rpy2` directly, import `pymer4` first. With a `pip` install this is also what makes `rpy2` importable: `pymer4` uses the copy that comes with its R, so you do not need to install `rpy2` yourself:
 
 ```python
 import pymer4            # first

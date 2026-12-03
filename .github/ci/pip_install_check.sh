@@ -29,12 +29,15 @@ uv pip install --python "$WORK/venv/bin/python" "$WORK"/dist/pymer4-*.whl pytest
 PYTHON="$WORK/venv/bin/python"
 MARIMO="$WORK/venv/bin/marimo"
 
+# rpy2 from PyPI is built against whichever R is on the machine, and on Linux
+# its build runs that R. pymer4 uses the rpy2 that comes with its own R instead.
+if uv pip show --python "$PYTHON" rpy2 rpy2-rinterface > /dev/null 2>&1; then
+    echo "installing pymer4 pulled in rpy2 from PyPI"
+    exit 1
+fi
 if [ "${EXISTING_R:-}" = "existing-R" ] && [ -e "$HOME/pymer4-ci-rprofile-ran" ]; then
-    # rpy2 has no Linux wheel, so pip builds it, and that build runs whichever
-    # R is on the PATH. That is rpy2's installer, not pymer4; start the check
-    # for pymer4 itself from here.
-    echo "note: installing rpy2 ran the existing R (and its ~/.Rprofile)"
-    rm -f "$HOME/pymer4-ci-rprofile-ran"
+    echo "installing pymer4 ran the existing R (and its ~/.Rprofile)"
+    exit 1
 fi
 
 # Everything below runs outside the checkout so the installed wheel is what
@@ -112,6 +115,9 @@ grep -q "$EXPECTED" "$WORK/marimo.html"
 step "marimo sandbox: each run gets a fresh environment but shares one R"
 BUILT_VERSION="$("$PYTHON" -c "from importlib.metadata import version; print(version('pymer4'))")"
 export UV_FIND_LINKS="$WORK/dist"
+# without this the sandbox picks the newest Python on the machine, which can be
+# a pre-release that the dependencies have no wheels for yet
+export UV_PYTHON="$PYTHON_VERSION"
 export PYMER4_CACHE_DIR="$WORK/sandbox-cache"
 for run in first second; do
     "$MARIMO" export html --sandbox "$WORK/marimo_lmer.py" \

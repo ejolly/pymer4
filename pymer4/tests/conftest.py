@@ -79,6 +79,10 @@ def fake_install(monkeypatch):
         installed_prefixes.append(prefix)
         for package in r_env.REQUIRED_R_PACKAGES:
             (prefix / "lib" / "R" / "library" / package).mkdir(parents=True)
+        site_packages = prefix / "lib" / "python3.15" / "site-packages"
+        (site_packages / "rpy2").mkdir(parents=True)
+        (site_packages / "rpy2" / "rinterface.py").write_text("")
+        (site_packages / "_rinterface_cffi_abi.py").write_text("")
 
     monkeypatch.setattr(r_env, "_install_from_lock", install)
     return installed_prefixes

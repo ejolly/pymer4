@@ -118,9 +118,6 @@ jobs:
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/dist"
           /usr/bin/python3 -m pip install --user "$RUNNER_TEMP"/dist/pymer4-*.whl
-          # rpy2 has no Linux wheel, so pip builds it, and that build runs
-          # the R on the PATH. Not pymer4's doing; start the check after it.
-          rm -f "$HOME/pymer4-ci-rprofile-ran"
 
       - name: pymer4 downloads its own R instead of using /usr/lib/R
         working-directory: ${{ runner.temp }}
@@ -149,6 +146,10 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      # the container runs as a different user than the one that owns the checkout
+      - name: Let git read the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Install uv
         run: |

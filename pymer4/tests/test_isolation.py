@@ -88,12 +88,29 @@ print(json.dumps({
     assert not (home / "r-tests-file-ran").exists()
 
 
+# pip installs have no rpy2 until pymer4 provides its own, so there is nothing
+# to import ahead of pymer4. Conda environments do have one.
+RPY2_IMPORTABLE_WITHOUT_PYMER4 = (
+    subprocess.run([sys.executable, "-c", "import rpy2"], capture_output=True).returncode
+    == 0
+)
+needs_separately_installed_rpy2 = pytest.mark.skipif(
+    not RPY2_IMPORTABLE_WITHOUT_PYMER4,
+    reason="rpy2 is only importable through pymer4 in this environment",
+)
+
+
+@needs_separately_installed_rpy2
 def test_rpy2_started_first_is_an_error(student_home):
     # Without pymer4's lockdown rpy2 looks for R itself, so point it at the
     # real one; pymer4 must still refuse because R has already started
     # rpy2 on its own cannot even start with some of the student's settings,
     # so leave out the ones that would stop it before pymer4 gets to object
-    env = dict(student_home["env"], R_HOME=str(expected_r_home()))
+    # rpy2's macOS wheel is compiled against the CRAN R; loading that R while
+    # R_HOME names another one crashes, so have rpy2 load R from R_HOME
+    env = dict(
+        student_home["env"], R_HOME=str(expected_r_home()), RPY2_CFFI_MODE="ABI"
+    )
     for name in ("R_DEFAULT_PACKAGES", "R_PROFILE", "R_ENVIRON", "R_TESTS", "RHOME"):
         del env[name]
     result = run_python(
@@ -103,6 +120,7 @@ def test_rpy2_started_first_is_an_error(student_home):
     assert "import pymer4 before rpy2" in result.stderr
 
 
+@needs_separately_installed_rpy2
 def test_top_level_rpy2_import_first_is_fine(student_home):
     result = run_python("import rpy2\nimport pymer4", student_home)
     assert result.returncode == 0, result.stderr
@@ -258,3 +276,12 @@ def test_nothing_written_to_home_outside_cache(student_home):
         and not default_cache.resolve().is_relative_to(Path(path).resolve())
     ]
     assert outside_cache == []
+
+
+def test_rpy2_is_importable_after_pymer4(student_home):
+    result = run_python(
+        "import pymer4\nimport rpy2.robjects as ro\nprint(ro.r('1 + 1')[0])",
+        student_home,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().endswith("2.0")

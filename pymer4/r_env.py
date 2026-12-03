@@ -10,6 +10,7 @@ This module must not import ``rpy2``: it runs before R is started.
 
 import asyncio
 import hashlib
+import importlib.util
 import os
 import platform
 import shutil
@@ -294,6 +295,37 @@ def _install_from_lock(prefix):
         shutil.rmtree(package_cache, ignore_errors=True)
 
 
+RPY2_FOLDER = "pymer4-rpy2"
+
+
+def managed_rpy2_path(prefix):
+    """Folder inside a managed R holding the rpy2 that pymer4 imports."""
+    return Path(prefix) / RPY2_FOLDER
+
+
+def _expose_rpy2(prefix):
+    """Copy rpy2's Python files out of a managed R so any Python can import them.
+
+    The managed R comes with rpy2, installed for a Python of its own that
+    pymer4 never runs. That Python's package folder also holds other packages
+    built only for it, so it cannot be put on the import path. rpy2's own
+    Python files work with any Python once its compiled parts are left out;
+    rpy2 then loads R at runtime, which is what pymer4 needs anyway.
+
+    Raises:
+        FileNotFoundError: if the managed R does not contain rpy2
+    """
+    matches = sorted(Path(prefix).glob("lib/python*/site-packages/rpy2"))
+    if not matches:
+        raise FileNotFoundError(f"no rpy2 found in {prefix}")
+    site_packages = matches[0].parent
+
+    target = managed_rpy2_path(prefix)
+    skip_compiled_files = shutil.ignore_patterns("*.so", "*.dylib", "__pycache__")
+    shutil.copytree(site_packages / "rpy2", target / "rpy2", ignore=skip_compiled_files)
+    shutil.copy(site_packages / "_rinterface_cffi_abi.py", target)
+
+
 def provision():
     """Make sure the managed R exists, downloading it if needed.
 
@@ -366,6 +398,7 @@ def _install_while_locked(prefix, marker, size_mb):
             flush=True,
         )
         _install_from_lock(prefix)
+        _expose_rpy2(prefix)
         marker.write_text("")
     except BaseException:
         # Includes KeyboardInterrupt: never leave a half-installed R behind
@@ -381,7 +414,7 @@ def ensure_r():
         R (True) or the conda/pixi environment's own R (False)
 
     Raises:
-        RSetupError: if the environment's R lacks required packages, or the
+        RSetupError: if the environment's R lacks required packages or rpy2, or the
             managed R cannot be set up
     """
     r_home = env_r_home()
@@ -395,6 +428,13 @@ def ensure_r():
             f"pymer4 found R in this environment ({r_home}) but these R packages "
             f"are missing: {', '.join(missing)}. Install them with: "
             f"conda install -c conda-forge {conda_names}"
+        )
+    if importlib.util.find_spec("rpy2") is None:
+        # pip does not install rpy2 for pymer4, since pip installs get it with
+        # the R pymer4 downloads. A conda environment needs conda's rpy2.
+        raise RSetupError(
+            f"pymer4 found R in this environment ({r_home}) but rpy2 is not "
+            "installed. Install it with: conda install -c conda-forge rpy2"
         )
     return r_home, False
 

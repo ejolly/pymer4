@@ -89,6 +89,10 @@ def start_r():
 
         r_home, is_managed = r_env.ensure_r()
         _lock_down_environment(r_home, is_managed)
+        if is_managed:
+            # pip installs do not include rpy2; use the one that came with R
+            rpy2_path = r_env.managed_rpy2_path(r_env.managed_r_prefix())
+            sys.path.insert(0, str(rpy2_path))
 
         import rpy2.rinterface_lib.embedded as embedded
 

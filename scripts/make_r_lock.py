@@ -35,13 +35,17 @@ VIRTUAL_PACKAGES = {
 
 
 def r_specs():
-    """The ``r-*`` requirements from pyproject.toml as conda match specs."""
+    """The ``r-*`` and ``rpy2`` requirements from pyproject.toml as conda match specs.
+
+    rpy2 is locked alongside R because pip installs use this copy of it: PyPI
+    has no build of rpy2 for Linux that installs on a machine without R.
+    """
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
     dependencies = pyproject["tool"]["pixi"]["dependencies"]
     return [
         f"{name} {bounds}"
         for name, bounds in dependencies.items()
-        if name.startswith("r-")
+        if name.startswith("r-") or name == "rpy2"
     ]
 
 

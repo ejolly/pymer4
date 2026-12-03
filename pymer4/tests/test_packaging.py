@@ -8,7 +8,15 @@ from rpy2.robjects.packages import importr
 from pymer4.r_env import REQUIRED_R_PACKAGES
 
 PYPROJECT_PATH = Path(__file__).parents[2] / "pyproject.toml"
-PIP_ONLY_DEPENDENCIES = {"py-rattler": ">=0.29,<0.30"}
+# pip installs take rpy2 from pymer4's downloaded R (PyPI has no Linux build of
+# it that installs without R), so pip lists what rpy2 itself needs instead
+PIP_ONLY_DEPENDENCIES = {
+    "py-rattler": ">=0.29,<0.30",
+    "cffi": ">=1.15.1",
+    "jinja2": "",
+    "tzlocal": "",
+}
+CONDA_ONLY_DEPENDENCIES = ("rpy2",)
 
 
 def normalize(name):
@@ -36,13 +44,15 @@ def test_pip_dependencies_mirror_pixi_python_dependencies(pyproject):
     pixi_dependencies = {
         normalize(name): bounds
         for name, bounds in pyproject["tool"]["pixi"]["dependencies"].items()
-        if not name.startswith("r-")
+        if not name.startswith("r-") and name not in CONDA_ONLY_DEPENDENCIES
     }
     pip_dependencies = {}
     for requirement in pyproject["project"]["dependencies"]:
         name, bounds = split_requirement(requirement)
         pip_dependencies[normalize(name)] = bounds
 
+    for name in CONDA_ONLY_DEPENDENCIES:
+        assert name not in pip_dependencies
     for name, bounds in PIP_ONLY_DEPENDENCIES.items():
         assert pip_dependencies.pop(name) == bounds
     assert pip_dependencies == pixi_dependencies
