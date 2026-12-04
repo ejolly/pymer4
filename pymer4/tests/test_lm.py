@@ -724,3 +724,9 @@ def test_weighted_dot_formula_matches_r(mtcars):
     )(polars2R(data), FloatVector(weights))
     assert m.result_fit["term"].to_list() == list(expected.names)
     np.testing.assert_allclose(m.result_fit["estimate"], np.array(expected))
+
+
+def test_boot_rejects_unknown_conf_type(mtcars):
+    m = lm("mpg ~ wt", data=mtcars)
+    with pytest.raises(ValueError, match="must be one of"):
+        m.fit(conf_method="boot", nboot=10, conf_type="bcaa")

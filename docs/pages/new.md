@@ -9,8 +9,10 @@
 - `.summary(show_odds=True)` on `glm` and `glmer` models shows estimates exponentiated by R's `parameters::model_parameters()`, e.g. odds ratios for logistic models
 - `lm` and `glm` bootstrap confidence intervals come from R's `boot::boot.ci()`; `conf_type` accepts `"perc"`, `"basic"`, `"norm"`, and `"bca"`
 - formulas with matrix-valued terms such as `scale(x)`, `poly(x, 2)`, and `splines::ns(x, 2)` now fit; `.data` gets one column per matrix column, e.g. `poly(x, 2)_1`, `poly(x, 2)_2`
+- `tidystats.boot()` bootstraps any model: `tidystats.boot_lm()` (case resampling with `boot::boot()`) for `lm` and `glm`, `tidystats.bootMer()` for `lmer` and `glmer`
 
 ### Changes
+
 
 - `lm` and `glm` percentile bootstrap intervals shift slightly because `boot::boot.ci()` interpolates between order statistics
 

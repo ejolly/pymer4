@@ -1,8 +1,9 @@
 from rpy2.robjects.packages import importr
-from .bridge import ensure_py_output, ensure_r_input, to_dict, R2numpy, R2polars
+from .bridge import ensure_py_output, ensure_r_input, to_dict
 from .tibble import as_tibble
-from rpy2.robjects import RS4, ListVector, r
-import polars as pl
+from .lmerTest import bootMer
+from .stats import boot_lm
+from rpy2.robjects import RS4, ListVector
 
 lib_stats = importr("stats")
 lib_lmer = importr("lme4")
@@ -132,82 +133,50 @@ def confint(model, *args, as_df=True, **kwargs):
     return result
 
 
-# NOTE: Experimental
-@ensure_py_output
 @ensure_r_input
 def boot(
-    data,
     model,
-    formula,
-    R,
-    family=None,
-    link=None,
-    conf_method="perc",
+    nboot=1000,
+    parallel="multicore",
+    ncpus=4,
     conf_level=0.95,
-    return_boots=False,
+    conf_method="perc",
     **kwargs,
 ):
-    """
-    NOTE: Experimental - may not reliably handle ``glm`` models. Currently unused.
-    Generate bootstrapped confidence intervals for a model using `boot::boot <https://www.rdocumentation.org/packages/boot/versions/1.3-31/topics/boot>`_ and `broom::tidy.boot <https://broom.tidymodels.org/reference/tidy.boot.html>`_ or for lme4 model using `lme4::confint.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/confint.merMod>`_
+    """Bootstrap confidence intervals for a model: :func:`boot_lm` for `lm` and `glm` models (case resampling with ``boot::boot()``) and :func:`bootMer` for `lmer` and `glmer` models (parametric bootstrap with ``lme4::bootMer()``). Use R's ``set.seed()`` for reproducible results.
 
     Args:
-        data (DataFrame): polars DataFrame to resample
-        model (R model): model object
-        formula (str): model formula
-        R (int): number of bootstrap samples
-        family (str, optional): family for glm models. Defaults to None.
-        link (str, optional): link function for glm models, written into the R ``glm()`` call. Defaults to None.
-        conf_method (str, optional): how to calculated intervalsl: "perc", "bca", "basic", "norm". Defaults to "perc".
-        conf_level (float, optional): confidence level of the intervals. Defaults to 0.95.
-        return_boots (bool, optional): also return the bootstrap samples. Defaults to False.
-        **kwargs: passed to ``boot::boot()``
+        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
+        parallel (str, optional): Parallelization method: "no", "multicore", or "snow". Defaults to "multicore".
+        ncpus (int, optional): Number of cores to use. Defaults to 4.
+        conf_level (float, optional): Confidence level. Defaults to 0.95.
+        conf_method (str, optional): Interval type: "perc", "basic", "norm", or "bca". Defaults to "perc".
+        **kwargs: passed to :func:`bootMer` for `lmer` and `glmer` models
 
     Returns:
-        summary (DataFrame): bootstrap results; with ``return_boots=True``, a tuple of the results and a DataFrame of bootstrap samples (one column per parameter)
+        tuple: (cis, boots): confidence intervals per parameter and the bootstrap samples, as returned by :func:`boot_lm` or :func:`bootMer`
 
     Raises:
-        NotImplementedError: if ``model`` is an `lmer` or `glmer` model
+        TypeError: if ``model`` is not an `lm`, `glm`, `lmer`, or `glmer` model
     """
-    import warnings
-
-    warnings.warn(
-        "This function is experimental and not reliable because it does not guarantee that each bootstrapped model is called in the same way as the input model"
-    )
-
     if isinstance(model, RS4):
-        raise NotImplementedError(
-            "To perform bootstrapping on lmer models, use the `bootMer()`"
+        return bootMer(
+            model,
+            nsim=nboot,
+            parallel=parallel,
+            ncpus=ncpus,
+            conf_level=conf_level,
+            conf_method=conf_method,
+            **kwargs,
         )
     elif isinstance(model, ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            r_string = f"""
-                    function(d, indices){{
-                    d <- d[indices,]
-                    fit <- glm({formula}, data=d, family={family}, link={link})
-                    return(coef(fit))
-                    }}
-                    """
-        else:
-            r_string = f"""
-                    function(d, indices){{
-                    d <- d[indices,]
-                    fit <- lm({formula}, data=d)
-                    return(coef(fit))
-                    }}
-                    """
-        boot_func = r(r_string)
-        out = lib_boot.boot(data, boot_func, R, **kwargs)
-        cis = R2polars(
-            lib_broom.tidy_boot(
-                out, conf_int=True, conf_level=conf_level, conf_method=conf_method
-            )
+        return boot_lm(
+            model,
+            nboot=nboot,
+            parallel=parallel,
+            ncpus=ncpus,
+            conf_level=conf_level,
+            conf_method=conf_method,
         )
-
-        if return_boots:
-            boots = R2numpy(out.rx2("t"))
-            boots = pl.DataFrame(boots, schema=cis["term"].to_list())
-            return cis, boots
-
-    return cis
+    raise _unsupported_model_error(model)

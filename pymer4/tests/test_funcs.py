@@ -240,3 +240,22 @@ def test_mixed_wrappers_accept_model_objects(sleep, wrapper):
 def test_model_wrappers_reject_non_models(wrapper):
     with pytest.raises(TypeError, match="got str"):
         wrapper("not a model")
+
+
+@pytest.mark.parametrize("kind", ["lm", "lmer"])
+def test_boot_dispatches_on_model_type(sleep, kind):
+    from rpy2.robjects import r
+
+    if kind == "lm":
+        model = lm("Reaction ~ Days", data=sleep)
+        model.fit()
+        r("set.seed(1)")
+        expected, _ = ts.boot_lm(model, nboot=20, parallel="no")
+    else:
+        model = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
+        model.fit()
+        r("set.seed(1)")
+        expected, _ = ts.bootMer(model, nsim=20, parallel="no")
+    r("set.seed(1)")
+    cis, _ = ts.boot(model, nboot=20, parallel="no")
+    assert cis.equals(expected)

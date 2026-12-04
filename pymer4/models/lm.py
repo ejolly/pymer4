@@ -1,8 +1,7 @@
 from .base import model
 from ..tidystats.stats import lm as lm_
 from ..tidystats.tables import summary_lm_table
-from ..tidystats.stats import boot_lm, dropped_rows
-import numpy as np
+from ..tidystats.stats import boot_lm
 from polars import col
 
 
@@ -57,17 +56,12 @@ class lm(model):
             conf_type (str, optional): Interval type: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
             exponentiate (bool, optional): Whether to exponentiate the intervals, which are computed on the link scale, to match exponentiated estimates. Defaults to False
         """
-        # The rows R fitted, without columns that fit() added to .data
-        used_rows = np.setdiff1d(
-            np.arange(self.data.height), dropped_rows(self.r_model)
-        )
         cis, boots = boot_lm(
             self.r_model,
-            self.data.select(self._data_cols)[used_rows],
             nboot=nboot,
             parallel=parallel,
             ncpus=ncpus,
-            conf_type=conf_type,
+            conf_method=conf_type,
         )
         if exponentiate:
             cis = cis.with_columns(col("conf_low", "conf_high").exp())

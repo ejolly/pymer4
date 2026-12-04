@@ -3,15 +3,17 @@ Pymer4 model types.
 """
 
 import numpy as np
-from polars import col, when, selectors as cs
-from .lm import lm
-from .glm import glm
-from .lmer import lmer
-from .glmer import glmer
-from .skmer import skmer
+from polars import col, when
+from polars import selectors as cs
+from rpy2.robjects.packages import importr
+
 from ..tidystats.stats import anova
 from ..tidystats.tables import compare_anova_table
-from rpy2.robjects.packages import importr
+from .glm import glm
+from .glmer import glmer
+from .lm import lm
+from .lmer import lmer
+from .skmer import skmer
 
 lib_base = importr("base")
 lib_stats = importr("stats")
@@ -24,13 +26,13 @@ def _n_params(m):
     return lib_base.attr(lib_stats.logLik(m.r_model), "df")[0]
 
 
-def compare(*models, as_dataframe=False, test="F"):
+def compare(*models, as_dataframe=False, test="auto"):
     """Compare 2 or more models using an F-test or Likelihood-Ratio-Test. Uses the `anova <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_ function in R.
 
     Args:
         *models (pymer4.models): models to compare; unfitted or bootstrapped models are refit first
         as_dataframe (bool, optional): Return a dataframe instead of a table. Defaults to False.
-        test (str, optional): Test to use for comparing lm/glm models, e.g. 'F' or 'LRT'. Defaults to 'F'. If any model is an lmer/glmer model, lme4 performs the comparison: it always reports a likelihood-ratio test, refits REML models with ML and reports AIC, BIC and log-likelihood from those refits, and orders models by their number of parameters
+        test (str, optional): Test to use for comparing lm/glm models, e.g. 'F' or 'LRT'. Defaults to 'auto', which is 'F' unless any model is an lmer/glmer model, in which case lme4 performs the comparison using a likelihood-ratio test, refits REML models with ML and reports AIC, BIC and log-likelihood from those refits, and orders models by their number of parameters
 
     Returns:
         result (polars.DataFrame or GreatTables): A dataframe with the model comparison results
@@ -45,7 +47,7 @@ def compare(*models, as_dataframe=False, test="F"):
             m.data = m.data.select(m._data_cols)
             m.fit()
     is_mixed = [isinstance(m, (lmer, glmer)) for m in models]
-    if test is None:
+    if test == "auto":
         test = "LRT" if any(is_mixed) else "F"
 
     if any(is_mixed):
