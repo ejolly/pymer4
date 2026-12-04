@@ -50,12 +50,14 @@ def glmer(*args, **kwargs):
 
 
 @ensure_py_output
+@ensure_r_input
 def fixef(model, *args, **kwargs) -> ndarray:
     """Extract model fixed-effects using `fixef <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/fixef>`_"""
     return lib_lmer.fixef_merMod(model, *args, **kwargs)
 
 
 @ensure_py_output
+@ensure_r_input
 def ranef(model, *args, **kwargs) -> ndarray:
     """Extract model random-effects/conditional-modes using `ranef <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/ranef>`_"""
     return lib_lmer.ranef_merMod(model, *args, **kwargs)

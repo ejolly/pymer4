@@ -13,6 +13,13 @@ lib_broom_mixed = importr("broom.mixed")
 __all__ = ["coef", "predict", "simulate", "confint", "boot"]
 
 
+def _unsupported_model_error(model):
+    """TypeError for input that is not an R or pymer4 model"""
+    return TypeError(
+        f"Expected an lm, glm, lmer or glmer model, got {type(model).__name__}"
+    )
+
+
 @ensure_py_output
 @ensure_r_input
 def coef(model, *args, **kwargs):
@@ -29,6 +36,8 @@ def coef(model, *args, **kwargs):
         func = lib_lmer.coef_merMod
     elif isinstance(model, ListVector):
         func = lib_stats.coef
+    else:
+        raise _unsupported_model_error(model)
 
     return func(model, *args, **kwargs)
 
@@ -47,20 +56,17 @@ def predict(model, *args, **kwargs):
     if isinstance(model, RS4):
         func = lib_lmer.predict_merMod
     elif isinstance(model, ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            func = lib_stats.predict_glm
-        else:
-            func = lib_stats.predict
-
+        # R's predict() dispatches to predict.lm() or predict.glm() itself
         func = lib_stats.predict
+    else:
+        raise _unsupported_model_error(model)
     return func(model, *args, **kwargs)
 
 
 @ensure_py_output
 @ensure_r_input
 def simulate(model, *args, **kwargs):
-    """Simulate a new dataset from a model. Uses `lme4::simulate.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/simulate.merMod>`_ for linear-mixed-models, `stats::simulate.lm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/simulate.lm>`_ for linear models, and `stats::simulate.glm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/simulate.glm>`_ for general linear models.
+    """Simulate a new dataset from a model. Uses `lme4::simulate.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/simulate.merMod>`_ for linear-mixed-models, `stats::simulate.lm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/simulate.lm>`_ for linear and generalized linear models.
 
     Args:
         model (R ListVector or RS4): R model
@@ -71,11 +77,10 @@ def simulate(model, *args, **kwargs):
     if isinstance(model, RS4):
         func = lib_lmer.simulate_merMod
     elif isinstance(model, ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            func = lib_stats.simulate_glm
-        else:
-            func = lib_stats.simulate
+        # stats has no simulate.glm(); simulate.lm() handles glm models too
+        func = lib_stats.simulate
+    else:
+        raise _unsupported_model_error(model)
     return func(model, *args, **kwargs)
 
 
@@ -91,6 +96,8 @@ def confint(model, *args, as_df=True, **kwargs):
             func = lib_stats.confint_glm
         else:
             func = lib_stats.confint_lm
+    else:
+        raise _unsupported_model_error(model)
     result = func(model, *args, **kwargs)
     if as_df:
         return as_tibble(result)

@@ -6,6 +6,7 @@ import pymer4.tidystats as ts
 from pymer4.config import test_install
 from pymer4.models import lmer, lm, glm, glmer
 from rpy2.robjects.packages import importr
+import pytest
 
 lib_stats = importr("stats")
 
@@ -211,3 +212,31 @@ def test_model_objects_convert_as_keyword_arguments(sleep):
     model = lm("Reaction ~ Days", data=sleep)
     model.fit()
     np.testing.assert_allclose(ts.predict(model=model), ts.predict(model.r_model))
+
+
+def test_simulate_glm_matches_r(titanic):
+    from polars.testing import assert_frame_equal
+
+    model = ts.glm("survived ~ fare", data=titanic, family="binomial")
+    sims = ts.simulate(model, nsim=2, seed=10)
+    expected = ts.R2polars(lib_stats.simulate(model, nsim=2, seed=10))
+    assert_frame_equal(sims, expected)
+
+
+@pytest.mark.parametrize("wrapper", [ts.fixef, ts.ranef])
+def test_mixed_wrappers_accept_model_objects(sleep, wrapper):
+    import numpy as np
+
+    model = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
+    model.fit()
+    result, expected = wrapper(model), wrapper(model.r_model)
+    if isinstance(expected, DataFrame):
+        assert result.equals(expected)
+    else:
+        np.testing.assert_allclose(result, expected)
+
+
+@pytest.mark.parametrize("wrapper", [ts.coef, ts.predict, ts.simulate, ts.confint])
+def test_model_wrappers_reject_non_models(wrapper):
+    with pytest.raises(TypeError, match="got str"):
+        wrapper("not a model")
