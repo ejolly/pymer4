@@ -310,7 +310,7 @@ class lmer(model):
         self,
         summary=False,
         auto_ss_3=True,
-        jointtest_kwargs={"mode": "satterthwaite", "lmer_df": "satterthwaite"},
+        jointtest_kwargs={"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")},
         anova_kwargs={},
     ):
         """Calculate a Type-III ANOVA table for the model using ``joint_tests()`` in R.
@@ -347,10 +347,9 @@ class lmer(model):
         return super().emmeans(
             marginal_var,
             by,
-            mode="satterthwaite",
-            lmer_df="satterthwaite",
-            lmerTest_limit=999999,
             p_adjust=p_adjust,
+            # Dotted names: these travel through R's ``...``, where rpy2 does not translate ``_``
+            **{"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")},
             **kwargs,
         )
 

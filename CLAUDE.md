@@ -6,6 +6,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `pymer4` wraps R's modeling stack (`lme4`/`lmerTest`, `stats`, `emmeans`, `broom`/`broom.mixed`, easystats `parameters`/`performance`/`report`) behind a Python API via `rpy2`. DataFrames are **polars**, not pandas (pandas/pyarrow are only used inside the R↔Python conversion). A working R install with those packages is required for anything to import, so always run code through the pixi environment.
 
+## Design rule: R decides, pymer4 translates
+
+pymer4 is a wrapper. Python turns a request into arguments for an R function and returns R's result as a polars table. It does not compute, correct or withhold statistics.
+
+- **Call R's function.** Before writing logic, look for the R function that does it and wrap it in `tidystats` (`importr` at module level, bridge decorators). Write custom R only when no R function exists, and keep it to glue.
+- **R's behaviour is the behaviour.** Defaults, row order, labels, contrast definitions, missing-data handling and numerical methods are R's. When a nicer behaviour is imaginable, still follow R.
+- **Never refuse what R answers.** If R returns a number, return it. If the number can mislead, describe R's behaviour in the docs and surface R's warning; do not raise.
+- **Don't rebuild or double-check R.** No Python copies of R computations, and no checks that R's output matches what pymer4 expected.
+- **Tests compare with R.** A result is tested against the direct R call, not a hand calculation. Removed code is deleted with its tests; no tests that something is absent.
+- **Exceptions are Eshin's, and listed here:**
+  - Mixed-model df are always Satterthwaite at any sample size (`lmer.df = "satterthwaite"`, `lmerTest.limit = Inf`).
+
+What pymer4 owns is the Python surface: method names, polars conversion and column naming.
+
 ## Commands
 
 Pixi manages both Python and R (conda-forge) dependencies; everything is configured in `pyproject.toml` (there is no `pixi.toml`). `pixi install` sets up the env in `.pixi/`.
@@ -18,14 +32,14 @@ pixi run tests           # full suite: pytest pymer4/tests/
 pixi run test <pattern>  # pytest pymer4/tests -k '<pattern>'
 pixi run tests-failed    # rerun last failures
 pixi run test-install    # sanity check: R home, required R libs, one lm fit
-pixi run docs-build      # jupyter-book build docs/ (executes notebooks)
+pixi run docs-build      # jupyter-book build docs/ (notebooks are rendered, not executed)
 pixi run build-pip       # sdist + wheel into dist/
 pixi run build           # conda-build ./conda
 ```
 
 Single file/test: `pixi run pytest pymer4/tests/test_lmer.py::test_name`. Ad-hoc scripts: `pixi run python ...`.
 
-CI (`.github/workflows/pixi.yml`) runs lint → test-install → tests → docs-build → pip/conda builds on pushes/PRs to `main`. The docs build executes the tutorial notebooks, so API changes can break CI there even when tests pass.
+CI (`.github/workflows/pixi.yml`) runs lint → test-install → tests → docs-build → pip/conda builds on pushes/PRs to `main`. The docs build does not execute notebooks (`execute_notebooks: 'off'` in `docs/_config.yml`); it renders their saved outputs, so notebooks must be re-run by hand when the API they use changes.
 
 Add dependencies with `pixi add <pkg>` (conda-forge, incl. `r-*` packages) or `pixi add --feature dev <pkg>`. The conda recipe (`conda/meta.yaml`) reads its runtime requirements from `[tool.pixi.dependencies]`, so version bounds there also constrain what users get from conda. Required R packages are also listed in `pymer4/config.py:check_rlibs`.
 
@@ -36,6 +50,7 @@ Add dependencies with `pixi add <pkg>` (conda-forge, incl. `r-*` packages) or `p
 - **`pymer4/tidystats/bridge.py`** — the core. `@ensure_r_input` converts Python args (polars DataFrames, lists, numpy arrays, dicts, `None`, pymer4 model objects → their `.r_model`) to R types; `@ensure_py_output` converts R results back (FloatVector → numpy, StrVector → list, data.frame/tibble → polars, list of data.frames → list of polars). R column names with `.` become `_`.
 - **`pymer4/tidystats/*.py`** — thin wrappers, one module per R library (`stats`, `lmerTest`, `broom`, `emmeans_lib`, `easystats`, `tibble`, ...). Each does `importr(...)` at module level and decorates functions with the bridge decorators. `multimodel.py` holds functions whose R behavior differs by model type (`predict`, `coef`, `simulate`, `confint`, `boot`). `tables.py` builds `great_tables` summary outputs; `plutils.py` holds polars helpers (factors, `expand_grid`).
 - **`pymer4/models/`** — the user-facing stateful classes. `base.model` implements nearly everything; `lm` and `lmer` extend it (bootstrapping; `lmer` adds random effects), `glm` extends `lm` and `glmer` extends `lmer` (family/link, exponentiation, response-scale predictions). `skmer` is a scikit-learn estimator wrapper that builds a formula-based pymer4 model under the hood. `models/__init__.py:compare` does model comparison via R `anova`.
+- Pass R argument names that contain dots with the dots (`**{"re.form": ...}`, `lmer.df`, `lmerTest.limit`): rpy2 translates `re_form` to `re.form` only for an R function's named formals, not for arguments that travel through `...`, which R then silently ignores.
 - `pymer4/rfuncs.py:make_rfunc` turns an R code string into a Python-callable with input conversion; `expressions.py` provides polars expressions (`center`, `zscore`, `logit2prob`, ...).
 
 ### Model lifecycle

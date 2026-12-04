@@ -360,3 +360,17 @@ def test_control_options(sleep):
     # Control options passed to .fit() would be silently ignored, so they're an error
     with pytest.raises(TypeError, match="when creating the model"):
         default.fit(control={"optimizer": "bobyqa"})
+
+
+def test_anova_keeps_satterthwaite_df_above_3000_rows(sleep):
+    """emmeans switches to asymptotic tests above 3000 rows unless its limit is lifted."""
+    import polars as pl
+
+    big = pl.concat([sleep] * 20)
+    assert big.height > 3000
+    m = lmer("Reaction ~ Days + (Days | Subject)", data=big)
+    m.fit(verbose=False)
+    m.anova()
+    assert m.result_anova["df2"].is_finite().all()
+    means = m.emmeans("Days", at={"Days": [0, 5]})
+    assert means["df"].is_finite().all()
