@@ -293,3 +293,15 @@ def test_glmer_control_options(titanic):
 
     with pytest.raises(TypeError, match="when creating the model"):
         from_func.fit(control={"optimizer": "bobyqa"})
+
+
+def test_glmer_summary_show_odds_uses_r_odds_ratios(titanic):
+    from pymer4.tidystats.easystats import model_params
+
+    model = glmer("survived ~ fare + (1 | pclass)", data=titanic, family="binomial")
+    model.fit()
+    expected = model_params(model.r_model, exponentiate=True, effects="fixed")
+    odds = model._result_fit_odds()
+    for column in ["estimate", "std_error", "conf_low", "conf_high", "p_value"]:
+        np.testing.assert_allclose(odds[column], expected[column])
+    assert isinstance(model.summary(show_odds=True), GT)

@@ -178,7 +178,7 @@ def summary_glm_table(model, show_odds=False, decimals=2):
     bic = int(bic) if bic else "null"
 
     if show_odds:
-        table = model.result_fit_odds
+        table = model._result_fit_odds()
     else:
         table = model.result_fit
     stars = np.array(list(map(_sig_stars, model.result_fit["p_value"].to_numpy())))
@@ -418,7 +418,7 @@ def summary_glmm_table(model, show_odds=False, decimals=2):
 
     # Fixed effects
     if show_odds:
-        table = model.result_fit_odds
+        table = model._result_fit_odds()
     else:
         table = model.result_fit
     stars = np.array(list(map(_sig_stars, model.result_fit["p_value"].to_numpy())))

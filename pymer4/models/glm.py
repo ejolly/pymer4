@@ -1,4 +1,5 @@
 from .lm import lm
+from .base import requires_fit
 from polars import DataFrame
 from ..tidystats.stats import glm as glm_
 from ..tidystats.tables import summary_glm_table
@@ -70,6 +71,19 @@ class glm(lm):
         )
         if summary:
             return self.summary()
+
+    @requires_fit
+    def summary(self, pretty=True, decimals=3, show_odds=False):
+        """Print a nicely formatted summary table that contains ``.result_fit``
+
+        Args:
+            pretty (bool): return a ``great_tables`` table; otherwise print R's summary. Defaults to True
+            decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` places. Defaults to 3
+            show_odds (bool): show fixed effects exponentiated by `parameters::model_parameters(exponentiate = TRUE) <https://easystats.github.io/parameters/reference/model_parameters.html>`_, e.g. odds ratios for logistic models; a bootstrap fit shows its bootstrap interval exponentiated. Defaults to False
+        """
+        if pretty:
+            return self._summary_func(self, show_odds=show_odds, decimals=decimals)
+        return super().summary(pretty=False)
 
     def predict(self, data: DataFrame, type_predict="response", **kwargs):
         """Make predictions from the model accounting for the link function.

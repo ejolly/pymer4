@@ -96,3 +96,26 @@ def test_link_functions(titanic):
     poisson_identity_estimates = poisson_identity.params.get_column("estimate")
     assert not np.allclose(poisson_estimates, poisson_identity_estimates)
     assert poisson.link != poisson_identity.link
+
+
+def test_summary_show_odds_uses_r_odds_ratios(titanic):
+    from pymer4.tidystats.easystats import model_params
+
+    model = glm("survived ~ fare", data=titanic, family="binomial")
+    model.fit()
+    expected = model_params(model.r_model, exponentiate=True, ci_method="wald")
+    odds = model._result_fit_odds()
+    for column in ["estimate", "std_error", "conf_low", "conf_high", "p_value"]:
+        np.testing.assert_allclose(odds[column], expected[column])
+    assert isinstance(model.summary(show_odds=True), GT)
+
+
+def test_show_odds_after_boot_exponentiates_boot_interval(titanic):
+    from rpy2.robjects import r
+
+    model = glm("survived ~ fare", data=titanic, family="binomial")
+    r("set.seed(1)")
+    model.fit(conf_method="boot", nboot=50, parallel="no")
+    odds = model._result_fit_odds()
+    np.testing.assert_allclose(odds["conf_low"], np.exp(model.result_fit["conf_low"]))
+    np.testing.assert_allclose(odds["conf_high"], np.exp(model.result_fit["conf_high"]))

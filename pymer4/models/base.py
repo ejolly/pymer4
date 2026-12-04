@@ -258,27 +258,49 @@ class model(object):
         # Don't allow bootstrapping via this call to model_params()
         # Sub-classes should implement their own bootstrapping and
         # call it within their .fit() after calling super().fit()
-        self.result_fit = model_params(
-            self.r_model,
+        self._params_kwargs = dict(
             ci_method=None if conf_method == "boot" else conf_method,
-            exponentiate=exponentiate,
             bootstrap=False,
             **kwargs,
         )
-        self.result_fit = self.result_fit.drop(
-            ["effect", "conf_level"], strict=False
-        ).rename({"df_error": "df"}, strict=False)
-
-        if self.family is None or self.family == "gaussian":
-            self.result_fit = self.result_fit.rename(
-                {"statistic": "t_stat"}, strict=False
-            )
-        else:
-            self.result_fit = self.result_fit.rename(
-                {"statistic": "z_stat"}, strict=False
-            )
-
+        self.result_fit = self._param_table(exponentiate)
         self.params = self.result_fit[:, :2]
+
+    def _param_table(self, exponentiate):
+        """Parameter table from `model_parameters()` with the arguments of the last fit.
+
+        Args:
+            exponentiate (bool): whether R exponentiates the estimates and intervals
+
+        Returns:
+            DataFrame: one row per parameter
+        """
+        table = model_params(
+            self.r_model, exponentiate=exponentiate, **self._params_kwargs
+        )
+        table = table.drop(["effect", "conf_level"], strict=False).rename(
+            {"df_error": "df"}, strict=False
+        )
+        statistic = "t_stat" if self.family in (None, "gaussian") else "z_stat"
+        return table.rename({"statistic": statistic}, strict=False)
+
+    def _result_fit_odds(self):
+        """``.result_fit`` with estimates exponentiated by R, e.g. odds ratios for logistic models.
+
+        ``parameters::model_parameters(exponentiate = TRUE)`` exponentiates estimates and confidence limits and scales standard errors by the delta method. A bootstrap fit keeps its bootstrap interval, exponentiated.
+
+        Returns:
+            DataFrame: ``.result_fit`` on the exponentiated scale
+        """
+        if self._fit_kwargs.get("exponentiate", False):
+            return self.result_fit
+        odds = self._param_table(exponentiate=True)
+        if self._fit_kwargs["conf_method"] == "boot":
+            odds = odds.with_columns(
+                conf_low=self.result_fit["conf_low"].exp(),
+                conf_high=self.result_fit["conf_high"].exp(),
+            )
+        return odds
 
     def _get_fit_stats(self):
         """Sets `.result_fit_stats` using broom's `glance` function."""
