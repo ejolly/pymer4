@@ -40,3 +40,4 @@ bak/
 .cursor
 test_new.py
 conda-forge/*
+class-notebooks/
