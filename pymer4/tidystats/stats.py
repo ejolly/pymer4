@@ -1,12 +1,23 @@
 import numpy as np
+import polars as pl
 import rpy2.robjects as ro
 from rpy2.robjects.packages import importr
-from .bridge import ensure_py_output, ensure_r_input
+from .bridge import ensure_py_output, ensure_r_input, R2numpy, numpy2R
 from .tibble import as_tibble
 
-__all__ = ["lm", "glm", "anova", "resid", "model_matrix", "dropped_rows", "sigma"]
+__all__ = [
+    "lm",
+    "glm",
+    "anova",
+    "resid",
+    "model_matrix",
+    "dropped_rows",
+    "sigma",
+    "boot_lm",
+]
 
 lib_stats = importr("stats")
+lib_boot = importr("boot")
 
 
 @ensure_r_input
@@ -102,3 +113,87 @@ def sigma(model):
         float: residual standard deviation (the dispersion parameter for GLMs)
     """
     return lib_stats.sigma(model)[0]
+
+
+# Statistic for boot::boot(): given a fitted lm or glm, returns function(d, i) that
+# refits the model to rows i of d with update() and returns the coefficients, so
+# weights stored as a data column move with their rows and formula transforms
+# are recomputed. A refit that fails, or that cannot estimate the same
+# coefficients as the original (e.g. a factor level missing from the resample),
+# gives NA for every coefficient. Written in R because boot::boot() may run it
+# on forked workers, which cannot call back into Python.
+_refit_coefficients = ro.r(
+    """
+    function(model) {
+        original <- stats::coef(model)
+        function(d, i) {
+            coefs <- tryCatch(
+                stats::coef(stats::update(model, data = d[i, , drop = FALSE])),
+                error = function(e) NULL
+            )
+            if (length(coefs) != length(original) ||
+                !identical(unname(is.na(coefs)), unname(is.na(original)))) {
+                return(rep(NA_real_, length(original)))
+            }
+            coefs
+        }
+    }
+    """
+)
+
+# Component of a boot::boot.ci() result that holds each interval type
+BOOT_CI_COMPONENTS = {
+    "perc": "percent",
+    "basic": "basic",
+    "norm": "normal",
+    "bca": "bca",
+}
+
+
+@ensure_r_input
+def boot_lm(
+    model,
+    data,
+    nboot=1000,
+    parallel="multicore",
+    ncpus=4,
+    conf_level=0.95,
+    conf_type="perc",
+):
+    """Case-resampling bootstrap of an `lm` or `glm` model with `boot::boot <https://www.rdocumentation.org/packages/boot/topics/boot>`_, summarized with `boot::boot.ci <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_. Use R's ``set.seed()`` for reproducible results.
+
+    Each replicate refits the model to resampled rows of ``data`` with ``update()``. A replicate whose refit fails or cannot estimate every coefficient of the original fit is left out of the intervals and the returned samples. An aliased (NA) coefficient gets no interval.
+
+    Args:
+        model (R model): `lm` or `glm` model fit to ``data``
+        data (DataFrame): the rows used in the fit, with every column the model's call refers to (e.g. its weights column)
+        nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
+        parallel (str, optional): Parallelization method: "no", "multicore", or "snow". Defaults to "multicore".
+        ncpus (int, optional): Number of cores to use. Defaults to 4.
+        conf_level (float, optional): Confidence level. Defaults to 0.95.
+        conf_type (str, optional): Interval type: "perc", "basic", "norm", or "bca". Defaults to "perc".
+
+    Returns:
+        tuple: (cis, boots): ``term``, ``conf_low``, ``conf_high`` per coefficient, and the bootstrap samples with one column per coefficient and one row per successful replicate
+    """
+    out = lib_boot.boot(
+        data, _refit_coefficients(model), R=nboot, parallel=parallel, ncpus=ncpus
+    )
+    terms = list(out.rx2("t0").names)
+    estimated = ~np.isnan(R2numpy(out.rx2("t0")))
+    replicates = R2numpy(out.rx2("t"))
+    succeeded = np.isfinite(replicates[:, estimated]).all(axis=1)
+    replicates = replicates[succeeded]
+    out.rx2["t"] = numpy2R(replicates)
+    out.rx2["R"] = int(succeeded.sum())
+
+    component = BOOT_CI_COMPONENTS[conf_type]
+    limits = np.full((len(terms), 2), np.nan)
+    for k in np.flatnonzero(estimated):
+        ci = lib_boot.boot_ci(out, conf=conf_level, type=conf_type, index=int(k) + 1)
+        limits[k] = R2numpy(ci.rx2(component))[0, -2:]
+    cis = pl.DataFrame(
+        {"term": terms, "conf_low": limits[:, 0], "conf_high": limits[:, 1]}
+    )
+    boots = pl.DataFrame(replicates, schema=terms, orient="row")
+    return cis, boots

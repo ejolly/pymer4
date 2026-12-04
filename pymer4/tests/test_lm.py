@@ -629,3 +629,45 @@ def test_matrix_terms_fit(mtcars):
     assert {"poly(wt, 2)_1", "poly(wt, 2)_2", "scale(hp)", "fitted"} <= set(
         m.data.columns
     )
+
+
+def _r_boot_cis(data, nboot, conf_type):
+    """boot::boot.ci intervals of a weighted lm(mpg ~ wt) refit to resampled complete rows"""
+    from rpy2.robjects import r
+    from pymer4.tidystats.bridge import polars2R
+
+    component = {"perc": "percent", "bca": "bca"}[conf_type]
+    return np.array(
+        r(
+            """function(d, n, type, component) {
+                d <- d[stats::complete.cases(d), ]
+                set.seed(1)
+                b <- boot::boot(d, function(x, i) stats::coef(stats::lm(mpg ~ wt, data = x[i, ], weights = w)), R = n)
+                t(sapply(1:2, function(k) utils::tail(boot::boot.ci(b, type = type, index = k)[[component]][1, ], 2)))
+            }"""
+        )(polars2R(data), nboot, conf_type, component)
+    )
+
+
+@pytest.mark.parametrize("conf_type", ["perc", "bca"])
+def test_boot_matches_r_boot(mtcars, conf_type):
+    from rpy2.robjects import r
+
+    # Weights move with their rows; the row R drops for a missing value is not resampled
+    data = mtcars.select("mpg", "wt", w=col("qsec")).with_columns(
+        mpg=pl.when(pl.int_range(pl.len()) == 0).then(None).otherwise(col("mpg"))
+    )
+    m = lm("mpg ~ wt", data=data, weights="w")
+    r("set.seed(1)")
+    m.fit(conf_method="boot", nboot=100, conf_type=conf_type, parallel="no")
+    cis = m.result_fit.select("conf_low", "conf_high").to_numpy()
+    np.testing.assert_allclose(cis, _r_boot_cis(data, 100, conf_type))
+    assert m.result_boots.shape == (100, 2)
+
+
+def test_boot_with_aliased_coefficient(mtcars):
+    data = mtcars.with_columns(wt2=pl.col("wt") * 2)
+    m = lm("mpg ~ wt + wt2 + hp", data=data)
+    m.fit(conf_method="boot", nboot=30, parallel="no")
+    estimated = m.result_fit.filter(col("estimate").is_not_nan())
+    assert np.isfinite(estimated.select("conf_low", "conf_high").to_numpy()).all()

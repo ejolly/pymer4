@@ -1,8 +1,8 @@
 from .base import model
 from ..tidystats.stats import lm as lm_
 from ..tidystats.tables import summary_lm_table
-from ..tidystats.easystats import bootstrap_model
-import polars as pl
+from ..tidystats.stats import boot_lm, dropped_rows
+import numpy as np
 from polars import col
 
 
@@ -42,44 +42,41 @@ class lm(model):
         save_boots,
         parallel="multicore",
         ncpus=4,
-        **kwargs,
+        conf_type="perc",
+        exponentiate=False,
     ):
-        """
-        Get bootstrap estimates of model parameters. We use the implementation in `easystats::bootstrap_model()` which handles calling [`boot`](https://rdrr.io/cran/boot/man/boot.html) for us and aggregating results. This is a less error prone that using `boot()` directly as it requires an R function string via rpy2. The downside we that we can only offer percentile confidence intervals calculated from the bootstrap distribution.
+        """Bootstrap confidence intervals of the coefficients by resampling the rows used in the fit, with ``pymer4.tidystats.stats.boot_lm()``.
 
         Args:
-            nboot (int): Number of bootstrap samples.
-            save_boots (bool): Whether to save bootstrap samples.
-            **kwargs: Additional arguments passed to `bootstrap_model`.
-
+            nboot (int): Number of bootstrap samples
+            save_boots (bool): Whether to save bootstrap samples to ``.result_boots``
+            parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
+            ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
+            conf_type (str, optional): Interval type: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
+            exponentiate (bool, optional): Whether to exponentiate the intervals, which are computed on the link scale, to match exponentiated estimates. Defaults to False
         """
-        result_boot = bootstrap_model(
-            self.r_model, nboot=nboot, parallel=parallel, ncpus=ncpus, **kwargs
+        used_rows = np.setdiff1d(
+            np.arange(self._r_data.height), dropped_rows(self.r_model)
         )
-
-        boot_cis = (
-            result_boot.select(
-                pl.quantile("*", 0.025).name.suffix("_lower"),
-                pl.quantile("*", 0.975).name.suffix("_upper"),
-            )
-            .unpivot()
-            .with_columns(
-                col("variable")
-                .str.split_exact("_", 1)
-                .struct.rename_fields(["term", "ci_bound"])
-                .struct.unnest()
-            )
-            .drop("variable")
-            .select("term", "ci_bound", "value")
+        cis, boots = boot_lm(
+            self.r_model,
+            self._r_data[used_rows],
+            nboot=nboot,
+            parallel=parallel,
+            ncpus=ncpus,
+            conf_type=conf_type,
         )
-        lower = boot_cis.filter(col("ci_bound") == "lower").select("value").to_series()
-        upper = boot_cis.filter(col("ci_bound") == "upper").select("value").to_series()
+        if exponentiate:
+            cis = cis.with_columns(col("conf_low", "conf_high").exp())
+        # model_parameters() leaves out aliased coefficients, so match by term
+        cis = self.result_fit.select("term").join(
+            cis, on="term", how="left", maintain_order="left"
+        )
         self.result_fit = self.result_fit.with_columns(
-            conf_low=lower,
-            conf_high=upper,
+            conf_low=cis["conf_low"], conf_high=cis["conf_high"]
         )
         if save_boots:
-            self.result_boots = result_boot
+            self.result_boots = boots
 
     def fit(
         self,
@@ -99,9 +96,9 @@ class lm(model):
             conf_method (str, optional): Method for confidence interval calculation. Defaults to "wald". Alternatively, ``"boot"`` for bootstrap CIs.
             nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
             save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True.
-            parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
+            parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
-            conf_type (str, optional): Type of confidence interval to calculate. Defaults to "perc"
+            conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
             **kwargs: Additional arguments to ``easystats::model_parameters()``
 
         Returns:
@@ -111,12 +108,16 @@ class lm(model):
             conf_method=conf_method,
             nboot=nboot,
             save_boots=save_boots,
-            parallel=parallel,
-            ncpus=ncpus,
-            conf_type=conf_type,
             **kwargs,
         )
         if conf_method == "boot":
-            self._bootstrap(nboot, save_boots, **kwargs)
+            self._bootstrap(
+                nboot,
+                save_boots,
+                parallel=parallel,
+                ncpus=ncpus,
+                conf_type=conf_type,
+                exponentiate=self._fit_kwargs["exponentiate"],
+            )
         if summary:
             return self.summary()

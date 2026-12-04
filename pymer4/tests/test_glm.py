@@ -119,3 +119,16 @@ def test_show_odds_after_boot_exponentiates_boot_interval(titanic):
     odds = model._result_fit_odds()
     np.testing.assert_allclose(odds["conf_low"], np.exp(model.result_fit["conf_low"]))
     np.testing.assert_allclose(odds["conf_high"], np.exp(model.result_fit["conf_high"]))
+
+
+def test_boot_intervals_exponentiate(titanic):
+    from rpy2.robjects import r
+
+    model = glm("survived ~ fare", data=titanic, family="binomial")
+    r("set.seed(1)")
+    model.fit(conf_method="boot", nboot=50, parallel="no")
+    log_odds = model.result_fit.select("conf_low", "conf_high").to_numpy()
+    r("set.seed(1)")
+    model.fit(conf_method="boot", nboot=50, parallel="no", exponentiate=True)
+    odds = model.result_fit.select("conf_low", "conf_high").to_numpy()
+    np.testing.assert_allclose(odds, np.exp(log_odds))

@@ -151,6 +151,7 @@ class lmer(model):
         parallel="multicore",
         ncpus=4,
         conf_level=0.95,
+        exponentiate=False,
         **kwargs,
     ):
         """Get bootstrapped estimates of model parameters using `lme4's confint.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-36/topics/confint.merMod>`_. Unlike with `lm()`, we don't use `easystats` functions because they don't return the full bootstrap distribution for rfx, only ffx. We use `tidy` to summarize the bootstrap distributions and can therefore can use all the `conf_method` that it supports (e.g. `"perc"`, `"bca"`, `"norm"`, `"basic"`).
@@ -162,6 +163,7 @@ class lmer(model):
             ncpus (int, optional): Number of CPUs to use. Defaults to 4
             conf_level (float, optional): Confidence level for intervals. Defaults to 0.95
             save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True
+            exponentiate (bool, optional): Whether to exponentiate fixed-effect intervals to match exponentiated estimates. Defaults to False
             **kwargs: Additional arguments passed to confint
 
         Returns:
@@ -187,6 +189,9 @@ class lmer(model):
         fixed_upper = (
             cis.filter(col("term").is_in(fixed_names)).select("conf_high").to_series()
         )
+        if exponentiate:
+            fixed_lower = fixed_lower.exp()
+            fixed_upper = fixed_upper.exp()
         self.result_fit = self.result_fit.with_columns(
             conf_low=fixed_lower,
             conf_high=fixed_upper,
@@ -273,9 +278,6 @@ class lmer(model):
             conf_method=conf_method if conf_method != "boot" else default_conf_method,
             effects="fixed",
             ci_random=False,
-            parallel=parallel,
-            ncpus=ncpus,
-            conf_type=conf_type,
             **kwargs,
         )
 
@@ -293,6 +295,7 @@ class lmer(model):
                 conf_method=conf_type,
                 parallel=parallel,
                 ncpus=ncpus,
+                exponentiate=self._fit_kwargs["exponentiate"],
                 **bootMer_kwargs,
             )
 

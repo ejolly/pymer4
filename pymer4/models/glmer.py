@@ -28,10 +28,6 @@ class glmer(lmer):
         self._r_func = glmer_
         self._summary_func = summary_glmm_table
 
-    def _bootstrap(self, exponentiate=False, **kwargs):
-        """Call super()._bootstrap() with exponentiate=True if True"""
-        super()._bootstrap(exponentiate=exponentiate, **kwargs)
-
     @enable_logging
     def fit(
         self,

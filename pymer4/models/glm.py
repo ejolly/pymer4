@@ -43,15 +43,15 @@ class glm(lm):
         """Fit a GLM using ``glm()`` in R.
 
         Args:
-            exponentiate (bool, optional): Whether to exponentiate the parameter estimates to the odds scale. Defaults to False
+            exponentiate (bool, optional): Whether to exponentiate the parameter estimates and their confidence intervals, e.g. to the odds scale for logistic models. Defaults to False
             summary (bool, optional): Whether to return the model summary. Defaults to False
             conf_method (str, optional): Method for confidence interval calculation. Defaults to "wald". Alternatively, ``"boot"`` for bootstrap CIs.
             nboot (int, optional): Number of bootstrap samples. Defaults to 1000
             save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True
             type_predict (str, optional): Type of prediction to compute ("response" or "link"). Defaults to "response"
-            parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
+            parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
-            conf_type (str, optional): Type of confidence interval to calculate. Defaults to "perc"
+            conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
             **kwargs: Additional arguments passed to the R GLM function
 
         Returns:
