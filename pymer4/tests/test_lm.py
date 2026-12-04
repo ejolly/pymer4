@@ -612,3 +612,20 @@ def test_methods_that_call_r_route_its_output_to_their_model(mtcars, call):
     assert callbacks.consolewrite_print == first._r_console_handler
     assert callbacks.consolewrite_warnerror == first._r_console_handler
     assert first.r_console == fit_log
+
+
+def test_matrix_terms_fit(mtcars):
+    from rpy2.robjects import r
+    from pymer4.tidystats.bridge import polars2R
+
+    formula = "mpg ~ poly(wt, 2) + scale(hp)"
+    m = lm(formula, data=mtcars)
+    m.fit()
+    direct = r(f"function(d) stats::coef(stats::lm({formula}, data = d))")(
+        polars2R(mtcars)
+    )
+    assert m.result_fit["term"].to_list() == list(direct.names)
+    np.testing.assert_allclose(m.result_fit["estimate"], np.array(direct))
+    assert {"poly(wt, 2)_1", "poly(wt, 2)_2", "scale(hp)", "fitted"} <= set(
+        m.data.columns
+    )

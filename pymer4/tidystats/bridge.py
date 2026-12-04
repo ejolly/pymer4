@@ -84,14 +84,15 @@ def convert_argkwarg_dataframe(arg):
 def convert_argkwarg_list(arg):
     """Convert args/kwargs that are Python lists to proper R type(s)"""
     if isinstance(arg, list):
+        # Check bools before numbers: Python bools are also ints
         if any(isinstance(elem, str) for elem in arg):
             arg = ro.StrVector(arg)
+        elif arg and all(isinstance(elem, bool) for elem in arg):
+            arg = ro.BoolVector(arg)
         elif any(isinstance(elem, float) for elem in arg):
             arg = ro.FloatVector(arg)
         elif any(isinstance(elem, int) for elem in arg):
             arg = ro.IntVector(arg)
-        elif any(isinstance(elem, bool) for elem in arg):
-            arg = ro.BoolVector(arg[0], bool)
     return arg
 
 
@@ -126,7 +127,7 @@ def convert_argkwarg_dict(arg):
                 # Recursive
                 out[key] = ro.ListVector(convert_argkwarg_dict(value))
             else:
-                out[key] = value
+                out[key] = convert_argkwarg_model(value)
 
         return out
     return arg
@@ -156,8 +157,16 @@ def polars2R(df):
 
 
 def R2polars(rdf):
-    """Local conversion of R dataframe to polars as recommended by rpy2"""
+    """Local conversion of R dataframe to polars as recommended by rpy2
+
+    A column holding a matrix (e.g. ``broom::augment()``'s column for a formula term like ``poly(x, 2)``) is split into one column per matrix column by R's ``data.frame()``, named ``<name>_1`` ... ``<name>_k``.
+    """
     if not isinstance(rdf, pl.DataFrame):
+        if any(lib_base.is_matrix(column)[0] for column in rdf):
+            rdf = lib_base.do_call(
+                "data.frame",
+                lib_base.c(lib_base.as_list(rdf), **{"check.names": False}),
+            )
         with localconverter(ro.default_converter + pandas2ri.converter):
             pandas_df = ro.conversion.get_conversion().rpy2py(rdf)
             pandas_df = pandas_df.map(

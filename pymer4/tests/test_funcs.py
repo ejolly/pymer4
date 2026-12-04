@@ -195,3 +195,19 @@ def test_R2numpy_copies_values():
     arr = ts.R2numpy(ro.FloatVector([1.5, 3.0, 4.5]))
     assert arr.flags.owndata
     assert arr.tolist() == [1.5, 3.0, 4.5]
+
+
+def test_bool_list_converts_to_r_logical():
+    from rpy2.robjects.vectors import BoolVector
+
+    converted = ts.convert_argkwarg_list([True, False, True])
+    assert isinstance(converted, BoolVector)
+    assert list(converted) == [True, False, True]
+
+
+def test_model_objects_convert_as_keyword_arguments(sleep):
+    import numpy as np
+
+    model = lm("Reaction ~ Days", data=sleep)
+    model.fit()
+    np.testing.assert_allclose(ts.predict(model=model), ts.predict(model.r_model))
