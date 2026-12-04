@@ -59,7 +59,7 @@ Add dependencies with `pixi add <pkg>` (conda-forge, incl. `r-*` packages) or `p
 
 Factors, contrasts, and transforms are model state set before fitting (`set_factors`, `set_contrasts`, `set_transforms`); human-readable contrasts are converted for R by `bridge.con2R`.
 
-R console output and warnings are captured into `model.r_console` by overriding `rpy2` callbacks in `model.__init__` (view with `show_logs()`); methods decorated with `@enable_logging` accept `verbose=True`. Note the callbacks are global, so the most recently constructed model receives R output.
+R console output and warnings are captured into `model.r_console` by overriding `rpy2` callbacks (view with `show_logs()`). The callbacks are global, so every method that calls R points them at its own model first: methods decorated with `@enable_logging` accept `verbose=True`, clear the log and print it; other methods (`predict`, `simulate`, `empredict`, `report`) call `_route_r_output()`, which keeps the log and prints nothing. A new method that calls R needs one of the two.
 
 `io.save_model`/`load_model` write a `.joblib` for the Python object plus a sibling `.rds` for `r_model`.
 

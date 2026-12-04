@@ -374,3 +374,12 @@ def test_anova_keeps_satterthwaite_df_above_3000_rows(sleep):
     assert m.result_anova["df2"].is_finite().all()
     means = m.emmeans("Days", at={"Days": [0, 5]})
     assert means["df"].is_finite().all()
+
+
+def test_anova_accepts_verbose(sleep, capsys):
+    m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
+    m.fit(verbose=False)
+    capsys.readouterr()
+    m.anova(verbose=False)
+    assert capsys.readouterr().out == ""
+    assert m.result_anova is not None

@@ -567,3 +567,48 @@ def test_emmeans_at_without_transforms(credit):
     )
     beta = model.params.filter(col("term") == "StudentYes").select("estimate").item()
     assert np.allclose(marginal_diff.select("estimate").item(), beta)
+
+
+def test_report_logs_to_its_own_model_not_the_latest_one(mtcars, capsys):
+    aliased = mtcars.with_columns((pl.col("wt") * 2).alias("wt2"))
+    first = lm("mpg ~ wt + wt2 + hp", data=aliased)
+    first.fit(verbose=False)
+    fit_log = list(first.r_console)
+    second = lm("mpg ~ wt", data=mtcars)  # constructed later: holds R's callbacks
+    second.fit(verbose=False)
+    second.clear_logs()
+
+    first.report()
+    capsys.readouterr()
+
+    # report() adds to the log that fit() left, without clearing it
+    assert first.r_console[: len(fit_log)] == fit_log
+    new_messages = first.r_console[len(fit_log) :]
+    assert any("rank deficient" in message for message in new_messages)
+    assert second.r_console == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda m, data: m.predict(data),
+        lambda m, data: m.simulate(2),
+        lambda m, data: m.empredict({"wt": [2, 3]}),
+    ],
+    ids=["predict", "simulate", "empredict"],
+)
+def test_methods_that_call_r_route_its_output_to_their_model(mtcars, call):
+    from rpy2.rinterface_lib import callbacks
+
+    first = lm("mpg ~ wt", data=mtcars)
+    first.fit(verbose=False)
+    fit_log = list(first.r_console)
+    second = lm("mpg ~ hp", data=mtcars)
+    second.fit(verbose=False)
+    assert callbacks.consolewrite_warnerror == second._r_console_handler
+
+    call(first, mtcars)
+
+    assert callbacks.consolewrite_print == first._r_console_handler
+    assert callbacks.consolewrite_warnerror == first._r_console_handler
+    assert first.r_console == fit_log

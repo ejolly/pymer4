@@ -11,6 +11,7 @@ from polars import DataFrame, Series, UInt32, col
 from rpy2.rinterface_lib import callbacks
 from rpy2.robjects.packages import importr
 from ..expressions import center, scale, zscore, rank
+import inspect
 import numpy as np
 from functools import wraps
 
@@ -42,17 +43,26 @@ def requires_fit(func):
 
 
 def enable_logging(func):
-    """Handles the verbose=True argument for model methods that print to R the console."""
+    """Handles the verbose=True argument for model methods that print to the R console.
+
+    Sends R's console output to this model (the rpy2 callbacks are global, so another model may hold them) and clears captured R messages, runs the method, then prints the newly captured messages unless the method was called with ``verbose=False``. ``verbose`` is passed on only to methods that accept it.
+    """
+    parameters = inspect.signature(func).parameters.values()
+    accepts_verbose = any(
+        parameter.name == "verbose" or parameter.kind is parameter.VAR_KEYWORD
+        for parameter in parameters
+    )
 
     @wraps(func)
     def wrapper(self, *args, **kwargs):
-        self.clear_logs()
-        if kwargs.get("verbose", True):
-            result = func(self, *args, **kwargs)
+        self._capture_r_output()
+        verbose = kwargs.get("verbose", True)
+        if not accepts_verbose:
+            kwargs.pop("verbose", None)
+        result = func(self, *args, **kwargs)
+        if verbose:
             self.show_logs()
-            return result
-        else:
-            return func(self, *args, **kwargs)
+        return result
 
     return wrapper
 
@@ -126,12 +136,26 @@ class model(object):
         self.nboot = None
         self.conf_method = None
         self.conf_level = None
-        self.r_console = []
         self._init_kwargs = kwargs
-        callbacks.consolewrite_print = self._r_console_handler
-        callbacks.consolewrite_warnerror = self._r_console_handler
+        self._capture_r_output()
         self._configure_family_link()
         self._handle_weights(weights)
+
+    def _capture_r_output(self):
+        """Send R's console output to this model and clear its captured messages.
+
+        The rpy2 callbacks are global, so each method that captures R output points them at its own model first.
+        """
+        self.r_console = []
+        self._route_r_output()
+
+    def _route_r_output(self):
+        """Send R's console output to this model, keeping its captured messages.
+
+        Used by methods that call R but should neither clear nor print the log, e.g. ``predict()``.
+        """
+        callbacks.consolewrite_print = self._r_console_handler
+        callbacks.consolewrite_warnerror = self._r_console_handler
 
     def _r_console_handler(self, msg):
         """Handle console messages from R.
@@ -648,6 +672,7 @@ class model(object):
             >>> model.empredict({'x': [1, 2, 3], 'group': 'data'})  # Predictions at x=1,2,3 using all group level assignment of each observation
             >>> model.empredict({'x': [-1, 0, 1]}, apply_transforms=False)  # Pass-in values on the mean-centered scale
         """
+        self._route_r_output()
         _at = dict()
         for k, v in at.items():
             if isinstance(v, str) and v == "data":
@@ -669,6 +694,7 @@ class model(object):
         Returns:
             predictions (ndarray): predicted values
         """
+        self._route_r_output()
         return predict(self.r_model, newdata=data, **kwargs)
 
     @requires_fit
@@ -681,6 +707,7 @@ class model(object):
         Returns:
             simulations (DataFrame): simulated values with the same number of rows as the original data and columns equal to `nsim`
         """
+        self._route_r_output()
         return simulate(self.r_model, nsim, **kwargs)
 
     @requires_fit
@@ -736,5 +763,6 @@ class model(object):
         Returns:
             str: A natural language description of the model results
         """
+        self._route_r_output()
         self._report = str(report_(self.r_model))
         print(self._report)
