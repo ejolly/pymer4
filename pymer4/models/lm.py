@@ -57,12 +57,13 @@ class lm(model):
             conf_type (str, optional): Interval type: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
             exponentiate (bool, optional): Whether to exponentiate the intervals, which are computed on the link scale, to match exponentiated estimates. Defaults to False
         """
+        # The rows R fitted, without columns that fit() added to .data
         used_rows = np.setdiff1d(
-            np.arange(self._r_data.height), dropped_rows(self.r_model)
+            np.arange(self.data.height), dropped_rows(self.r_model)
         )
         cis, boots = boot_lm(
             self.r_model,
-            self._r_data[used_rows],
+            self.data.select(self._data_cols)[used_rows],
             nboot=nboot,
             parallel=parallel,
             ncpus=ncpus,

@@ -2,7 +2,7 @@ import numpy as np
 import polars as pl
 import rpy2.robjects as ro
 from rpy2.robjects.packages import importr
-from .bridge import ensure_py_output, ensure_r_input, R2numpy, numpy2R
+from .bridge import ensure_py_output, ensure_r_input, R2numpy
 from .tibble import as_tibble
 
 __all__ = [
@@ -137,20 +137,20 @@ def sigma(model):
 
 # Statistic for boot::boot(): given a fitted lm or glm, returns function(d, i) that
 # refits the model to rows i of d with update() and returns the coefficients, so
-# weights stored as a data column move with their rows and formula transforms
-# are recomputed. A refit that fails, or that cannot estimate the same
-# coefficients as the original (e.g. a factor level missing from the resample),
-# gives NA for every coefficient. Written in R because boot::boot() may run it
-# on forked workers, which cannot call back into Python.
+# formula transforms are recomputed. The model's weights (one per fitted row)
+# are resampled with their rows. A refit that fails, or that cannot estimate the
+# same coefficients as the original (e.g. a factor level missing from the
+# resample), gives NA for every coefficient. Written in R because boot::boot()
+# may run it on forked workers, which cannot call back into Python.
 _refit_coefficients = ro.r(
     """
     function(model) {
         original <- stats::coef(model)
+        weights <- stats::model.weights(stats::model.frame(model))
         function(d, i) {
-            coefs <- tryCatch(
-                stats::coef(stats::update(model, data = d[i, , drop = FALSE])),
-                error = function(e) NULL
-            )
+            refit <- stats::update(model, data = d[i, , drop = FALSE], evaluate = FALSE)
+            refit$weights <- weights[i]
+            coefs <- tryCatch(stats::coef(eval(refit)), error = function(e) NULL)
             if (length(coefs) != length(original) ||
                 !identical(unname(is.na(coefs)), unname(is.na(original)))) {
                 return(rep(NA_real_, length(original)))
@@ -186,7 +186,7 @@ def boot_lm(
 
     Args:
         model (R model): `lm` or `glm` model fit to ``data``
-        data (DataFrame): the rows used in the fit, with every column the model's call refers to (e.g. its weights column)
+        data (DataFrame): the rows used in the fit, in the order R fitted them
         nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
         parallel (str, optional): Parallelization method: "no", "multicore", or "snow". Defaults to "multicore".
         ncpus (int, optional): Number of cores to use. Defaults to 4.
@@ -203,10 +203,8 @@ def boot_lm(
     estimated = ~np.isnan(R2numpy(out.rx2("t0")))
     replicates = R2numpy(out.rx2("t"))
     succeeded = np.isfinite(replicates[:, estimated]).all(axis=1)
-    replicates = replicates[succeeded]
-    out.rx2["t"] = numpy2R(replicates)
-    out.rx2["R"] = int(succeeded.sum())
 
+    # boot.ci() leaves out failed (NA) replicates itself
     component = BOOT_CI_COMPONENTS[conf_type]
     limits = np.full((len(terms), 2), np.nan)
     for k in np.flatnonzero(estimated):
@@ -215,5 +213,5 @@ def boot_lm(
     cis = pl.DataFrame(
         {"term": terms, "conf_low": limits[:, 0], "conf_high": limits[:, 1]}
     )
-    boots = pl.DataFrame(replicates, schema=terms, orient="row")
+    boots = pl.DataFrame(replicates[succeeded], schema=terms, orient="row")
     return cis, boots

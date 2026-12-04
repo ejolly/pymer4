@@ -671,3 +671,56 @@ def test_boot_with_aliased_coefficient(mtcars):
     m.fit(conf_method="boot", nboot=30, parallel="no")
     estimated = m.result_fit.filter(col("estimate").is_not_nan())
     assert np.isfinite(estimated.select("conf_low", "conf_high").to_numpy()).all()
+
+
+def test_boot_bca_with_failed_replicates_matches_r():
+    from rpy2.robjects import r
+    from pymer4.tidystats.bridge import polars2R
+
+    # Level "c" has two rows, so some resamples cannot estimate its coefficient
+    rng = np.random.default_rng(0)
+    g = ["a"] * 14 + ["b"] * 14 + ["c"] * 2
+    x = rng.normal(size=30)
+    data = pl.DataFrame({"y": x + rng.normal(size=30), "x": x, "g": g})
+    m = lm("y ~ x + g", data=data)
+    r("set.seed(3)")
+    m.fit(conf_method="boot", nboot=300, conf_type="bca", parallel="no")
+    expected = r(
+        """function(d) {
+            statistic <- function(d, i) {
+                cf <- tryCatch(stats::coef(stats::lm(y ~ x + g, data = d[i, ])), error = function(e) NULL)
+                if (length(cf) != 4 || anyNA(cf)) return(rep(NA_real_, 4))
+                cf
+            }
+            set.seed(3)
+            b <- boot::boot(d, statistic, R = 300)
+            t(sapply(1:4, function(k) utils::tail(boot::boot.ci(b, type = "bca", index = k)$bca[1, ], 2)))
+        }"""
+    )(polars2R(data))
+    cis = m.result_fit.select("conf_low", "conf_high").to_numpy()
+    np.testing.assert_allclose(cis, np.array(expected))
+
+
+def test_weighted_model_saves_and_loads(mtcars, tmp_path):
+    from pymer4.io import save_model, load_model
+
+    m = lm("mpg ~ wt", data=mtcars, weights="qsec")
+    m.fit()
+    save_model(m, tmp_path / "weighted.joblib")
+    loaded = load_model(tmp_path / "weighted.joblib")
+    np.testing.assert_allclose(loaded.predict(mtcars), m.predict(mtcars))
+
+
+def test_weighted_dot_formula_matches_r(mtcars):
+    from rpy2.robjects import r, FloatVector
+    from pymer4.tidystats.bridge import polars2R
+
+    data = mtcars.select("mpg", "wt", "hp")
+    weights = np.arange(1.0, 33.0)
+    m = lm("mpg ~ .", data=data, weights=weights)
+    m.fit()
+    expected = r(
+        "function(d, w) stats::coef(stats::lm(mpg ~ ., data = d, weights = w))"
+    )(polars2R(data), FloatVector(weights))
+    assert m.result_fit["term"].to_list() == list(expected.names)
+    np.testing.assert_allclose(m.result_fit["estimate"], np.array(expected))

@@ -10,7 +10,6 @@ from ..rfuncs import get_summary
 from polars import DataFrame, Series, UInt32, col
 from rpy2.rinterface_lib import callbacks
 from rpy2.robjects.packages import importr
-import rpy2.robjects as ro
 from ..expressions import center, scale, zscore, rank
 import inspect
 import numpy as np
@@ -263,18 +262,14 @@ class model(object):
         Args:
             **kwargs: Additional keyword arguments to pass to the R model function
         """
-        # Weights travel as a data column named in R's call, so refits on
-        # resampled rows (e.g. bootstrapping) resample them with their rows
-        self._r_data = self.data
         if self.weights is not None:
-            self._r_data = self.data.with_columns(weights__=self.weights)
-            self._init_kwargs["weights"] = ro.rl("weights__")
+            self._init_kwargs["weights"] = self.weights
         if self.contrasts is not None:
             self._init_kwargs["contrasts"] = self._r_contrasts
         if self.family is not None:
             self._init_kwargs["family"] = self._r_family_link
 
-        self.r_model = self._r_func(self.formula, self._r_data, **self._init_kwargs)
+        self.r_model = self._r_func(self.formula, self.data, **self._init_kwargs)
 
     def _get_params(self, conf_method, exponentiate, **kwargs):
         """Sets `.result_fit` and `.params` using `easystats` `model_parameters()` function."""

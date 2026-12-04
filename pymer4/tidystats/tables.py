@@ -619,7 +619,7 @@ def compare_anova_table(result, *models, decimals=2):
     """
     subtitle = ""
     for i, m in enumerate(models):
-        formula = m.formula.replace('*', '\\*')
+        formula = m.formula.replace("*", "\\*")
         if m.family:
             if hasattr(m, "ranef"):
                 subtitle += f"Model {i + 1}: glmer({formula})   \n"
