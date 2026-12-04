@@ -20,6 +20,7 @@ class glm(lm):
         data (DataFrame): Input data for the model
         family (str): Response distribution family (e.g. "gaussian", "binomial"). Defaults to "gaussian"
         link (str): Link function to use. Defaults to "default" which uses the canonical link for each family
+        **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``glm()`` in R
     """
 
     def __init__(self, formula, data, family="gaussian", link="default", **kwargs):
@@ -52,7 +53,7 @@ class glm(lm):
             parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
-            **kwargs: Additional arguments passed to the R GLM function
+            **kwargs: Additional arguments passed to ``parameters::model_parameters()``
 
         Returns:
             GT, optional: Model summary if ``summary=True``

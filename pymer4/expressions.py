@@ -11,6 +11,8 @@ def rank(expr: Expr | str, method="average", descending=False) -> Expr:
         method (str, optional): The method to use for ranking. Defaults to "average".
         descending (bool, optional): Whether to rank in descending order. Defaults to False.
 
+    Returns:
+        Expr: polars expression of ranks
     """
     if isinstance(expr, str):
         expr = col(expr)
@@ -23,6 +25,8 @@ def center(expr: Expr | str) -> Expr:
     Args:
         expr (Expr | str): The expression to center
 
+    Returns:
+        Expr: polars expression of mean-centered values
     """
     if isinstance(expr, str):
         expr = col(expr)
@@ -35,6 +39,8 @@ def scale(expr: Expr | str) -> Expr:
     Args:
         expr (Expr | str): The expression to scale
 
+    Returns:
+        Expr: polars expression of scaled values
     """
     if isinstance(expr, str):
         expr = col(expr)
@@ -47,6 +53,8 @@ def zscore(expr: Expr | str) -> Expr:
     Args:
         expr (Expr | str): The expression to z-score
 
+    Returns:
+        Expr: polars expression of z-scores
     """
     if isinstance(expr, str):
         expr = col(expr)
@@ -54,11 +62,13 @@ def zscore(expr: Expr | str) -> Expr:
 
 
 def logit2odds(expr: Expr | str) -> Expr:
-    """Convert logits to log-odds
+    """Convert logits (log-odds) to odds
 
     Args:
         expr (Expr | str): The expression to convert
 
+    Returns:
+        Expr: polars expression of odds
     """
     if isinstance(expr, str):
         expr = col(expr)
@@ -71,6 +81,8 @@ def logit2prob(expr: Expr | str) -> Expr:
     Args:
         expr (Expr | str): The expression to convert
 
+    Returns:
+        Expr: polars expression of probabilities
     """
     if isinstance(expr, str):
         expr = col(expr)

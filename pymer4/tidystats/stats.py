@@ -25,8 +25,8 @@ def lm(*args, **kwargs):
     """Fit a linear-model using `stats::lm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/lm>`_
 
     Args:
-        formula (str): model formula
-        data (pl.DataFrame): polars dataframe
+        *args: passed to ``stats::lm()``: the model formula (str) and data (pl.DataFrame)
+        **kwargs: passed to ``stats::lm()``, e.g. ``weights``
 
     Returns:
         model (R ListVector): R model object
@@ -39,9 +39,9 @@ def glm(*args, **kwargs):
     """Fit a generalized linear model using `stats::glm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/glm>`_
 
     Args:
-        formula (str): model formula
-        family (str): glm `family <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/family>`_
-        data (pl.DataFrame): polars dataframe
+        *args: passed to ``stats::glm()``: the model formula (str) and data (pl.DataFrame)
+        **kwargs: passed to ``stats::glm()``, e.g. ``family``, an R glm `family <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/family>`_ object
+
     Returns:
         model (R ListVector): R model object
     """
@@ -52,16 +52,33 @@ def glm(*args, **kwargs):
 @ensure_r_input
 def anova(*args, **kwargs):
     """
-    Compare one or more models using `stats::anova.glm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova.glm>`.
+    Compare one or more models using `stats::anova.glm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova.glm>`_.
 
-    Can also calculate `stats::anova <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_ from a fitted model, but prefer `ts.joint_tests` from `emmeans` to ensure balanced Type-III SS inferences"""
+    Can also calculate `stats::anova <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_ from a fitted model, but prefer `ts.joint_tests` from `emmeans` to ensure balanced Type-III SS inferences
+
+    Args:
+        *args: models to compare, passed to ``stats::anova()``
+        **kwargs: passed to ``stats::anova()``, e.g. ``test``
+
+    Returns:
+        DataFrame: ANOVA or model-comparison table
+    """
     return lib_stats.anova(*args, **kwargs)
 
 
 @ensure_py_output
 @ensure_r_input
 def resid(model, *args, **kwargs):
-    """Extract model `residuals <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/residuals>`_"""
+    """Extract model `residuals <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/residuals>`_
+
+    Args:
+        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        *args: passed to ``stats::residuals()``
+        **kwargs: passed to ``stats::residuals()``, e.g. ``type``
+
+    Returns:
+        ndarray: residuals
+    """
     return lib_stats.residuals(model, *args, **kwargs)
 
 
@@ -72,7 +89,10 @@ def model_matrix(model, unique=True):
 
     Args:
         model (R model): `lm`, `glm`, `lmer`, or `glmer` model
-        unique (bool; optional): return a dataframe the size of the model's data; default False
+        unique (bool; optional): drop duplicate rows; if False, return one row per observation used in the fit; default True
+
+    Returns:
+        DataFrame: design matrix
     """
 
     @ensure_py_output

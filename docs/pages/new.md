@@ -2,6 +2,37 @@
 
 *You can checkout the [development roadmap on Github](https://github.com/users/ejolly/projects/1/views/1?query=sort%3Aupdated-desc+is%3Aopen)*
 
+## 0.9.4 (Dec '26)
+
+### New
+
+- `.summary(show_odds=True)` on `glm` and `glmer` models shows estimates exponentiated by R's `parameters::model_parameters()`, e.g. odds ratios for logistic models
+- `lm` and `glm` bootstrap confidence intervals come from R's `boot::boot.ci()`; `conf_type` accepts `"perc"`, `"basic"`, `"norm"`, and `"bca"`
+- formulas with matrix-valued terms such as `scale(x)`, `poly(x, 2)`, and `splines::ns(x, 2)` now fit; `.data` gets one column per matrix column, e.g. `poly(x, 2)_1`, `poly(x, 2)_2`
+
+### Changes
+
+- `lm` and `glm` percentile bootstrap intervals shift slightly because `boot::boot.ci()` interpolates between order statistics
+
+### Fixes
+
+- `lmer.anova()` and `lmer.emmeans()` keep Satterthwaite degrees of freedom on data with more than 3000 rows; they previously fell back to asymptotic tests because pymer4 passed the arguments that lift `emmeans`' row limit under names R ignores
+- `lm.fit()` and `glm.fit()` pass `parallel`, `ncpus`, and `conf_type` to the bootstrap instead of silently ignoring them
+- bootstrapping a weighted `lm` or `glm` resamples the weights with their rows; replicates previously kept them in their original order
+- bootstrapping an `lm` or `glm` with an aliased coefficient no longer fails
+- with `exponentiate=True`, `glm` and `glmer` bootstrap intervals are on the same scale as the estimates
+- `compare()` reports AIC, BIC, and log-likelihood from the ML refits that R compares and puts them on the correct rows for any argument order; it also accepts `lm`/`glm` models mixed with `lmer`/`glmer` models in any order
+- `tidystats.simulate()` works for `glm` models
+- `show_odds=True` in summary tables no longer raises `AttributeError`
+- `tidystats` functions convert pymer4 models passed as keyword arguments, and lists of booleans become R logical vectors
+- `tidystats.fixef()` and `ranef()` accept pymer4 models, and the functions in `tidystats.multimodel` raise a clear `TypeError` for unsupported inputs
+- R messages go to the `r_console` of the model whose method is running, instead of the most recently created model; `anova(verbose=False)` no longer raises
+- docstrings across the package list every argument and return value and correct several wrong defaults and types
+
+### Development
+
+- declare `r-boot` as a dependency; `check_rlibs()` checks every R package pymer4 calls
+
 ## 0.9.3 (Dec '26)
 
 ### New

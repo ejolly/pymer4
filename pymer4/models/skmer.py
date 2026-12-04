@@ -21,11 +21,9 @@ class skmer(RegressorMixin, BaseEstimator):
 
     Args:
         formula (str): R-style formula string (e.g., "y ~ x1 + x2")
-        model_class: pymer4 model class (lm, glm, lmer, or glmer)
-        family (str, optional): Distribution family for GLM models
-        link (str, optional): Link function for GLM models
-        weights (array-like, optional): Sample weights
-        **kwargs: Additional arguments passed to the model constructor
+        model_class (str, optional): pymer4 model class to use: "lm", "glm", "lmer", or "glmer". Defaults to "auto", which picks one based on whether the formula has random effects and whether ``family`` is set
+        family (str, optional): Distribution family for GLM models. Defaults to None
+        link (str, optional): Link function for GLM models; None uses the family's default. Defaults to None
 
     Attributes:
         coef_ (ndarray): Model coefficients
@@ -222,9 +220,13 @@ class skmer(RegressorMixin, BaseEstimator):
             X (array-like): Feature matrix of shape (n_samples, n_features)
                 For mixed models, last column should contain group labels
             y (array-like): Target values of shape (n_samples,)
+            **kwargs: passed to the pymer4 model constructor (e.g. ``weights`` or ``REML``)
 
         Returns:
             self: Returns the instance itself
+
+        Raises:
+            ValueError: if X and y differ in length or X has the wrong number of columns
         """
         self.model_terms_ = model_description(self.formula)
         self.term_response_ = self.model_terms_.response
@@ -304,6 +306,9 @@ class skmer(RegressorMixin, BaseEstimator):
 
         Returns:
             ndarray: Predicted values of shape (n_samples,)
+
+        Raises:
+            ValueError: if X has the wrong number of columns
         """
         check_is_fitted(self)
 
@@ -404,7 +409,14 @@ class skmer(RegressorMixin, BaseEstimator):
             return np.asarray(predictions)
 
     def get_params(self, **kwargs):
-        """Get parameters for this estimator."""
+        """Get parameters for this estimator.
+
+        Args:
+            **kwargs: ignored; accepted for scikit-learn compatibility (e.g. ``deep``)
+
+        Returns:
+            dict: the estimator's ``formula``, ``model_class``, ``family``, and ``link``
+        """
         params = {
             "formula": self.formula,
             "model_class": self._model_class_str,
@@ -414,7 +426,14 @@ class skmer(RegressorMixin, BaseEstimator):
         return params
 
     def set_params(self, **params):
-        """Set the parameters of this estimator."""
+        """Set the parameters of this estimator.
+
+        Args:
+            **params: new values for ``formula``, ``model_class``, ``family``, or ``link``; other keys are ignored
+
+        Returns:
+            self: Returns the instance itself
+        """
         # Handle model_class separately since it needs conversion
         if "model_class" in params:
             model_class_str = params.pop("model_class")

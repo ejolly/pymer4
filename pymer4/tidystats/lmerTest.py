@@ -26,8 +26,8 @@ def lmer(*args, **kwargs):
     """Fit a linear-mixed-model using `lmer <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/lmer>`_ and get inferential stats using `lmerTest <https://www.rdocumentation.org/packages/lmerTest/versions/3.1-3/topics/lmerTest-package>`_
 
     Args:
-        formula (str): model formula
-        data (pl.DataFrame): polars dataframe
+        *args: passed to ``lmerTest::lmer()``: the model formula (str) and data (pl.DataFrame)
+        **kwargs: passed to ``lmerTest::lmer()``, e.g. ``REML`` or ``control``
 
     Returns:
         model (R RS4): R model object
@@ -40,9 +40,9 @@ def glmer(*args, **kwargs):
     """Fit a generalized linear-mixed-model using `glmer <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/glmer>`_
 
     Args:
-        formula (str): model formula
-        family (str): glm `family <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/family>`_
-        data (pl.DataFrame): polars dataframe
+        *args: passed to ``lme4::glmer()``: the model formula (str) and data (pl.DataFrame)
+        **kwargs: passed to ``lme4::glmer()``, e.g. ``family``, an R glm `family <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/family>`_ object
+
     Returns:
         model (R RS4): R model object
     """
@@ -52,26 +52,60 @@ def glmer(*args, **kwargs):
 @ensure_py_output
 @ensure_r_input
 def fixef(model, *args, **kwargs) -> ndarray:
-    """Extract model fixed-effects using `fixef <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/fixef>`_"""
+    """Extract model fixed-effects using `fixef <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/fixef>`_
+
+    Args:
+        model (R model): `lmer` or `glmer` model
+        *args: passed to ``lme4::fixef()``
+        **kwargs: passed to ``lme4::fixef()``
+
+    Returns:
+        ndarray: fixed-effect estimates
+    """
     return lib_lmer.fixef_merMod(model, *args, **kwargs)
 
 
 @ensure_py_output
 @ensure_r_input
 def ranef(model, *args, **kwargs) -> ndarray:
-    """Extract model random-effects/conditional-modes using `ranef <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/ranef>`_"""
+    """Extract model random-effects/conditional-modes using `ranef <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/ranef>`_
+
+    Args:
+        model (R model): `lmer` or `glmer` model
+        *args: passed to ``lme4::ranef()``
+        **kwargs: passed to ``lme4::ranef()``
+
+    Returns:
+        DataFrame | list[DataFrame]: random effects per group level, with a ``level`` column; a list with one DataFrame per grouping factor when there are several
+    """
     return lib_lmer.ranef_merMod(model, *args, **kwargs)
 
 
 @ensure_r_input
 def lmer_control(*args, **kwargs):
-    """Build optimizer settings for ``lmer(..., control=...)`` with `lmerControl <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``lmer_control(optimizer="Nelder_Mead", optCtrl={"FtolAbs": 1e-8})``"""
+    """Build optimizer settings for ``lmer(..., control=...)`` with `lmerControl <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``lmer_control(optimizer="Nelder_Mead", optCtrl={"FtolAbs": 1e-8})``
+
+    Args:
+        *args: passed to ``lme4::lmerControl()``
+        **kwargs: passed to ``lme4::lmerControl()``
+
+    Returns:
+        R lmerControl object
+    """
     return lib_lmer.lmerControl(*args, **kwargs)
 
 
 @ensure_r_input
 def glmer_control(*args, **kwargs):
-    """Build optimizer settings for ``glmer(..., control=...)`` with `glmerControl <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``glmer_control(optimizer="bobyqa", optCtrl={"maxfun": 1e5})``"""
+    """Build optimizer settings for ``glmer(..., control=...)`` with `glmerControl <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``glmer_control(optimizer="bobyqa", optCtrl={"maxfun": 1e5})``
+
+    Args:
+        *args: passed to ``lme4::glmerControl()``
+        **kwargs: passed to ``lme4::glmerControl()``
+
+    Returns:
+        R glmerControl object
+    """
     return lib_lmer.glmerControl(*args, **kwargs)
 
 
@@ -98,6 +132,14 @@ def bootMer(
         conf_level (float, optional): Confidence level. Defaults to 0.95.
         conf_method (str, optional): Confidence interval method. Defaults to "perc".
         exponentiate (bool, optional): Whether to exponentiate the results. Defaults to False.
+        save_boots (bool, optional): Whether to return the bootstrap samples as a DataFrame instead of the R ``boot`` object. Defaults to True.
+        **kwargs: passed to ``lme4::bootMer()``, e.g. ``type`` or ``use_u``
+
+    Returns:
+        tuple: (cis, boots): confidence intervals per parameter as a DataFrame, and the bootstrap samples (DataFrame, one column per parameter) if ``save_boots=True``, otherwise the R ``boot`` object
+
+    Raises:
+        TypeError: if ``model`` is not an `lmer` or `glmer` model
     """
     if not isinstance(model, RS4):
         raise TypeError(
@@ -149,5 +191,8 @@ def is_singular(model):
 
     Args:
         model (R model): `lmer` or `glmer` model
+
+    Returns:
+        bool: whether the fit is singular
     """
     return R2numpy(lib_lmer.isSingular(model))[0] == 1

@@ -15,7 +15,8 @@ class lm(model):
 
     Args:
         formula (str): R-style formula specifying the model.
-        data (pandas.DataFrame): Input data for the model.
+        data (DataFrame): Input data for the model.
+        **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``lm()`` in R.
 
     """
 
@@ -24,7 +25,8 @@ class lm(model):
 
         Args:
             formula (str): R-style formula specifying the model.
-            data: Input data for the model.
+            data (DataFrame): Input data for the model.
+            **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``lm()`` in R.
 
         Attributes:
             conf_method (str, optional): Method used for confidence interval calculation.

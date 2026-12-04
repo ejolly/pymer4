@@ -5,7 +5,14 @@ __all__ = ["get_summary", "make_rfunc"]
 
 
 def get_summary(r_model):
-    """Get an R-style summary print out from a model as a multi-line string"""
+    """Get an R-style summary print out from a model as a multi-line string
+
+    Args:
+        r_model (R model): R model object
+
+    Returns:
+        str: the R summary output, starting at the coefficients (or convergence criterion) line
+    """
     make_summary = make_rfunc("""
     function(model) {
     output <- capture.output(summary(model))
@@ -26,6 +33,12 @@ def get_summary(r_model):
 
 def make_rfunc(r_code):
     """Make a function from an R code string useable with a python object.
+
+    Args:
+        r_code (str): R code that defines a function
+
+    Returns:
+        Callable: the R function, wrapped to convert Python inputs to R
 
     Example:
 

@@ -9,19 +9,32 @@ __all__ = ["Rhome", "check_rlibs", "check_modelfit", "test_install"]
 
 
 def Rhome():
-    """Get the path to the R executable"""
+    """Get the path to the R home directory rpy2 is using
+
+    Returns:
+        str: path to R home
+    """
     return get_r_home()
 
 
 def check_rlibs():
-    """Check that the required R packages are installed"""
+    """Check that the required R packages are installed
+
+    Raises:
+        ModuleNotFoundError: if any required R package is missing
+    """
     required = (
+        "lme4",
         "lmerTest",
         "emmeans",
         "tidyverse",
         "broom",
         "broom.mixed",
+        "parameters",
+        "performance",
+        "insight",
         "report",
+        "boot",
     )
     libs = [lib for lib in installed_packages() if isinstance(lib, str)]
     missing_libs = []

@@ -27,9 +27,14 @@ def coef(model, *args, **kwargs):
 
     Args:
         model (R ListVector or RS4): R model
+        *args: passed to the R ``coef`` method
+        **kwargs: passed to the R ``coef`` method
 
     Returns:
         coefficients (ndarray or DataFrame): numpy array of coefficients (`lm` and `glm`) or polars DataFrame of BLUPs (`lmer` and `glmer`)
+
+    Raises:
+        TypeError: if ``model`` is not an R or pymer4 model
     """
 
     if isinstance(model, RS4):
@@ -49,9 +54,14 @@ def predict(model, *args, **kwargs):
 
     Args:
         model (R ListVector or RS4): R model
+        *args: passed to the R ``predict`` method
+        **kwargs: passed to the R ``predict`` method, e.g. ``newdata``, ``type``, or ``re_form``
 
     Returns:
         predictions (ndarray): numpy array of predictions same length as the model's data or input data
+
+    Raises:
+        TypeError: if ``model`` is not an R or pymer4 model
     """
     if isinstance(model, RS4):
         func = lib_lmer.predict_merMod
@@ -70,9 +80,14 @@ def simulate(model, *args, **kwargs):
 
     Args:
         model (R ListVector or RS4): R model
+        *args: passed to the R ``simulate`` method, e.g. ``nsim``
+        **kwargs: passed to the R ``simulate`` method, e.g. ``seed`` or ``re_form``
 
     Returns:
         dataset (DataFrame): polars DataFrame with number of columns = `nsim` (1 by default)
+
+    Raises:
+        TypeError: if ``model`` is not an R or pymer4 model
     """
     if isinstance(model, RS4):
         func = lib_lmer.simulate_merMod
@@ -86,7 +101,20 @@ def simulate(model, *args, **kwargs):
 
 @ensure_r_input
 def confint(model, *args, as_df=True, **kwargs):
-    """Confidence intervals including via bootstrapping using `stats::confint <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/confint>`_ or `lme4::confint.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/confint.merMod>`_"""
+    """Confidence intervals including via bootstrapping using `stats::confint <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/confint>`_ or `lme4::confint.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/confint.merMod>`_
+
+    Args:
+        model (R ListVector or RS4): R model
+        *args: passed to the R ``confint`` method
+        as_df (bool, optional): return a polars DataFrame instead of the R matrix. Defaults to True.
+        **kwargs: passed to the R ``confint`` method, e.g. ``level`` or ``method``
+
+    Returns:
+        DataFrame | R matrix: lower and upper limits per parameter
+
+    Raises:
+        TypeError: if ``model`` is not an R or pymer4 model
+    """
 
     if isinstance(model, RS4):
         func = lib_lmer.confint_merMod
@@ -129,12 +157,17 @@ def boot(
         formula (str): model formula
         R (int): number of bootstrap samples
         family (str, optional): family for glm models. Defaults to None.
+        link (str, optional): link function for glm models, written into the R ``glm()`` call. Defaults to None.
         conf_method (str, optional): how to calculated intervalsl: "perc", "bca", "basic", "norm". Defaults to "perc".
-        conf_level (float, optional): _description_. Defaults to 0.95.
-
+        conf_level (float, optional): confidence level of the intervals. Defaults to 0.95.
+        return_boots (bool, optional): also return the bootstrap samples. Defaults to False.
+        **kwargs: passed to ``boot::boot()``
 
     Returns:
-        summary (DataFrame): bootstrap results
+        summary (DataFrame): bootstrap results; with ``return_boots=True``, a tuple of the results and a DataFrame of bootstrap samples (one column per parameter)
+
+    Raises:
+        NotImplementedError: if ``model`` is an `lmer` or `glmer` model
     """
     import warnings
 

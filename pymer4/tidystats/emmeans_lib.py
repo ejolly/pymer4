@@ -15,6 +15,7 @@ def joint_tests(model, **kwargs):
 
     Args:
         model (R model): `lm`, `glm`, `lmer` model
+        **kwargs: passed to ``emmeans::joint_tests()``
 
     Returns:
         DataFrame: F-statistics table of main effects/interactions
@@ -30,8 +31,8 @@ def emmeans(model, specs, contrasts: str | dict | None = None, **kwargs):
     Args:
         model (R model): `lm`, `glm`, `lmer` model
         specs (str): name of predictor
-        by (str/list): additional predictors to subset by
-        contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparisonwithin `specs`. Defaults to None.
+        contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `specs`. Defaults to None.
+        **kwargs: passed to ``emmeans::emmeans()`` and ``emmeans::contrast()``, e.g. ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) contrasts between levels of ``by``
 
     Returns:
         DataFrame: Table of marginal effects and/or means
@@ -64,9 +65,8 @@ def emtrends(model, contrasts: str | dict | None = None, **kwargs):
 
     Args:
         model (R model): `lm`, `glm`, `lmer` model
-        specs (str): name of predictor
-        by (str/list): additional predictors to subset by
-        contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparisonwithin `specs`. Defaults to None.
+        contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `specs`. Defaults to None.
+        **kwargs: passed to ``emmeans::emtrends()`` and ``emmeans::contrast()``, e.g. ``var`` (str) the predictor whose slopes are estimated, ``specs`` (str) predictor to compute slopes at each level of, ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) contrasts between levels of ``by``
 
     Returns:
         DataFrame: Table of marginal effects and/or means
@@ -95,7 +95,16 @@ def emtrends(model, contrasts: str | dict | None = None, **kwargs):
 @ensure_py_output
 @ensure_r_input
 def ref_grid(model, *args, **kwargs):
-    """Create a reference grid of model predictions. Uses `emmeans::ref_grid <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/ref_grid>`_ and `emmeans::summary_emmGrid <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/summary_emmGrid>`_."""
+    """Create a reference grid of model predictions. Uses `emmeans::ref_grid <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/ref_grid>`_ and `emmeans::summary_emmGrid <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/summary_emmGrid>`_.
+
+    Args:
+        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        *args: passed to ``emmeans::ref_grid()``
+        **kwargs: passed to ``emmeans::ref_grid()``, e.g. ``at`` (dict) predictor values to predict at
+
+    Returns:
+        DataFrame: predictions at each combination of predictor values in the grid
+    """
     ref = lib_emmeans.ref_grid(model, *args, **kwargs)
     grid_summary = lib_emmeans.summary_emmGrid(ref)
     return grid_summary

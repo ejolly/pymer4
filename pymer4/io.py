@@ -12,13 +12,16 @@ base = importr("base")
 def save_model(model, filepath, **kwargs):
     """
     Function for saving pymer4 models. All models are saved using joblib.dump files so
-    filepath extensions should end with .joblib. For Lmer models an additional
-    filepath.robj file will be created to retain all R objects.
+    filepath extensions should end with .joblib. An additional .rds file with the same
+    name is created next to it to retain the R model object.
 
     Args:
         model (pymer4.models): an instance of a pymer4 model
         filepath (str): full filepath string ending .joblib
         kwargs: optional keyword arguments to joblib.dump
+
+    Raises:
+        IOError: if filepath does not end with .joblib
     """
 
     filepath = str(filepath)
@@ -38,11 +41,16 @@ def save_model(model, filepath, **kwargs):
 
 def load_model(filepath):
     """
-    Function for loading pymer4 models. A file path ending in .joblib should be provided. For Lmer models an additional filepath.robj should be located in the same directory.
+    Function for loading pymer4 models. A file path ending in .joblib should be provided. The .rds file with the same name written by save_model should be located in the same directory.
 
     Args:
-        model (pymer4.models): an instance of a pymer4 model
         filepath (str): full filepath string ending with .joblib
+
+    Returns:
+        model (pymer4.models): the loaded model with its R model object restored
+
+    Raises:
+        IOError: if filepath does not end with .joblib
     """
 
     filepath = str(filepath)
@@ -60,7 +68,17 @@ def load_model(filepath):
 
 
 def load_dataset(name):
-    """Loads csv file included with package as a polars DataFrame"""
+    """Loads csv file included with package as a polars DataFrame
+
+    Args:
+        name (str): dataset name, one of "gammas", "mtcars", "sample_data", "sleep", "sleepmissing", "titanic", "titanic_train", "titanic_test", "poker", "chickweight", "credit", "credit-mini", "advertising", "penguins"
+
+    Returns:
+        DataFrame: the dataset
+
+    Raises:
+        ValueError: if name is not a bundled dataset
+    """
 
     valid_names = [
         "gammas",

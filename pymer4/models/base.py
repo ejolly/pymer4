@@ -25,6 +25,12 @@ def requires_fit(func):
     This decorator checks if the model has been fitted before executing the method.
     If not fitted, raises a ValueError.
 
+    Args:
+        func (Callable): model method to wrap
+
+    Returns:
+        Callable: the wrapped method
+
     Example:
         @requires_fit
         def summary(self):
@@ -44,9 +50,15 @@ def requires_fit(func):
 
 
 def enable_logging(func):
-    """Handles the verbose=True argument for model methods that print to the R console.
+    """Handles the verbose argument for model methods that print to the R console.
 
     Sends R's console output to this model (the rpy2 callbacks are global, so another model may hold them) and clears captured R messages, runs the method, then prints the newly captured messages unless the method was called with ``verbose=False``. ``verbose`` is passed on only to methods that accept it.
+
+    Args:
+        func (Callable): model method to wrap
+
+    Returns:
+        Callable: the wrapped method
     """
     parameters = inspect.signature(func).parameters.values()
     accepts_verbose = any(
@@ -77,6 +89,9 @@ def requires_result(attr_name):
     Args:
         attr_name (str): Name of the attribute to check for
 
+    Returns:
+        Callable: decorator that wraps a model method
+
     Example:
         @requires_result('result_anova')
         def summary_anova(self):
@@ -104,6 +119,10 @@ class model(object):
     Args:
         formula (str): R-style model formula
         data (DataFrame): polars DataFrame
+        family (str, optional): name of an R family function (e.g. "binomial"); None for gaussian models. Defaults to None
+        link (str, optional): link function for ``family``; "default" uses the family's default link. Defaults to "default"
+        weights (str | list | ndarray, optional): column name or array of observation weights. Defaults to None
+        **kwargs: passed to the R model-fitting function when the model is fit
     """
 
     def __init__(
@@ -385,7 +404,16 @@ class model(object):
         type_predict="response",
         **kwargs,
     ):
-        """Fit a model. All kwargs are passed to [``model_parameters()``](https://easystats.github.io/parameters/reference/model_parameters.html)"""
+        """Fit a model. All kwargs are passed to [``model_parameters()``](https://easystats.github.io/parameters/reference/model_parameters.html)
+
+        Args:
+            conf_method (str, optional): method for confidence intervals, passed to ``model_parameters()`` as ``ci_method``; "boot" is handled by subclasses that support bootstrapping. Defaults to "wald"
+            exponentiate (bool, optional): whether to exponentiate parameter estimates. Defaults to False
+            nboot (int, optional): number of bootstrap samples; used only by subclasses that bootstrap. Defaults to 1000
+            save_boots (bool, optional): whether to save bootstrap samples; used only by subclasses that bootstrap. Defaults to True
+            type_predict (str, optional): scale of the ``fitted`` column added to ``.data``, "response" or "link". Defaults to "response"
+            **kwargs: passed to ``model_parameters()``
+        """
 
         self._fit_kwargs = dict(
             conf_method=conf_method,
@@ -458,7 +486,11 @@ class model(object):
         self.set_contrasts(contrasts)
 
     def unset_factors(self, factors: str | list | None = None):
-        """Convert factors back to their original data types (e.g. strings, integers, or floats)"""
+        """Convert factors back to their original data types (e.g. strings, integers, or floats)
+
+        Args:
+            factors (str | list | None, optional): factor(s) to convert; if None, all factors are converted. Defaults to None
+        """
         if self.factors is None:
             return
 
@@ -489,6 +521,9 @@ class model(object):
         Args:
             contrasts (dict): a dictionary where keys are variables that are factors and value is a string specifying the contrast type, e.g. ``"contr.treatment"``, ``"contr.poly"``, or ``"contr.sum"`` or numeric contrast codes to compare across factor levels
             normalize (bool): whether to normalize contrasts by dividing by their vector norm to put them in standard-deviation units similar to ``contr.poly``; only applies for custom contrasts
+
+        Raises:
+            ValueError: if a key in ``contrasts`` is not a factor
         """
         Rcons = {}
         for k, v in contrasts.items():
@@ -516,6 +551,9 @@ class model(object):
         Args:
             cols_and_transforms (dict): a dictionary where keys are column names and values are transform functions as strings, e.g. "center", "scale", "zscore", "rank"
             group (str; optional): column name to group by before scaling
+
+        Raises:
+            ValueError: if a transform is not one of the supported names
         """
 
         supported_transforms = dict(
@@ -585,6 +623,9 @@ class model(object):
             auto_ss_3 (bool): whether to automatically use balanced contrasts when calculating the result via `joint_tests()`. When False, will use the contrasts specified with `set_contrasts()` which defaults to `"contr.treatment"` and R's `anova()` function; Default is True.
             jointtest_kwargs (dict): additional arguments to pass to `joint_tests()`
             anova_kwargs (dict): additional arguments to pass to `anova()`
+
+        Returns:
+            GT | None: summary table if ``summary=True``; otherwise results are stored in ``.result_anova``
         """
         if not self.fitted:
             self.fit()
@@ -611,14 +652,18 @@ class model(object):
 
         Args:
             marginal_var (str | list): name of predictor to compute means or contrasts for
-            by (str/list): additional predictors to marginalize over
-            contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `marginal_var`. Defaults to None.
-            interaction (str | dict | None, optional): how to specify any contrasts between levels of `by`. Defaults to None.
-            normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more that 2 factor levels; Default False
+            by (str/list): predictor(s) to compute separate means or trends for
+            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``; Default 'sidak'
             type (str): compute marginal means and contrasts on the 'response' or 'link' scale; Default 'response' (e.g. probabilities for logistic regression)
+            normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more that 2 factor levels; Default False
+            apply_transforms (bool): apply transforms set with ``set_transforms()`` to the values in an ``at`` kwarg; Default True
+            **kwargs: passed to ``emmeans()`` or ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to specify comparison within `marginal_var`; ``interaction`` (str | dict) how to specify any contrasts between levels of `by`; ``at`` (dict) predictor values to compute means at
 
         Returns:
             DataFrame: Table of marginal means or contrasts
+
+        Raises:
+            TypeError: if multiple ``marginal_var`` mix factors and continuous predictors
         """
 
         contrasts = kwargs.get("contrasts", None)
@@ -689,6 +734,8 @@ class model(object):
         Args:
             at (dict): Dictionary mapping predictor names to values at which to compute predictions. Use "data" as the value to use all observed values for that predictor.
             apply_transforms (bool, optional): Whether to apply any transformations (center/scale/zscore) that were applied to predictors. Doesn't currently handle `.over()` transforms. Defaults to True.
+            type (str, optional): compute predictions on the 'response' or 'link' scale. Defaults to "response".
+            **kwargs: passed to ``ref_grid()`` in R
 
         Returns:
             predictions (DataFrame): A DataFrame containing the predicted values and their uncertainty.
@@ -717,6 +764,7 @@ class model(object):
 
         Args:
             data (DataFrame): polars DataFrame
+            **kwargs: passed to ``pymer4.tidystats.multimodel.predict()``
 
         Returns:
             predictions (ndarray): predicted values
@@ -730,6 +778,7 @@ class model(object):
 
         Args:
             nsim (int): number of simulations to run
+            **kwargs: passed to ``pymer4.tidystats.multimodel.simulate()``
 
         Returns:
             simulations (DataFrame): simulated values with the same number of rows as the original data and columns equal to `nsim`
@@ -743,7 +792,11 @@ class model(object):
         Uses the ``great_tables`` package, which can be `exported in a variety of formats <https://posit-dev.github.io/great-tables/reference/#export>`_
 
         Args:
+            pretty (bool): if True return a ``great_tables`` table; if False print R's own summary output instead. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` places
+
+        Returns:
+            GT | None: summary table if ``pretty=True``
         """
         if pretty:
             return self._summary_func(self, decimals=decimals)
@@ -757,6 +810,9 @@ class model(object):
 
         Args:
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` places
+
+        Returns:
+            GT: ANOVA summary table
         """
         return anova_table(self, decimals=decimals)
 

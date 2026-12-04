@@ -29,7 +29,19 @@ __all__ = [
 
 
 def to_dict(listVector):
-    """Recursively convert an R ListVector into a Python dict with all Python types. Ignores R 'call' and 'terms'. Useful for seeing an ``lm()`` or ``lmer()`` model object or the output of ``summary()`` as a Python dict."""
+    """Recursively convert an R ListVector into a Python dict with all Python types. Ignores R 'call' and 'terms'. Useful for seeing an ``lm()`` or ``lmer()`` model object or the output of ``summary()`` as a Python dict.
+
+    Elements of types it doesn't handle are left out.
+
+    Args:
+        listVector (ListVector): R list to convert
+
+    Returns:
+        dict: numeric vectors as numpy arrays, character vectors as lists, data frames as polars DataFrames, and nested lists as dicts
+
+    Raises:
+        TypeError: if ``listVector`` is not an R ListVector
+    """
 
     if not isinstance(listVector, ro.vectors.ListVector):
         raise TypeError("Input must be an R ListVector")
@@ -75,14 +87,28 @@ def to_dict(listVector):
 
 
 def convert_argkwarg_dataframe(arg):
-    """Convert args/kwargs that are Python DataFrames to proper R type(s)"""
+    """Convert args/kwargs that are Python DataFrames to proper R type(s)
+
+    Args:
+        arg (Any): value to convert
+
+    Returns:
+        R data.frame if ``arg`` is a polars DataFrame, otherwise ``arg`` unchanged
+    """
     if isinstance(arg, pl.DataFrame):
         return polars2R(arg)
     return arg
 
 
 def convert_argkwarg_list(arg):
-    """Convert args/kwargs that are Python lists to proper R type(s)"""
+    """Convert args/kwargs that are Python lists to proper R type(s)
+
+    Args:
+        arg (Any): value to convert
+
+    Returns:
+        R StrVector, FloatVector or IntVector if ``arg`` is a list, otherwise ``arg`` unchanged
+    """
     if isinstance(arg, list):
         # Check bools before numbers: Python bools are also ints
         if any(isinstance(elem, str) for elem in arg):
@@ -97,13 +123,28 @@ def convert_argkwarg_list(arg):
 
 
 def convert_argkwarg_numpy(arg):
+    """Convert args/kwargs that are numpy arrays to proper R type(s)
+
+    Args:
+        arg (Any): value to convert
+
+    Returns:
+        R vector or matrix if ``arg`` is a numpy array, otherwise ``arg`` unchanged
+    """
     if isinstance(arg, np.ndarray):
         return numpy2R(arg)
     return arg
 
 
 def convert_argkwarg_none(arg):
-    """Convert args/kwargs that are Python None to proper R type(s)"""
+    """Convert args/kwargs that are Python None to proper R type(s)
+
+    Args:
+        arg (Any): value to convert
+
+    Returns:
+        R ``NULL`` if ``arg`` is None, otherwise ``arg`` unchanged
+    """
     if arg is None:
         # arg = ro.NA_Real
         arg = ro.NULL
@@ -111,7 +152,16 @@ def convert_argkwarg_none(arg):
 
 
 def convert_argkwarg_dict(arg):
-    """Convert args/kwargs that are Python dicts to proper R type(s)"""
+    """Convert args/kwargs that are Python dicts to proper R type(s)
+
+    Converts each value that is a DataFrame, list, numpy array or None; nested dicts become R ListVectors.
+
+    Args:
+        arg (Any): value to convert
+
+    Returns:
+        dict with converted values if ``arg`` is a dict, otherwise ``arg`` unchanged
+    """
     if isinstance(arg, dict):
         out = dict()
         for key, value in arg.items():
@@ -134,7 +184,14 @@ def convert_argkwarg_dict(arg):
 
 
 def convert_argkwarg_model(arg):
-    """Convert arg/kwargs that are pymer4 model objects to access their r_model attribute"""
+    """Convert arg/kwargs that are pymer4 model objects to access their r_model attribute
+
+    Args:
+        arg (Any): value to convert
+
+    Returns:
+        the model's ``r_model`` if ``arg`` is a pymer4 model, otherwise ``arg`` unchanged
+    """
     from ..models.base import model
 
     if isinstance(arg, model):
@@ -143,7 +200,14 @@ def convert_argkwarg_model(arg):
 
 
 def polars2R(df):
-    """Local conversion of polars dataframe to R dataframe as recommended by rpy2"""
+    """Local conversion of polars dataframe to R dataframe as recommended by rpy2
+
+    Args:
+        df (DataFrame): polars DataFrame; Enum/Categorical columns become unordered R factors
+
+    Returns:
+        R data.frame, or ``df`` unchanged if it is not a polars DataFrame
+    """
     if isinstance(df, pl.DataFrame):
         pandas_df = df.to_pandas()
         # polars converts Enums to *ordered* pandas categoricals, which would become
@@ -160,6 +224,12 @@ def R2polars(rdf):
     """Local conversion of R dataframe to polars as recommended by rpy2
 
     A column holding a matrix (e.g. ``broom::augment()``'s column for a formula term like ``poly(x, 2)``) is split into one column per matrix column by R's ``data.frame()``, named ``<name>_1`` ... ``<name>_k``.
+
+    Args:
+        rdf (R data.frame): R data.frame or tibble
+
+    Returns:
+        DataFrame: polars DataFrame with ``.`` in column names replaced by ``_`` and any ``rownames`` column dropped; ``rdf`` unchanged if already a polars DataFrame
     """
     if not isinstance(rdf, pl.DataFrame):
         if any(lib_base.is_matrix(column)[0] for column in rdf):
@@ -179,7 +249,14 @@ def R2polars(rdf):
 
 
 def numpy2R(arr):
-    """Local conversion of numpy array to R array as recommended by rpy2"""
+    """Local conversion of numpy array to R array as recommended by rpy2
+
+    Args:
+        arr (ndarray): numpy array
+
+    Returns:
+        R vector or matrix, or ``arr`` unchanged if it is not a numpy array
+    """
     if isinstance(arr, np.ndarray):
         with localconverter(ro.default_converter + numpy2ri.converter):
             data = ro.conversion.get_conversion().py2rpy(arr)
@@ -192,6 +269,12 @@ def R2numpy(rarr):
 
     Copies the values: ``np.asarray()`` would return a view of memory that R owns,
     which R can free once the R object is no longer referenced.
+
+    Args:
+        rarr (R vector): R vector or matrix
+
+    Returns:
+        ndarray: copy of the values; ``rarr`` unchanged if already a numpy array
     """
     if not isinstance(rarr, np.ndarray):
         return np.array(rarr)
@@ -217,7 +300,15 @@ def ensure_py_output(func):
     - R FloatVector -> numpy array
     - R StrVector -> list
     - R dataframe/tibble -> polars dataframe
-    - R ListVector of Dataframes -> list of polars dataframes
+    - R ListVector of Dataframes -> list of polars dataframes, each with a ``level`` column from the R row names
+
+    A list with a single element is returned as that element.
+
+    Args:
+        func (Callable): function returning R objects
+
+    Returns:
+        Callable: the wrapped function
     """
 
     @wraps(func)
@@ -273,6 +364,14 @@ def _drop_rownames(result):
 def sanitize_polars_columns(result):
     """
     Clean up polars columns using auxillary functions
+
+    Replaces ``.`` in column names with ``_``, strips leading ``_``, and drops any ``rownames`` column.
+
+    Args:
+        result (DataFrame): polars DataFrame converted from R
+
+    Returns:
+        DataFrame: the cleaned DataFrame
     """
 
     result = _Rdot_to_Pyunder(result)
@@ -290,6 +389,14 @@ def ensure_r_input(func):
     - python dictionaries
     - python None types
     - pymer4 model objects
+
+    Keyword arguments get the same conversions except pymer4 model objects, which are only converted when passed positionally.
+
+    Args:
+        func (Callable): function that takes R objects
+
+    Returns:
+        Callable: the wrapped function
     """
 
     @wraps(func)
@@ -316,11 +423,14 @@ def con2R(arr):
     """
     Convert human-readable contrasts into a form that R requires. Works like the `make.contrasts() <https://www.rdocumentation.org/packages/gmodels/versions/2.18.1/topics/make.contrasts>`_ function from the `gmodels <https://cran.r-project.org/web/packages/gmodels/index.html>`_ package, in that it will auto-solve for the remaining orthogonal k-1 contrasts if fewer than k-1 contrasts are specified.
 
-    Arguments:
-        arr (np.ndarray): 1d or 2d numpy array with each row reflecting a unique contrast and each column a factor level
+    Args:
+        arr (np.ndarray | list): 1d or 2d numpy array with each row reflecting a unique contrast and each column a factor level
 
     Returns:
         A 2d numpy array useable with the contrasts argument of R models
+
+    Raises:
+        ValueError: if ``arr`` has more than 2 dimensions, has k or more contrasts for k levels, or its contrasts are co-linear
     """
 
     if isinstance(arr, list):

@@ -42,6 +42,13 @@ def _ci_label(model):
 def summary_lm_table(model, decimals=2):
     """
     Create a summary table for a model.
+
+    Args:
+        model (lm): fitted ``lm`` model
+        decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
+
+    Returns:
+        GT: great_tables summary table
     """
 
     df_model = model.result_fit_stats["df"].item()
@@ -156,6 +163,17 @@ def summary_lm_table(model, decimals=2):
 
 
 def summary_glm_table(model, show_odds=False, decimals=2):
+    """
+    Create a summary table for a model.
+
+    Args:
+        model (glm): fitted ``glm`` model
+        show_odds (bool, optional): show fixed effects exponentiated by R (``model._result_fit_odds()``), e.g. odds ratios for logistic models. Defaults to False.
+        decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
+
+    Returns:
+        GT: great_tables summary table
+    """
     df_null = model.result_fit_stats["df_null"].item()
     df_null = int(df_null) if df_null else "null"
 
@@ -256,6 +274,13 @@ def summary_glm_table(model, show_odds=False, decimals=2):
 def summary_lmm_table(model, decimals=2):
     """
     Create a summary table for a model.
+
+    Args:
+        model (lmer): fitted ``lmer`` model
+        decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
+
+    Returns:
+        GT: great_tables summary table
     """
 
     df_resid = model.result_fit_stats["df_residual"].item()
@@ -391,6 +416,14 @@ def summary_lmm_table(model, decimals=2):
 def summary_glmm_table(model, show_odds=False, decimals=2):
     """
     Create a summary table for a model.
+
+    Args:
+        model (glmer): fitted ``glmer`` model
+        show_odds (bool, optional): show fixed effects exponentiated by R (``model._result_fit_odds()``), e.g. odds ratios for logistic models. Defaults to False.
+        decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
+
+    Returns:
+        GT: great_tables summary table
     """
 
     df_resid = model.result_fit_stats["df_residual"].item()
@@ -528,6 +561,16 @@ def summary_glmm_table(model, show_odds=False, decimals=2):
 
 
 def anova_table(model, decimals=2):
+    """
+    Create a table of a model's ANOVA results.
+
+    Args:
+        model (pymer4 model): model with ``.result_anova`` set by ``.anova()``
+        decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
+
+    Returns:
+        GT: great_tables ANOVA table
+    """
     stars = np.array(list(map(_sig_stars, model.result_anova["p_value"].to_numpy())))
     sig_codes = md("Signif. codes: *0 \\*\\*\\* 0.001 \\*\\* 0.01 \\* 0.05 . 0.1*")
     pcol = "p_value"
@@ -563,6 +606,17 @@ def anova_table(model, decimals=2):
 
 
 def compare_anova_table(result, *models, decimals=2):
+    """
+    Create a table comparing models, as returned by ``compare()``.
+
+    Args:
+        result (DataFrame): model-comparison table from R's ``anova()`` with ``AIC``, ``BIC`` and ``logLik`` columns; its last column must be the p-value
+        *models (pymer4 model): the compared models, in order; used to label each row
+        decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
+
+    Returns:
+        GT: great_tables model-comparison table
+    """
     subtitle = ""
     for i, m in enumerate(models):
         formula = m.formula.replace('*', '\\*')

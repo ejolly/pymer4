@@ -24,6 +24,10 @@ def report(model, **kwargs):
 
     Args:
         model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        **kwargs: passed to ``report::report()``
+
+    Returns:
+        R report object; ``str()`` gives the text
     """
     return report_lib.report(model, **kwargs)
 
@@ -36,8 +40,12 @@ def bootstrap_model(r_model, nboot=1000, parallel="multicore", n_cpus=4, **kwarg
     Args:
         r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
         nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
-        parallel (str, optional): Parallelization method. Defaults to "snow".
+        parallel (str, optional): Parallelization method. Defaults to "multicore".
         n_cpus (int, optional): Number of CPUs to use. Defaults to 4.
+        **kwargs: passed to ``parameters::bootstrap_model()``
+
+    Returns:
+        DataFrame: bootstrapped coefficients, one row per bootstrap sample
     """
     out = params.bootstrap_model(
         r_model, parallel=parallel, n_cpus=n_cpus, iterations=nboot, **kwargs
@@ -63,7 +71,10 @@ def bootstrap_params(
         nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
         parallel (str, optional): Parallelization method. Defaults to "snow".
         n_cpus (int, optional): Number of CPUs to use. Defaults to 4.
-        as_df (bool, optional): Whether to return a polars DataFrame. Defaults to True.
+        **kwargs: passed to ``parameters::bootstrap_parameters()``
+
+    Returns:
+        DataFrame: bootstrapped summary statistics, one row per parameter
     """
     out = params.bootstrap_parameters(
         r_model,
@@ -86,7 +97,10 @@ def model_performance(r_model, **kwargs):
 
     Args:
         r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        **kwargs: passed to ``performance::model_performance()``
 
+    Returns:
+        DataFrame: single-row table of performance indices
     """
     return performance.model_performance(r_model, **kwargs)
 
@@ -100,7 +114,10 @@ def model_performance_cv(r_model, method="k_fold", stack=False, **kwargs):
         r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
         method (str, optional): Method for cross-validation. Defaults to "k_fold".
         stack (bool, optional): Whether to stack the results. Defaults to False.
+        **kwargs: passed to ``performance::performance_cv()``
 
+    Returns:
+        DataFrame: cross-validated performance indices
     """
     return performance.performance_cv(r_model, method=method, stack=stack, **kwargs)
 
@@ -113,6 +130,7 @@ def model_icc(r_model, by_group=True, **kwargs):
     Args:
         r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
         by_group (bool, optional): Whether to calculate the ICC for each group. Defaults to True.
+        **kwargs: passed to ``performance::icc()``
 
     Returns:
         DataFrame: Table of ICCs
@@ -127,6 +145,9 @@ def get_fixed_params(r_model):
 
     Args:
         r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+
+    Returns:
+        DataFrame: fixed-effects parameter names and estimates
     """
     return insight.get_parameters(r_model, effects="fixed")
 
@@ -156,8 +177,10 @@ def model_params(r_model, **kwargs):
 
     Args:
         r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
-        effects (str, optional): Whether to include fixed or random effects. Defaults to "fixed".
-        exponentiate (bool, optional): Whether to exponentiate the parameters. Defaults to False.
+        **kwargs: passed to ``parameters::model_parameters()``, e.g. ``effects`` ("fixed", "random" or "all") or ``exponentiate`` (bool)
+
+    Returns:
+        DataFrame: parameter estimates and inference statistics with broom-style column names
     """
     out = params.model_parameters(r_model, **kwargs)
     out = insight.standardize_names(out, style="broom")
@@ -170,6 +193,9 @@ def is_mixed_model(r_model):
 
     Args:
         r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+
+    Returns:
+        bool: whether the model is a mixed model
     """
     return R2numpy(insight.is_mixed_model(r_model)).astype(bool)[0]
 

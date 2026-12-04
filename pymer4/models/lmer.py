@@ -42,7 +42,7 @@ GLMM_CONF_METHODS = (
 
 
 class lmer(model):
-    """Linear mixed effects model estimated via ML/REML. Inherits from ``lm``.
+    """Linear mixed effects model estimated via ML/REML. Inherits from ``model``.
 
     This class implements linear mixed effects models using Maximum Likelihood or
     Restricted Maximum Likelihood estimation. It extends the base linear model class
@@ -53,7 +53,7 @@ class lmer(model):
     Args:
         formula (str): R-style formula specifying the model, including random effects
         data (DataFrame): Input data for the model
-        control (dict, optional): Optimizer settings, either a dict passed to `lme4::lmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "Nelder_Mead", "optCtrl": {"FtolAbs": 1e-8}}``, or the output of ``tidystats.lmer_control()``. Set them here; ``.fit()`` does not accept ``control``
+        **kwargs: passed to ``lme4::lmer()``. Use ``control`` (dict) for optimizer settings, either a dict passed to `lme4::lmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "Nelder_Mead", "optCtrl": {"FtolAbs": 1e-8}}``, or the output of ``tidystats.lmer_control()``. Set them here; ``.fit()`` does not accept ``control``
     """
 
     def __init__(self, formula, data, **kwargs):
@@ -62,6 +62,7 @@ class lmer(model):
         Args:
             formula (str): R-style formula specifying the model, including random effects
             data (DataFrame): Input data for the model
+            **kwargs: passed to ``lme4::lmer()``, e.g. ``REML=False`` or ``control``
         """
         super().__init__(formula, data, **kwargs)
         self._r_func = lmer_
@@ -253,6 +254,10 @@ class lmer(model):
 
         Returns:
             GT, optional: Model summary if ``summary=True``
+
+        Raises:
+            TypeError: if ``control`` is passed; set it when creating the model
+            ValueError: if ``conf_method`` is not supported for this model type
         """
 
         if "control" in kwargs:
@@ -323,6 +328,9 @@ class lmer(model):
             auto_ss_3 (bool): whether to automatically use balanced contrasts when calculating the result via `joint_tests()`. When False, will use the contrasts specified with `set_contrasts()` which defaults to `"contr.treatment"` and R's `anova()` function; Default is True.
             jointtest_kwargs (dict): additional arguments to pass to `joint_tests()` Defaults to using Satterthwaite degrees of freedom
             anova_kwargs (dict): additional arguments to pass to `anova()`
+
+        Returns:
+            GT | None: summary table if ``summary=True``; otherwise results are stored in ``.result_anova``
         """
         super().anova(
             auto_ss_3=auto_ss_3,
@@ -335,13 +343,13 @@ class lmer(model):
     @enable_logging
     @requires_fit
     def emmeans(self, marginal_var, by=None, p_adjust="sidak", **kwargs):
-        """Compute marginal means and/or contrasts between factor levels. ``marginal_var`` is the predictor whose levels will have means or contrasts computed. ``by`` is an optional predictor to marginalize over. If ``contrasts`` is not specified, only marginal means are returned
+        """Compute marginal means and/or contrasts between factor levels. ``marginal_var`` is the predictor whose levels will have means or contrasts computed. ``by`` is an optional predictor to compute separate means or contrasts for. If ``contrasts`` is not specified, only marginal means are returned
 
         Args:
             marginal_var (str): name of predictor to compute means or contrasts for
-            by (str/list): additional predictors to marginalize over
-            contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `marginal_var`. Defaults to None.
-            p_adjust (str): multiple comparisons adjustment method. One of: none, tukey (default), bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet).
+            by (str/list): predictor(s) to compute separate means or contrasts for
+            p_adjust (str): multiple comparisons adjustment method. One of: none, tukey, bonf, sidak (default), fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet).
+            **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to specify comparisons within `marginal_var`; Satterthwaite degrees of freedom are always used
 
         Returns:
             DataFrame: Table of marginal means or contrasts

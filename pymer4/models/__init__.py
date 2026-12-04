@@ -25,9 +25,10 @@ def _n_params(m):
 
 
 def compare(*models, as_dataframe=False, test="F"):
-    """Compare 2 or models using an F-test or Likelihood-Ratio-Test. Uses the `anova <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_ function in R.
+    """Compare 2 or more models using an F-test or Likelihood-Ratio-Test. Uses the `anova <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_ function in R.
 
     Args:
+        *models (pymer4.models): models to compare; unfitted or bootstrapped models are refit first
         as_dataframe (bool, optional): Return a dataframe instead of a table. Defaults to False.
         test (str, optional): Test to use for comparing lm/glm models, e.g. 'F' or 'LRT'. Defaults to 'F'. If any model is an lmer/glmer model, lme4 performs the comparison: it always reports a likelihood-ratio test, refits REML models with ML and reports AIC, BIC and log-likelihood from those refits, and orders models by their number of parameters
 
