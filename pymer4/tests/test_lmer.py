@@ -383,3 +383,30 @@ def test_anova_accepts_verbose(sleep, capsys):
     m.anova(verbose=False)
     assert capsys.readouterr().out == ""
     assert m.result_anova is not None
+
+
+def test_compare_reports_r_fit_statistics(sleep):
+    from pymer4.tidystats.stats import anova
+
+    intercept_only = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
+    both = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
+    intercept_only.fit()
+    both.fit()
+
+    # lme4 refits REML models with ML; AIC, BIC and logLik come from those refits
+    expected = anova(intercept_only.r_model, both.r_model)
+    out = compare(intercept_only, both, as_dataframe=True)
+    for name in ["AIC", "BIC", "logLik", "npar", "Chisq"]:
+        assert np.allclose(
+            out[name].to_numpy(), expected[name].to_numpy(), equal_nan=True
+        )
+    # lme4 orders models by number of parameters, whatever order they are given in
+    assert compare(both, intercept_only, as_dataframe=True).equals(out)
+
+
+def test_compare_mixed_and_ols_in_any_order(sleep):
+    both = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
+    ols = lm("Reaction ~ Days", data=sleep)
+    ols_first = compare(ols, both, as_dataframe=True)
+    assert ols_first.equals(compare(both, ols, as_dataframe=True))
+    assert ols_first["npar"].to_list() == [3, 6]

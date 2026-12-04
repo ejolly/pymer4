@@ -11,8 +11,17 @@ from .glmer import glmer
 from .skmer import skmer
 from ..tidystats.stats import anova
 from ..tidystats.tables import compare_anova_table
+from rpy2.robjects.packages import importr
+
+lib_base = importr("base")
+lib_stats = importr("stats")
 
 __all__ = ["lm", "glm", "lmer", "glmer", "skmer", "compare"]
+
+
+def _n_params(m):
+    """Number of parameters R counts for a model's log-likelihood"""
+    return lib_base.attr(lib_stats.logLik(m.r_model), "df")[0]
 
 
 def compare(*models, as_dataframe=False, test="F"):
@@ -20,7 +29,7 @@ def compare(*models, as_dataframe=False, test="F"):
 
     Args:
         as_dataframe (bool, optional): Return a dataframe instead of a table. Defaults to False.
-        test (str, optional): Test to use for model comparison. Defaults to 'F' for lm/glm models and 'LRT' for lmer/glmer models
+        test (str, optional): Test to use for comparing lm/glm models, e.g. 'F' or 'LRT'. Defaults to 'F'. If any model is an lmer/glmer model, lme4 performs the comparison: it always reports a likelihood-ratio test, refits REML models with ML and reports AIC, BIC and log-likelihood from those refits, and orders models by their number of parameters
 
     Returns:
         result (polars.DataFrame or GreatTables): A dataframe with the model comparison results
@@ -34,21 +43,30 @@ def compare(*models, as_dataframe=False, test="F"):
             # Drop augmented columns
             m.data = m.data.select(m._data_cols)
             m.fit()
+    is_mixed = [isinstance(m, (lmer, glmer)) for m in models]
     if test is None:
-        if any(isinstance(m, (lmer, glmer)) for m in models):
-            test = "LRT"
-        else:
-            test = "F"
+        test = "LRT" if any(is_mixed) else "F"
 
-    out = anova(*models, test=test)
-    aics = np.array([m.result_fit_stats["AIC"].item() for m in models])
-    bics = np.array([m.result_fit_stats["BIC"].item() for m in models])
-    log_likelihoods = np.array([m.result_fit_stats["logLik"].item() for m in models])
-    out = out.with_columns(
-        AIC=aics,
-        BIC=bics,
-        logLik=log_likelihoods,
-    ).select(col("AIC", "BIC", "logLik"), cs.exclude(["AIC", "BIC", "logLik"]))
+    if any(is_mixed):
+        # lme4's anova() only runs when a mixed model is the first argument. It
+        # calculates AIC, BIC and logLik itself (refitting REML models with ML) and
+        # sorts rows by number of parameters, keeping ties in argument order
+        first_mixed = is_mixed.index(True)
+        models = [
+            models[first_mixed],
+            *models[:first_mixed],
+            *models[first_mixed + 1 :],
+        ]
+        out = anova(*models, test=test)
+        models = sorted(models, key=_n_params)
+    else:
+        out = anova(*models, test=test)
+        out = out.with_columns(
+            AIC=np.array([m.result_fit_stats["AIC"].item() for m in models]),
+            BIC=np.array([m.result_fit_stats["BIC"].item() for m in models]),
+            logLik=np.array([m.result_fit_stats["logLik"].item() for m in models]),
+        )
+    out = out.select(col("AIC", "BIC", "logLik"), cs.exclude(["AIC", "BIC", "logLik"]))
 
     # Handle non-numeric p-vals when we can't perform a test due to same number of
     # parameters
