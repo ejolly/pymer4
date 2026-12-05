@@ -826,7 +826,7 @@ class model(object):
         A factor, or any other term with several coefficients, gets one row holding its generalized VIF, as ``car::vif()`` reports; its ``ci_increase_factor`` is adjusted for the term's degrees of freedom so it is comparable across terms. Mixed models report the VIFs of their fixed effects.
 
         Returns:
-            DataFrame: one row per term with columns ``term``, ``vif``, ``vif_ci_low``, ``vif_ci_high``, ``ci_increase_factor`` (how much wider the term's confidence interval is than it would be without collinearity), ``tolerance`` (``1 / vif``), ``tolerance_ci_low`` and ``tolerance_ci_high``
+            DataFrame: one row per term with columns ``term``, ``vif`` and ``ci_increase_factor`` (how much wider the term's confidence interval is than it would be without collinearity)
 
         Raises:
             ValueError: if the model has fewer than two terms
@@ -838,9 +838,7 @@ class model(object):
             raise ValueError(
                 "vif() needs a model with at least two terms; collinearity is not defined for one"
             )
-        out = table.rename(lambda name: name.lower()).rename(
-            {"se_factor": "ci_increase_factor"}
-        )
+        out = table.select(term="Term", vif="VIF", ci_increase_factor="SE_factor")
         self.result_vif = out
         return out
 
