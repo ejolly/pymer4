@@ -17,4 +17,5 @@
         "F401",
         "E703"
     ],
+    "python-envs.defaultEnvManager": "ms-python.python:system",
 }

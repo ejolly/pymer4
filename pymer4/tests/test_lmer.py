@@ -61,7 +61,7 @@ def test_lmm_basics(sleep):
     assert isinstance(lmm.summary(), GT)
 
     preds = lmm.predict(lmm.data)
-    assert np.allclose(preds, lmm.data["fitted"].to_numpy().squeeze())
+    assert np.allclose(preds, lmm.data[".fitted"].to_numpy().squeeze())
 
 
 def test_lmm_conf_methods(sleep):
@@ -283,7 +283,7 @@ def test_model_comparison(sleep):
 def test_predict_simulate(sleep):
     model = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     model.fit()
-    fits = model.data.select("fitted").to_numpy().squeeze()
+    fits = model.data.select(".fitted").to_numpy().squeeze()
 
     # By default model will condition on random effects
     preds = model.predict(model.data)

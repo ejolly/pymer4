@@ -341,7 +341,7 @@ class model(object):
         )
 
     def _get_fits_resids(self, type_predict):
-        """Updates `.data` with model predictions and residuals using broom's `augment` function. Rows R dropped because of missing values get nulls."""
+        """Updates `.data` with model predictions and residuals using broom's `augment` function. Added columns keep R's leading dot (``.fitted``, ``.resid``, ...), so they never overwrite data columns. Rows R dropped because of missing values get nulls."""
         # Remove columns added by a previous fit so they're replaced, not kept
         if self._augmented_cols:
             self.data = self.data.drop(self._augmented_cols, strict=False)
@@ -371,7 +371,8 @@ class model(object):
         scale_kwargs = {} if self.family is None else {"type_predict": type_predict}
         fitted = np.full(self.data.height, np.nan)
         fitted[used_rows] = self.predict(self.data[used_rows], **scale_kwargs)
-        self.data = self.data.with_columns(fitted=Series(fitted).fill_nan(None))
+        # Replaces augment()'s .fitted, which is on the link scale for glm and glmer
+        self.data = self.data.with_columns(Series(".fitted", fitted).fill_nan(None))
 
     def _get_design(self):
         """Sets `.design_matrix` using `stats` `model_matrix` function."""

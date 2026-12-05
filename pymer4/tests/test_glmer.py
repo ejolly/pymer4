@@ -35,11 +35,11 @@ def test_glmer_basics(titanic):
     preds = model.predict(model.data)
     assert 0 <= preds.max() <= 1
     assert 0 <= preds.min() <= 1
-    assert np.allclose(preds, model.data["fitted"].to_numpy().squeeze())
+    assert np.allclose(preds, model.data[".fitted"].to_numpy().squeeze())
 
     preds = model.predict(model.data, type_predict="link")
     assert preds.min() < 0 and preds.max() > 1
-    assert not np.allclose(preds, model.data["fitted"].to_numpy().squeeze())
+    assert not np.allclose(preds, model.data[".fitted"].to_numpy().squeeze())
 
 
 def test_glmer_categorical(titanic):

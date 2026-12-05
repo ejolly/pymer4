@@ -229,7 +229,7 @@ def R2polars(rdf):
         rdf (R data.frame): R data.frame or tibble
 
     Returns:
-        DataFrame: polars DataFrame with ``.`` in column names replaced by ``_`` and any ``rownames`` column dropped; ``rdf`` unchanged if already a polars DataFrame
+        DataFrame: polars DataFrame with ``.`` in column names replaced by ``_`` (a leading ``.`` is kept) and any ``.rownames`` column dropped; ``rdf`` unchanged if already a polars DataFrame
     """
     if not isinstance(rdf, pl.DataFrame):
         if any(lib_base.is_matrix(column)[0] for column in rdf):
@@ -282,13 +282,11 @@ def R2numpy(rarr):
 
 
 def _Rdot_to_Pyunder(df):
-    """Replace all column names including '.' with '_' and strip whitespace"""
+    """Replace '.' in column names with '_', keeping a leading '.' (e.g. R's ``.std.resid`` becomes ``.std_resid``) so R's added columns never clash with data columns"""
     new_cols = []
     for c in df.columns:
-        c = c.strip("")
-        c = c.replace(".", "_")
-        c = c.lstrip("_")
-        new_cols.append(c)
+        prefix = "." if c.startswith(".") else ""
+        new_cols.append(prefix + c.removeprefix(".").replace(".", "_"))
     df.columns = new_cols
     return df
 
@@ -355,17 +353,17 @@ def ensure_py_output(func):
 
 def _drop_rownames(result):
     """
-    Drops the `rownames` column some R funcs add
+    Drops the `.rownames` column some R funcs add
     """
 
-    return result.drop("rownames", strict=False)
+    return result.drop(".rownames", strict=False)
 
 
 def sanitize_polars_columns(result):
     """
     Clean up polars columns using auxillary functions
 
-    Replaces ``.`` in column names with ``_``, strips leading ``_``, and drops any ``rownames`` column.
+    Replaces ``.`` in column names with ``_`` except a leading ``.``, and drops any ``.rownames`` column.
 
     Args:
         result (DataFrame): polars DataFrame converted from R

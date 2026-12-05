@@ -51,7 +51,7 @@ def test_augmented_columns_align_with_rows(sleep_missing, model_class, formula, 
 
     assert model.data.height == sleep_missing.height
     # Rows R dropped get nulls; every other row gets values
-    for column in ["resid", "fitted"]:
+    for column in [".resid", ".fitted"]:
         null_rows = (
             model.data.with_row_index("row")
             .filter(col(column).is_null())["row"]
@@ -63,19 +63,19 @@ def test_augmented_columns_align_with_rows(sleep_missing, model_class, formula, 
     if model.family in (None, "gaussian"):
         complete = model.data.drop_nulls(["Reaction", "Days"])
         assert np.allclose(
-            complete["resid"].to_numpy(),
-            (complete["Reaction"] - complete["fitted"]).to_numpy(),
+            complete[".resid"].to_numpy(),
+            (complete["Reaction"] - complete[".fitted"]).to_numpy(),
         )
 
     # Refitting replaces augmented columns instead of keeping stale ones
     model.set_factors("Days")
     model.fit()
-    assert model.data.columns.count("resid") == 1
+    assert model.data.columns.count(".resid") == 1
     if model.family in (None, "gaussian"):
         complete = model.data.drop_nulls(["Reaction", "Days"])
         assert np.allclose(
-            complete["resid"].to_numpy(),
-            (complete["Reaction"] - complete["fitted"]).to_numpy(),
+            complete[".resid"].to_numpy(),
+            (complete["Reaction"] - complete[".fitted"]).to_numpy(),
         )
 
 

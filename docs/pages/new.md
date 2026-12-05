@@ -16,6 +16,7 @@
 - `.emmeans()` defaults to `p_adjust=None`, which leaves the adjustment to `emmeans`: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons. In 0.9.3 everything used Sidak, so marginal-mean intervals are now narrower and pairwise p-values slightly smaller
 - `.vif()` uses R's `performance::check_collinearity()`. A factor gets one row with its generalized VIF (as `car::vif()` reports) instead of one row per level. A model with one term raises a `ValueError`
 - `lmer.fit()` no longer accepts `conf_method="kenward"` or `"kr"`; mixed models use Satterthwaite degrees of freedom throughout
+- columns `.fit()` adds to `.data` keep R's leading dot (`.fitted`, `.resid`, `.hat`, `.cooksd`, `.std_resid`, ...), so they never overwrite data columns; previously they were named `fitted`, `resid`, etc., `fitted` replaced any data column with that name, and the others were skipped when a data column already had their name. All `tidystats` functions keep a leading dot in R column names
 - `lm` and `glm` percentile bootstrap intervals shift slightly because `boot::boot.ci()` interpolates between order statistics
 
 ### Fixes

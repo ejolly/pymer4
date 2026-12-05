@@ -518,7 +518,7 @@ def test_predict_simulate(mtcars):
     # Predictions require a dataframe and return a numpy array
     pred = m.predict(mtcars)
     assert isinstance(pred, np.ndarray)
-    assert np.allclose(pred, m.data["fitted"].to_numpy())
+    assert np.allclose(pred, m.data[".fitted"].to_numpy())
 
     # Simulations always return a dataframe with width equal to the number of simulations
     sim = m.simulate(2)
@@ -642,7 +642,7 @@ def test_matrix_terms_fit(mtcars):
     )
     assert m.result_fit["term"].to_list() == list(direct.names)
     np.testing.assert_allclose(m.result_fit["estimate"], np.array(direct))
-    assert {"poly(wt, 2)_1", "poly(wt, 2)_2", "scale(hp)", "fitted"} <= set(
+    assert {"poly(wt, 2)_1", "poly(wt, 2)_2", "scale(hp)", ".fitted"} <= set(
         m.data.columns
     )
 
@@ -777,3 +777,11 @@ def test_vif_needs_two_terms(mtcars):
     m.fit()
     with pytest.raises(ValueError, match="at least two terms"):
         m.vif()
+
+
+def test_fit_keeps_user_columns_named_like_augment(mtcars):
+    data = mtcars.with_columns(fitted=pl.lit("mine"))
+    m = lm("mpg ~ wt", data=data)
+    m.fit()
+    assert m.data["fitted"].to_list() == data["fitted"].to_list()
+    assert np.allclose(m.data[".fitted"].to_numpy(), m.predict(data))
