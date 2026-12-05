@@ -569,6 +569,22 @@ def test_emmeans_at_without_transforms(credit):
     assert np.allclose(marginal_diff.select("estimate").item(), beta)
 
 
+def test_emmeans_default_leaves_adjustment_to_emmeans(poker):
+    m = lm("balance ~ hand*skill", data=poker)
+    m.set_factors(["hand", "skill"])
+    m.fit()
+
+    # Marginal means are not adjusted
+    means = m.emmeans("hand", verbose=False)
+    assert means.equals(m.emmeans("hand", p_adjust="none", verbose=False))
+    assert not means.equals(m.emmeans("hand", p_adjust="sidak", verbose=False))
+
+    # One set of pairwise comparisons gets Tukey
+    pairwise = m.emmeans("hand", contrasts="pairwise", verbose=False)
+    tukey = m.emmeans("hand", contrasts="pairwise", p_adjust="tukey", verbose=False)
+    assert pairwise.equals(tukey)
+
+
 def test_report_logs_to_its_own_model_not_the_latest_one(mtcars, capsys):
     aliased = mtcars.with_columns((pl.col("wt") * 2).alias("wt2"))
     first = lm("mpg ~ wt + wt2 + hp", data=aliased)
@@ -730,3 +746,34 @@ def test_boot_rejects_unknown_conf_type(mtcars):
     m = lm("mpg ~ wt", data=mtcars)
     with pytest.raises(ValueError, match="must be one of"):
         m.fit(conf_method="boot", nboot=10, conf_type="bcaa")
+
+
+def test_vif_matches_r(mtcars):
+    from rpy2.robjects import Formula
+    from rpy2.robjects.packages import importr
+    from pymer4.tidystats.bridge import polars2R, R2polars
+
+    r_model = importr("stats").lm(
+        Formula("mpg ~ wt + factor(cyl) + hp"), data=polars2R(mtcars)
+    )
+    expected = R2polars(
+        importr("base").as_data_frame(
+            importr("performance").check_collinearity(r_model)
+        )
+    )
+
+    m = lm("mpg ~ wt + factor(cyl) + hp", data=mtcars)
+    m.fit()
+    out = m.vif()
+
+    # a factor is one term with one generalized VIF, not one row per level
+    assert out["term"].to_list() == ["wt", "factor(cyl)", "hp"]
+    np.testing.assert_allclose(out["vif"], expected["VIF"])
+    np.testing.assert_allclose(out["ci_increase_factor"], expected["SE_factor"])
+
+
+def test_vif_needs_two_terms(mtcars):
+    m = lm("mpg ~ wt", data=mtcars)
+    m.fit()
+    with pytest.raises(ValueError, match="at least two terms"):
+        m.vif()

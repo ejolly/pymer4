@@ -20,8 +20,6 @@ from rpy2.robjects import NULL, NA_Real
 # plus "boot", which pymer4 implements itself using lme4::bootMer()
 LMM_CONF_METHODS = (
     "satterthwaite",
-    "kenward",
-    "kr",
     "wald",
     "normal",
     "residual",
@@ -236,7 +234,6 @@ class lmer(model):
             conf_method (str, optional): Method for confidence intervals and degrees of freedom of fixed effects. Defaults to ``"satterthwaite"``. One of:
 
                 - ``"satterthwaite"``: Satterthwaite-approximated degrees of freedom (``lmerTest``)
-                - ``"kenward"`` or ``"kr"``: Kenward-Roger-approximated degrees of freedom
                 - ``"wald"`` or ``"residual"``: Wald intervals using a t-distribution with residual degrees of freedom
                 - ``"normal"``: Wald intervals using a normal distribution
                 - ``"ml1"`` or ``"betwithin"``: degrees of freedom from the "m-l-1" or between-within heuristics
@@ -342,13 +339,13 @@ class lmer(model):
 
     @enable_logging
     @requires_fit
-    def emmeans(self, marginal_var, by=None, p_adjust="sidak", **kwargs):
+    def emmeans(self, marginal_var, by=None, p_adjust=None, **kwargs):
         """Compute marginal means and/or contrasts between factor levels. ``marginal_var`` is the predictor whose levels will have means or contrasts computed. ``by`` is an optional predictor to compute separate means or contrasts for. If ``contrasts`` is not specified, only marginal means are returned
 
         Args:
             marginal_var (str): name of predictor to compute means or contrasts for
             by (str/list): predictor(s) to compute separate means or contrasts for
-            p_adjust (str): multiple comparisons adjustment method. One of: none, tukey, bonf, sidak (default), fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet).
+            p_adjust (str | None): p-value and confidence interval adjustment for multiple comparisons. One of: none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default None uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
             **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to specify comparisons within `marginal_var`; Satterthwaite degrees of freedom are always used
 
         Returns:

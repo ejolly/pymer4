@@ -223,8 +223,8 @@ def test_glmer_conf_methods_and_nagq(titanic):
     profile_ci = model.result_fit.select("conf_low", "conf_high").to_numpy()
     assert not np.allclose(wald_ci, profile_ci)
 
-    # Satterthwaite and Kenward-Roger df are only defined for LMMs
-    for conf_method in ["satterthwaite", "kr", "parametric"]:
+    # Satterthwaite df are only defined for LMMs
+    for conf_method in ["satterthwaite", "parametric"]:
         with pytest.raises(ValueError, match="conf_method must be one of"):
             model.fit(conf_method=conf_method)
 

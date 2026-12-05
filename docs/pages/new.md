@@ -7,24 +7,27 @@
 ### New
 
 - `.summary(show_odds=True)` on `glm` and `glmer` models shows estimates exponentiated by R's `parameters::model_parameters()`, e.g. odds ratios for logistic models
-- `lm` and `glm` bootstrap confidence intervals come from R's `boot::boot.ci()`; `conf_type` accepts `"perc"`, `"basic"`, `"norm"`, and `"bca"`
+- `lm` and `glm` bootstrap confidence intervals come from R's `boot::boot.ci()`, and `conf_type` accepts `"perc"`, `"basic"`, `"norm"`, and `"bca"`
 - formulas with matrix-valued terms such as `scale(x)`, `poly(x, 2)`, and `splines::ns(x, 2)` now fit; `.data` gets one column per matrix column, e.g. `poly(x, 2)_1`, `poly(x, 2)_2`
-- `tidystats.boot()` bootstraps any model: `tidystats.boot_lm()` (case resampling with `boot::boot()`) for `lm` and `glm`, `tidystats.bootMer()` for `lmer` and `glmer`
+- `tidystats.boot()` bootstraps any model type: `tidystats.boot_lm()` (case resampling with `boot::boot()`) for `lm` and `glm`, `tidystats.bootMer()` for `lmer` and `glmer`
 
 ### Changes
 
-
+- `.emmeans()` defaults to `p_adjust=None`, which leaves the adjustment to `emmeans`: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons. In 0.9.3 everything used Sidak, so marginal-mean intervals are now narrower and pairwise p-values slightly smaller
+- `.vif()` uses R's `performance::check_collinearity()`. A factor gets one row with its generalized VIF (as `car::vif()` reports) instead of one row per level. The table adds confidence limits and tolerance. A model with one term raises a `ValueError`
+- `lmer.fit()` no longer accepts `conf_method="kenward"` or `"kr"`; mixed models use Satterthwaite degrees of freedom throughout
 - `lm` and `glm` percentile bootstrap intervals shift slightly because `boot::boot.ci()` interpolates between order statistics
 
 ### Fixes
 
-- `lmer.anova()` and `lmer.emmeans()` keep Satterthwaite degrees of freedom on data with more than 3000 rows; they previously fell back to asymptotic tests because pymer4 passed the arguments that lift `emmeans`' row limit under names R ignores
+- `lmer.anova()` and `lmer.emmeans()` keep Satterthwaite degrees of freedom on data with more than 3000 rows. Both previously fell back to asymptotic tests because pymer4 passed the arguments that lift `emmeans`' row limit under names R ignores
 - `lm.fit()` and `glm.fit()` pass `parallel`, `ncpus`, and `conf_type` to the bootstrap instead of silently ignoring them
 - bootstrapping a weighted `lm` or `glm` resamples the weights with their rows; replicates previously kept them in their original order
 - bootstrapping an `lm` or `glm` with an aliased coefficient no longer fails
 - with `exponentiate=True`, `glm` and `glmer` bootstrap intervals are on the same scale as the estimates
-- `compare()` reports AIC, BIC, and log-likelihood from the ML refits that R compares and puts them on the correct rows for any argument order; it also accepts `lm`/`glm` models mixed with `lmer`/`glmer` models in any order
+- `compare()` reports AIC, BIC, and log-likelihood from the ML refits that R compares, on the correct rows for any argument order. It also accepts `lm`/`glm` and `lmer`/`glmer` models mixed in any order
 - `tidystats.simulate()` works for `glm` models
+- fitting an `lmer` model no longer leaves R warnings about unused arguments in its log, which appeared after the next R call, e.g. bootstrapping
 - `show_odds=True` in summary tables no longer raises `AttributeError`
 - `tidystats` functions convert pymer4 models passed as keyword arguments, and lists of booleans become R logical vectors
 - `tidystats.fixef()` and `ranef()` accept pymer4 models, and the functions in `tidystats.multimodel` raise a clear `TypeError` for unsupported inputs

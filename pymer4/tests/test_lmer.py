@@ -145,7 +145,9 @@ def test_categorical_lmm(penguins):
 
     # Test contrasts with multiple comparisons correction
     sidak_p = (
-        m.emmeans("sex", by="island", contrasts="pairwise").select("p_value").to_numpy()
+        m.emmeans("sex", by="island", contrasts="pairwise", p_adjust="sidak")
+        .select("p_value")
+        .to_numpy()
     )
     tukey_p = (
         m.emmeans("sex", by="island", contrasts="pairwise", p_adjust="tukey")
@@ -410,3 +412,22 @@ def test_compare_mixed_and_ols_in_any_order(sleep):
     ols_first = compare(ols, both, as_dataframe=True)
     assert ols_first.equals(compare(both, ols, as_dataframe=True))
     assert ols_first["npar"].to_list() == [3, 6]
+
+
+def test_emmeans_default_leaves_adjustment_to_emmeans(penguins):
+    m = lmer("bill_length_mm ~ sex + island + (1 | species)", data=penguins)
+    m.set_factors(["sex", "island"])
+    m.fit()
+    means = m.emmeans("island", verbose=False)
+    assert means.equals(m.emmeans("island", p_adjust="none", verbose=False))
+    pairwise = m.emmeans("island", contrasts="pairwise", verbose=False)
+    tukey = m.emmeans("island", contrasts="pairwise", p_adjust="tukey", verbose=False)
+    assert pairwise.equals(tukey)
+
+
+def test_fit_passes_predict_only_arguments_it_uses(sleep):
+    # lme4's predict() warns about unused arguments; R prints the pending
+    # warning during the next call, here the bootstrap
+    m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
+    m.fit(conf_method="boot", nboot=10, verbose=False)
+    assert not any("unused arguments" in msg for msg in m.r_console)

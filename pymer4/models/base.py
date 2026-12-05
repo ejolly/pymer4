@@ -2,7 +2,12 @@ from ..tidystats.broom import glance, augment
 from ..tidystats.stats import model_matrix, anova, dropped_rows
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import emmeans, emtrends, joint_tests, ref_grid
-from ..tidystats.easystats import report as report_, model_params, model_performance
+from ..tidystats.easystats import (
+    report as report_,
+    model_params,
+    model_performance,
+    check_collinearity,
+)
 from ..tidystats.tables import anova_table
 from ..tidystats.plutils import make_factors, unmake_factors
 from ..tidystats.bridge import con2R
@@ -361,10 +366,11 @@ class model(object):
         # Make predictions on the response scale rather than relying on augment()'s
         # kwarg, which doesn't work for glmer models. Only predict rows used in the
         # fit: lme4's predict() fails on new data with missing factor values
+        # Only glm and glmer predict on a choice of scale; lme4's predict() warns
+        # about arguments it doesn't use
+        scale_kwargs = {} if self.family is None else {"type_predict": type_predict}
         fitted = np.full(self.data.height, np.nan)
-        fitted[used_rows] = self.predict(
-            self.data[used_rows], type_predict=type_predict
-        )
+        fitted[used_rows] = self.predict(self.data[used_rows], **scale_kwargs)
         self.data = self.data.with_columns(fitted=Series(fitted).fill_nan(None))
 
     def _get_design(self):
@@ -637,7 +643,7 @@ class model(object):
         self,
         marginal_var: str | list,
         by: str | list | None = None,
-        p_adjust="sidak",
+        p_adjust=None,
         type="response",
         normalize=False,
         apply_transforms=True,
@@ -648,7 +654,7 @@ class model(object):
         Args:
             marginal_var (str | list): name of predictor to compute means or contrasts for
             by (str/list): predictor(s) to compute separate means or trends for
-            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``; Default 'sidak'
+            p_adjust (str | None): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default None uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
             type (str): compute marginal means and contrasts on the 'response' or 'link' scale; Default 'response' (e.g. probabilities for logistic regression)
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more that 2 factor levels; Default False
             apply_transforms (bool): apply transforms set with ``set_transforms()`` to the values in an ``at`` kwarg; Default True
@@ -674,6 +680,10 @@ class model(object):
             for k, v in at.items():
                 _at[k] = self._apply_transforms(v, k)
             kwargs["at"] = _at
+
+        # Pass an adjustment only when one is requested, so emmeans picks its default
+        if p_adjust is not None:
+            kwargs["adjust"] = p_adjust
 
         # P-values and CIs display
         infer = np.array([True, False]) if contrasts is None else np.array([True, True])
@@ -703,7 +713,6 @@ class model(object):
                 var=marginal_var,
                 specs=marginal_var if by is None and contrasts is None else by,
                 infer=infer,
-                adjust=p_adjust,
                 type=type,
                 **kwargs,
             )
@@ -715,7 +724,6 @@ class model(object):
                 specs=marginal_var,
                 by=by,
                 infer=infer,
-                adjust=p_adjust,
                 type=type,
                 **kwargs,
             )
@@ -813,20 +821,25 @@ class model(object):
 
     @requires_fit
     def vif(self):
-        """Calculate the variance inflation factor (VIF) and confidence interval increase factor (CI) (square root of VIF) for each predictor in the model.
+        """Calculate the variance inflation factor (VIF) of each term in the model with R's ``performance::check_collinearity()``.
+
+        A factor, or any other term with several coefficients, gets one row holding its generalized VIF, as ``car::vif()`` reports; its ``ci_increase_factor`` is adjusted for the term's degrees of freedom so it is comparable across terms. Mixed models report the VIFs of their fixed effects.
 
         Returns:
-            DataFrame: A DataFrame containing the VIF and CI for each predictor.
+            DataFrame: one row per term with columns ``term``, ``vif``, ``vif_ci_low``, ``vif_ci_high``, ``ci_increase_factor`` (how much wider the term's confidence interval is than it would be without collinearity), ``tolerance`` (``1 / vif``), ``tolerance_ci_low`` and ``tolerance_ci_high``
+
+        Raises:
+            ValueError: if the model has fewer than two terms
         """
-        corr_df = self.design_matrix.drop("(Intercept)", strict=False).corr()
-        vifs = np.diag(np.linalg.inv(corr_df))
-        ci_increase = np.sqrt(vifs)
-        out = DataFrame(
-            {
-                "term": corr_df.columns,
-                "vif": vifs,
-                "ci_increase_factor": ci_increase,
-            }
+        self._route_r_output()
+        table = check_collinearity(self.r_model)
+        if not isinstance(table, DataFrame):
+            # R returns NULL, with a message, when there is nothing to compare
+            raise ValueError(
+                "vif() needs a model with at least two terms; collinearity is not defined for one"
+            )
+        out = table.rename(lambda name: name.lower()).rename(
+            {"se_factor": "ci_increase_factor"}
         )
         self.result_vif = out
         return out

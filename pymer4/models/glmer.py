@@ -56,7 +56,7 @@ class glmer(lmer):
                 - ``"profile"``: profile-likelihood intervals
                 - ``"boot"``: bootstrapped intervals using `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, which performs a *parametric* bootstrap by default. p-values are still calculated using ``"wald"``
 
-                All values except ``"boot"`` are passed to the ``ci_method`` argument of `parameters::model_parameters() <https://easystats.github.io/parameters/reference/model_parameters.merMod.html>`_. Satterthwaite and Kenward-Roger degrees of freedom are only defined for linear mixed models (``lmer``).
+                All values except ``"boot"`` are passed to the ``ci_method`` argument of `parameters::model_parameters() <https://easystats.github.io/parameters/reference/model_parameters.merMod.html>`_. Satterthwaite degrees of freedom are only defined for linear mixed models (``lmer``).
             nboot (int, optional): Number of bootstrap samples when ``conf_method="boot"``. Defaults to 1000
             save_boots (bool, optional): Whether to save bootstrap samples to ``.result_boots``. Defaults to True
             type_predict (str, optional): Scale of the ``'fitted'`` column added to ``.data``: ``"response"`` or ``"link"``. Defaults to "response"

@@ -12,6 +12,7 @@ __all__ = [
     "model_params",
     "is_mixed_model",
     "is_converged",
+    "check_collinearity",
 ]
 report_lib = importr("report")
 params = importr("parameters")
@@ -90,6 +91,21 @@ def bootstrap_params(
 # TODO:
 # 1) Join .result_fit_stats with performance.model_performance
 # 2) Rename: result_fit_stats to result_performance
+@ensure_py_output
+@ensure_r_input
+def check_collinearity(r_model, **kwargs):
+    """Variance inflation factors using the implementation in `performance <https://easystats.github.io/performance/reference/check_collinearity.html>`_. A factor or other multi-column term gets one generalized VIF, as in ``car::vif``
+
+    Args:
+        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        **kwargs: passed to ``performance::check_collinearity()``
+
+    Returns:
+        DataFrame: one row per model term; R's NULL when the model has fewer than two terms
+    """
+    return performance.check_collinearity(r_model, **kwargs)
+
+
 @ensure_py_output
 @ensure_r_input
 def model_performance(r_model, **kwargs):
