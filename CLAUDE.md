@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 pymer4 is a wrapper. Python turns a request into arguments for an R function and returns R's result as a polars table. It does not compute, correct or withhold statistics.
 
-- **Call R's function.** Before writing logic, look for the R function that does it and wrap it in `tidystats` (`importr` at module level, bridge decorators). Write custom R only when no R function exists, and keep it to glue.
+- **Call R's function.** Statistics come from R functions, never from Python or new R code; see "How we work" for wrapping them.
 - **R's behaviour is the behaviour.** Defaults, row order, labels, contrast definitions, missing-data handling and numerical methods are R's. When a nicer behaviour is imaginable, still follow R.
 - **Never refuse what R answers.** If R returns a number, return it. If the number can mislead, describe R's behaviour in the docs and surface R's warning; do not raise.
 - **Don't rebuild or double-check R.** No Python copies of R computations, and no checks that R's output matches what pymer4 expected.
@@ -19,6 +19,16 @@ pymer4 is a wrapper. Python turns a request into arguments for an R function and
   - Mixed-model df are always Satterthwaite at any sample size (`lmer.df = "satterthwaite"`, `lmerTest.limit = Inf`).
 
 What pymer4 owns is the Python surface: method names, polars conversion and column naming.
+
+## How we work
+
+- **Look in `tidystats` first.** Before writing code, check the R packages already imported in `pymer4/tidystats/` and their R docs for a function, or a combination of functions, that does the job. Composing existing functions beats new code: it stays simple, readable and maintainable.
+- **Check R's behaviour in R while designing.** When designing or speccing a change, run the R calls in the pixi environment (`pixi run Rscript -e ...` or `pixi run python`) and base the design on what R returns, not on memory or docs alone.
+- **Wrap R functions with `importr`.** A new R function becomes a `tidystats` wrapper: `importr(...)` at module level, decorated with `@ensure_py_output`/`@ensure_r_input` so inputs and results pass through the bridge's conversions and checks. Write an R code string (`ro.r(...)`, `make_rfunc`) only when no R function exists or code must run inside R, such as a `boot`/`bootMer` statistic, and keep it to glue.
+- **Functional core, imperative shell.** `tidystats` functions do the work. Model methods call them, store results and handle state (see `docs/development/design.md`). When a method needs something new, add the `tidystats` function first so it also works on plain R models and the library stays composable.
+- **Docstrings link to R.** When a function wraps or calls an R function, its docstring links that function's reference page in RST: ``` `emmeans::emmeans() <https://...>`_ ```.
+- **Ask before changing the API.** Get Eshin's approval before adding, renaming or removing anything, or changing a signature, default, return value or attribute. This covers model classes and `tidystats` functions, public or underscore-prefixed. Propose the change and the reason; don't implement it first.
+- **Minimal tests, agreed first.** Before writing tests, list each planned test (its name and the R call it compares against) and wait for approval. One test per behaviour. No tests of R's own behaviour, of conversions the bridge already covers, or of absence.
 
 ## Commands
 
