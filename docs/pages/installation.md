@@ -90,7 +90,7 @@ myproject = { path = ".", editable = true }
 [tool.pixi.tasks]
 
 [tool.pixi.dependencies]
-pymer4 = ">=0.9.3,<0.10"
+pymer4 = ">=0.10.0,<0.11"
 ipykernel = ">=6.29.5,<7"
 seaborn = ">=0.13.2,<0.14"
 ```

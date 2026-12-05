@@ -2,7 +2,7 @@
 
 *You can checkout the [development roadmap on Github](https://github.com/users/ejolly/projects/1/views/1?query=sort%3Aupdated-desc+is%3Aopen)*
 
-## 0.9.4 (Dec '26)
+## 0.10.0 (Dec '26)
 
 ### New
 
