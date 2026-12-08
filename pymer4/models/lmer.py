@@ -339,13 +339,13 @@ class lmer(model):
 
     @enable_logging
     @requires_fit
-    def emmeans(self, marginal_var, by=None, p_adjust=None, **kwargs):
+    def emmeans(self, marginal_var, by=None, p_adjust="auto", **kwargs):
         """Compute marginal means and/or contrasts between factor levels. ``marginal_var`` is the predictor whose levels will have means or contrasts computed. ``by`` is an optional predictor to compute separate means or contrasts for. If ``contrasts`` is not specified, only marginal means are returned
 
         Args:
             marginal_var (str): name of predictor to compute means or contrasts for
             by (str/list): predictor(s) to compute separate means or contrasts for
-            p_adjust (str | None): p-value and confidence interval adjustment for multiple comparisons. One of: none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default None uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
+            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
             **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to specify comparisons within `marginal_var`; Satterthwaite degrees of freedom are always used
 
         Returns:

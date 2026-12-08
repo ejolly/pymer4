@@ -644,7 +644,7 @@ class model(object):
         self,
         marginal_var: str | list,
         by: str | list | None = None,
-        p_adjust=None,
+        p_adjust="auto",
         type="response",
         normalize=False,
         apply_transforms=True,
@@ -655,7 +655,7 @@ class model(object):
         Args:
             marginal_var (str | list): name of predictor to compute means or contrasts for
             by (str/list): predictor(s) to compute separate means or trends for
-            p_adjust (str | None): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default None uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
+            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
             type (str): compute marginal means and contrasts on the 'response' or 'link' scale; Default 'response' (e.g. probabilities for logistic regression)
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more that 2 factor levels; Default False
             apply_transforms (bool): apply transforms set with ``set_transforms()`` to the values in an ``at`` kwarg; Default True
@@ -682,8 +682,8 @@ class model(object):
                 _at[k] = self._apply_transforms(v, k)
             kwargs["at"] = _at
 
-        # Pass an adjustment only when one is requested, so emmeans picks its default
-        if p_adjust is not None:
+        # "auto" passes no adjustment, so emmeans picks its default
+        if p_adjust != "auto":
             kwargs["adjust"] = p_adjust
 
         # P-values and CIs display
