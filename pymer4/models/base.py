@@ -647,6 +647,11 @@ class model(object):
         return self.result_anova
 
     @property
+    def effects(self):
+        """Result of the last ``.emmeans()`` or ``.empredict()`` call; alias for ``.result_emmeans``"""
+        return self.result_emmeans
+
+    @property
     def diagnostics(self):
         """Model fit statistics from ``broom::glance()`` and ``performance::model_performance()``; alias for ``.result_fit_stats``"""
         return self.result_fit_stats
@@ -675,7 +680,7 @@ class model(object):
             **kwargs: passed to ``emmeans()`` or ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to specify comparison within `marginal_var`; ``interaction`` (str | dict) how to specify any contrasts between levels of `by`; ``at`` (dict) predictor values to compute means at
 
         Returns:
-            DataFrame: Table of marginal means or contrasts
+            DataFrame: Table of marginal means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()`` or ``.empredict()`` result
 
         Raises:
             TypeError: if multiple ``marginal_var`` mix factors and continuous predictors
@@ -755,7 +760,7 @@ class model(object):
             **kwargs: passed to ``ref_grid()`` in R
 
         Returns:
-            predictions (DataFrame): A DataFrame containing the predicted values and their uncertainty.
+            predictions (DataFrame): A DataFrame containing the predicted values and their uncertainty; also stored in ``.effects``, replacing any earlier ``.emmeans()`` or ``.empredict()`` result
 
         Examples:
             >>> # Assuming model is y ~ x * group and x has been mean-centered
@@ -772,9 +777,10 @@ class model(object):
                 if apply_transforms and self.transformed:
                     v = self._apply_transforms(v, k)
                 _at[k] = v
-        return ref_grid(
+        self.result_emmeans = ref_grid(
             self.r_model, at=_at, type=type, infer=np.array([True, False]), **kwargs
         )
+        return self.result_emmeans
 
     def predict(self, data: DataFrame, **kwargs):
         """Make predictions using new data

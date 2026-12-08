@@ -364,7 +364,7 @@ class lmer(model):
             **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to specify comparisons within `marginal_var`; Satterthwaite degrees of freedom are always used
 
         Returns:
-            DataFrame: Table of marginal means or contrasts
+            DataFrame: Table of marginal means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()`` or ``.empredict()`` result
         """
 
         return super().emmeans(
