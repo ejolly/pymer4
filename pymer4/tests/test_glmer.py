@@ -78,6 +78,7 @@ def test_glmer_categorical(titanic):
     assert "odds_ratio" in emmeans_contrasts_odds_ratio.columns
 
 
+@pytest.mark.slow
 def test_glmer_boot(titanic):
     """Test bootstrapped confidence intervals for glmer models."""
     # Fit model with default parametric CIs
@@ -238,7 +239,9 @@ def test_glmer_conf_methods_and_nagq(titanic):
     assert get_nagq(model_agq.r_model)[0] == 5
 
 
-@pytest.mark.parametrize("conf_method", ["wald", "boot"])
+@pytest.mark.parametrize(
+    "conf_method", ["wald", pytest.param("boot", marks=pytest.mark.slow)]
+)
 def test_dispersion_glmer_ranef_var(sleep, conf_method):
     """Random-effect table for a GLMM with a dispersion parameter has one row per
     parameter plus the residual SD, which lme4 >= 2.0 leaves out of VarCorr()."""

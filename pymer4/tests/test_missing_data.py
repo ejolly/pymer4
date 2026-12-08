@@ -4,27 +4,6 @@ import pytest
 from polars import col
 from pymer4.models import lm, glm, lmer, glmer
 
-# Rows with a missing outcome and a missing predictor
-MISSING_OUTCOME_ROWS = [0, 5, 50]
-MISSING_PREDICTOR_ROWS = [100]
-
-
-@pytest.fixture
-def sleep_missing(sleep):
-    """sleep data with a few missing outcome and predictor values"""
-    return (
-        sleep.with_row_index("row")
-        .with_columns(
-            Reaction=pl.when(col("row").is_in(MISSING_OUTCOME_ROWS))
-            .then(None)
-            .otherwise(col("Reaction")),
-            Days=pl.when(col("row").is_in(MISSING_PREDICTOR_ROWS))
-            .then(None)
-            .otherwise(col("Days")),
-        )
-        .drop("row")
-    )
-
 
 def missing_rows(data):
     """Row numbers where any model variable is missing"""

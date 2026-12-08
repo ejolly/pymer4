@@ -60,6 +60,8 @@ r-lmertest = ">=3.1_3,<4"
 # lmer._handle_rfx and tidystats.bootMer work around broom.mixed <= 0.2.9.7
 # dropping the residual SD of dispersion GLMMs (e.g. Gamma) on lme4 2.x
 r-lme4 = ">=1.1_37,<3"
+# findbars(); installed with lme4, imported directly by tidystats.lmerTest
+r-reformulas = ">=0.4.4,<0.5"
 r-emmeans = ">=1.10.7,<3"
 r-parameters = ">=0.26.0,<0.30"
 r-performance = ">=0.14.0,<0.21"
@@ -91,12 +93,14 @@ altair = ">=5.5.0,<6"
 scipy = ">=1.15.2,<2"
 seaborn = ">=0.13.2,<0.14"
 ipykernel = ">=6.29.5,<7"
+marimo = ">=0.26.1,<0.27"
 
 [tool.pixi.feature.dev.tasks]
 lint = "ruff check"
 lint-fix = "ruff check --fix && ruff format"
 
-tests = "pytest pymer4/tests/"
+tests = "pytest pymer4/tests/ -m 'not slow'"
+tests-all = "pytest pymer4/tests/"
 ok = { depends-on = ["lint", "tests"] }
 tests-failed = "pytest pymer4/tests/ --lf"
 test-install = "python -c 'from pymer4 import test_install; test_install()'"
@@ -104,6 +108,11 @@ test-install = "python -c 'from pymer4 import test_install; test_install()'"
 docs-build = "jupyter-book build docs/"
 docs-clean = "jupyter-book clean docs/"
 docs-preview = "open docs/_build/html/index.html"
+# Re-run the docs notebooks in place and save their outputs; docs-build only
+# renders saved outputs. Each runs from its own folder, as the notebooks expect
+docs-execute-pages = { cmd = "jupyter execute --inplace --timeout=1800 *.ipynb", cwd = "docs/pages" }
+docs-execute-tutorials = { cmd = "jupyter execute --inplace --timeout=1800 *.ipynb", cwd = "docs/tutorials" }
+docs-execute = { depends-on = ["docs-execute-pages", "docs-execute-tutorials"] }
 
 # Because Pixi build is still in beta, these comands can be used to emulate what GAs are doing locally
 build-pip = "python -m build --sdist --wheel --outdir dist/"
@@ -140,3 +149,7 @@ default = { features = ["dev"], solve-group = "default" }
 
 [dependency-groups]
 dev = [ "build>=1.2.2.post1,<2", "sphinx-autodoc2>=0.5.0,<0.6"]
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers"
+markers = ["slow: bootstrap and profile tests; skipped by `pixi run tests`, run by `pixi run tests-all`"]

@@ -26,6 +26,7 @@ def check_rlibs():
     required = (
         "lme4",
         "lmerTest",
+        "reformulas",
         "emmeans",
         "tidyverse",
         "broom",

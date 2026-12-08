@@ -131,6 +131,7 @@ def test_predict_simulate(sleep):
     assert sims.width == 3
 
 
+@pytest.mark.slow
 def test_bootMer(sleep):
     formula = "Reaction ~ Days + (1 | Subject)"
     model = ts.lmer(formula, data=sleep)
@@ -159,6 +160,7 @@ def test_glm_family(titanic):
     assert not coef_1.equals(coef_3)
 
 
+@pytest.mark.slow
 def test_easy_boot(sleep):
     model = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     model.fit()
@@ -242,6 +244,7 @@ def test_model_wrappers_reject_non_models(wrapper):
         wrapper("not a model")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("kind", ["lm", "lmer"])
 def test_boot_dispatches_on_model_type(sleep, kind):
     from rpy2.robjects import r

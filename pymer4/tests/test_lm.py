@@ -665,6 +665,7 @@ def _r_boot_cis(data, nboot, conf_type):
     )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("conf_type", ["perc", "bca"])
 def test_boot_matches_r_boot(mtcars, conf_type):
     from rpy2.robjects import r
@@ -681,6 +682,7 @@ def test_boot_matches_r_boot(mtcars, conf_type):
     assert m.result_boots.shape == (100, 2)
 
 
+@pytest.mark.slow
 def test_boot_with_aliased_coefficient(mtcars):
     data = mtcars.with_columns(wt2=pl.col("wt") * 2)
     m = lm("mpg ~ wt + wt2 + hp", data=data)
@@ -689,6 +691,7 @@ def test_boot_with_aliased_coefficient(mtcars):
     assert np.isfinite(estimated.select("conf_low", "conf_high").to_numpy()).all()
 
 
+@pytest.mark.slow
 def test_boot_bca_with_failed_replicates_matches_r():
     from rpy2.robjects import r
     from pymer4.tidystats.bridge import polars2R

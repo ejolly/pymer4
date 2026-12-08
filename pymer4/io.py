@@ -71,7 +71,7 @@ def load_dataset(name):
     """Loads csv file included with package as a polars DataFrame
 
     Args:
-        name (str): dataset name, one of "gammas", "mtcars", "sample_data", "sleep", "sleepmissing", "titanic", "titanic_train", "titanic_test", "poker", "chickweight", "credit", "credit-mini", "advertising", "penguins"
+        name (str): dataset name, one of "gammas", "mtcars", "sample_data", "sleep", "titanic", "titanic_train", "titanic_test", "poker", "chickweight", "credit", "advertising", "penguins", "cake"
 
     Returns:
         DataFrame: the dataset
@@ -85,16 +85,15 @@ def load_dataset(name):
         "mtcars",
         "sample_data",
         "sleep",
-        "sleepmissing",
         "titanic",
         "titanic_train",
         "titanic_test",
         "poker",
         "chickweight",
         "credit",
-        "credit-mini",
         "advertising",
         "penguins",
+        "cake",
     ]
 
     if name not in valid_names:

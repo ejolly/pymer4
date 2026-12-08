@@ -49,7 +49,7 @@ jobs:
       - name: Pixi Run Tests & Build Docs
         run: | 
          pixi run test-install
-         pixi run tests
+         pixi run tests-all
          pixi run docs-build
 
        # upload built docs on direct push to main
