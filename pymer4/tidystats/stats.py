@@ -3,7 +3,7 @@ import polars as pl
 import rpy2.robjects as ro
 from rpy2.robjects.packages import importr
 
-from .bridge import R2numpy, ensure_py_output, ensure_r_input
+from .bridge import R2numpy, ensure_py_output, ensure_r_input, numpy2R
 from .tibble import as_tibble
 
 __all__ = [
@@ -15,11 +15,14 @@ __all__ = [
     "dropped_rows",
     "sigma",
     "boot_lm",
+    "set_codings",
+    "matrix_rank",
 ]
 
 lib_stats = importr("stats")
 lib_boot = importr("boot")
 lib_insight = importr("insight")
+lib_base = importr("base")
 
 
 @ensure_r_input
@@ -223,3 +226,66 @@ def boot_lm(
     )
     boots = pl.DataFrame(replicates[succeeded], schema=terms, orient="row")
     return cis, boots
+
+
+def set_codings(r_data, codings):
+    """Set contrast codings on columns of an R data.frame, as ``contrasts(d$g) <- contr.sum(levels(d$g))``.
+
+    Each column becomes a factor with `base::factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_
+    unless it already is one, then gets its coding with
+    `stats::contrasts<- <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_.
+    The coding is set on the column, so every term of a model that uses the
+    column, random-effect terms included, uses it.
+
+    Args:
+        r_data (R data.frame): the data
+        codings (dict): column name to one of: a ``Coding`` (``function``:
+            ``"contr.treatment"``, ``"contr.sum"``, ``"contr.helmert"`` or
+            ``"contr.poly"``; ``ref``: the reference level for treatment coding,
+            or None for the first level); the name of an R ``stats`` coding
+            function, as a ``Coding`` without ``ref``; or a coding matrix
+            (ndarray, one row per level), set as it is
+
+    Returns:
+        R data.frame: the data with the coded columns
+
+    Raises:
+        ValueError: if ``ref`` is not a level of its column
+    """
+    set_contrasts = getattr(lib_stats, "contrasts<-")
+    set_column = getattr(lib_base, "[[<-")
+    for column, coding in codings.items():
+        values = r_data.rx2(column)
+        if not lib_base.is_factor(values)[0]:
+            values = lib_base.factor(values)
+        levels = lib_base.levels(values)
+        if isinstance(coding, np.ndarray):
+            matrix = numpy2R(coding)
+        else:
+            function, ref = (coding, None) if isinstance(coding, str) else coding
+            kwargs = {}
+            if ref is not None:
+                if ref not in list(levels):
+                    raise ValueError(
+                        f"ref='{ref}' is not a level of '{column}'; "
+                        f"levels are {list(levels)}"
+                    )
+                kwargs["base"] = list(levels).index(ref) + 1
+            coding_function = getattr(lib_stats, function.replace(".", "_"))
+            matrix = coding_function(levels, **kwargs)
+        values = set_contrasts(values, value=matrix)
+        r_data = set_column(r_data, column, value=values)
+    return r_data
+
+
+@ensure_r_input
+def matrix_rank(X):
+    """Rank of a matrix from `base::qr() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/qr>`_.
+
+    Args:
+        X (DataFrame | R matrix): the matrix
+
+    Returns:
+        int: ``qr(X)$rank``
+    """
+    return int(lib_base.qr(lib_base.as_matrix(X)).rx2("rank")[0])

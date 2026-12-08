@@ -1,7 +1,7 @@
 from numpy import ndarray
 from rpy2.robjects.packages import importr
 from .bridge import ensure_py_output, ensure_r_input
-from rpy2.robjects import RS4, r
+from rpy2.robjects import RS4, Formula, r
 from .bridge import R2polars, R2numpy
 import polars as pl
 
@@ -13,12 +13,19 @@ __all__ = [
     "lmer_control",
     "glmer_control",
     "bootMer",
+    "bootMer_ranef",
     "is_singular",
+    "findbars",
+    "varcorr",
+    "ngrps",
 ]
 
 lib_lmerTest = importr("lmerTest")
 lib_lmer = importr("lme4")
+# lme4 2.0 moved findbars() to reformulas and deprecated its own copy
+lib_reformulas = importr("reformulas")
 lib_broom = importr("broom")
+lib_base = importr("base")
 
 
 @ensure_r_input
@@ -186,6 +193,59 @@ def bootMer(
 
 
 @ensure_r_input
+def bootMer_ranef(
+    model,
+    nsim=1000,
+    parallel="multicore",
+    ncpus=4,
+    conf_level=0.95,
+    conf_method="perc",
+    **kwargs,
+):
+    """Bootstrap each group's random effects with `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, summarized with `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_.
+
+    Each replicate returns the conditional modes,
+    ``as.data.frame(lme4::ranef(x))$condval``, from `lme4::ranef() <https://www.rdocumentation.org/packages/lme4/topics/ranef>`_.
+    Pass ``use_u=True`` to keep the fitted random effects in every replicate,
+    so the intervals describe each group's offset. Use R's ``set.seed()`` for
+    reproducible results.
+
+    Args:
+        model (R model): `lmer` or `glmer` model
+        nsim (int, optional): Number of bootstrap samples. Defaults to 1000.
+        parallel (str, optional): Parallelization method: "no", "multicore", or "snow". Defaults to "multicore".
+        ncpus (int, optional): Number of cores to use. Defaults to 4.
+        conf_level (float, optional): Confidence level. Defaults to 0.95.
+        conf_method (str, optional): Interval type: "perc", "basic", "norm", or "bca". Defaults to "perc".
+        **kwargs: passed to ``lme4::bootMer()``, e.g. ``use_u`` or ``type``
+
+    Returns:
+        DataFrame: ``grpvar``, ``term``, ``grp``, ``std_error``, ``conf_low``,
+        ``conf_high``, one row per row of ``as.data.frame(lme4::ranef(model))``,
+        in that order
+    """
+    if not isinstance(model, RS4):
+        raise TypeError("bootMer_ranef() needs an lmer or glmer model")
+    # Written in R because bootMer() may run it on forked workers
+    condval = r("function(x) as.data.frame(lme4::ranef(x))$condval")
+    out = lib_lmer.bootMer(
+        model, condval, nsim=nsim, parallel=parallel, ncpus=ncpus, **kwargs
+    )
+    cis = R2polars(
+        lib_broom.tidy_boot(
+            out, conf_int=True, conf_level=conf_level, conf_method=conf_method
+        )
+    )
+    groups = R2polars(r["as.data.frame"](lib_lmer.ranef_merMod(model))).select(
+        "grpvar", "term", "grp"
+    )
+    # tidy() keeps the statistic's order, which is ranef()'s row order
+    return groups.with_columns(cis.select("std_error", "conf_low", "conf_high")).cast(
+        {"grpvar": pl.String, "term": pl.String, "grp": pl.String}
+    )
+
+
+@ensure_r_input
 def is_singular(model):
     """Check if a model is singular using the implementation in `lmerTest <https://www.rdocumentation.org/packages/lmerTest/versions/3.1-3/topics/isSingular>`_
 
@@ -196,3 +256,57 @@ def is_singular(model):
         bool: whether the fit is singular
     """
     return R2numpy(lib_lmer.isSingular(model))[0] == 1
+
+
+@ensure_r_input
+def ngrps(model):
+    """Number of levels of each grouping factor in the rows a mixed model used, from `lme4::ngrps() <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/ngrps>`_.
+
+    Args:
+        model (R model): `lmer` or `glmer` model
+
+    Returns:
+        dict: grouping factor to number of levels
+    """
+    counts = lib_lmer.ngrps(model)
+    return {name: int(n) for name, n in zip(counts.names, counts)}
+
+
+def findbars(formula):
+    """Whether a formula has random-effect terms, from `reformulas::findbars() <https://www.rdocumentation.org/packages/reformulas/topics/findbars>`_.
+
+    Args:
+        formula (str): model formula
+
+    Returns:
+        bool: True if ``findbars()`` finds a term like ``(1 | group)``
+    """
+    return not lib_base.is_null(lib_reformulas.findbars(Formula(formula)))[0]
+
+
+@ensure_r_input
+def varcorr(model):
+    """Variance components as a table: `as.data.frame(lme4::VarCorr()) <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/VarCorr>`_,
+    with each row's grouping factor from `lme4::getME(model, "cnms") <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/getME>`_.
+
+    Args:
+        model (R model): `lmer` or `glmer` model
+
+    Returns:
+        DataFrame: ``grp``, ``group``, ``var1``, ``var2``, ``vcov``, ``sdcor``.
+        ``grp`` is VarCorr()'s name, which repeats a grouping factor once per
+        term (``Subject``, ``Subject.1``); ``group`` is the factor itself
+        (``Subject`` for both) and ``Residual`` for the residual. Rows with a
+        null ``var2`` are variances (``vcov``) and standard deviations
+        (``sdcor``); the others are covariances and correlations.
+    """
+    components = lib_lmer.VarCorr_merMod(model)
+    # names(VarCorr()) and names(cnms) list the terms in the same order
+    factors = dict(
+        zip(
+            lib_base.names(components),
+            lib_base.names(lib_lmer.getME(model, "cnms")),
+        )
+    )
+    table = R2polars(lib_base.as_data_frame(components))
+    return table.insert_column(1, table["grp"].replace(factors).alias("group"))

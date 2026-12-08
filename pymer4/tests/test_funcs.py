@@ -284,3 +284,59 @@ def test_R2polars_keeps_missing_values():
     assert (out.select(pl.all().is_null()).to_numpy() == expected_missing).all()
     assert out["int"].to_list() == [None, 1]
     assert out["lgl"].to_list() == [None, True]
+
+
+def test_center_matches_scale(r_table, mtcars):
+    # coefficients and predictions on new rows reuse the training mean
+    out = r_table(
+        """
+        a <- lm(mpg ~ center(wt), d); b <- lm(mpg ~ scale(wt, scale = FALSE), d)
+        nd <- data.frame(wt = c(2, 3))
+        data.frame(coef_a = coef(a), coef_b = coef(b),
+                   pred_a = predict(a, nd), pred_b = predict(b, nd))
+        """,
+        d=mtcars,
+    )
+    assert out["coef_a"].to_list() == pytest.approx(out["coef_b"].to_list())
+    assert out["pred_a"].to_list() == pytest.approx(out["pred_b"].to_list())
+
+
+def test_varcorr_matches_r(r_table, sleep):
+    model = ts.lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
+    expected = r_table(
+        "as.data.frame(lme4::VarCorr(lme4::lmer(Reaction ~ Days + (Days | Subject), d)))",
+        d=sleep,
+    )
+    out = ts.varcorr(model)
+    assert out.select("vcov", "sdcor").equals(expected.select("vcov", "sdcor"))
+    assert out.filter(pl.col("grp").str.starts_with("Subject"))[
+        "group"
+    ].unique().to_list() == ["Subject"]
+
+
+def test_get_predicted_matches_r(r_table, sleep):
+    model = ts.lm("Reaction ~ Days", data=sleep)
+    expected = r_table(
+        "as.data.frame(insight::get_predicted(lm(Reaction ~ Days, d), ci = 0.95))",
+        d=sleep,
+    )
+    assert ts.get_predicted(model).equals(expected)
+
+
+@pytest.mark.slow
+def test_bootMer_ranef_matches_r(r_table, sleep):
+    model = ts.lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
+    ts.set_seed(1)
+    out = ts.bootMer_ranef(model, nsim=20, parallel="no")
+    expected = r_table(
+        """
+        m <- lme4::lmer(Reaction ~ Days + (Days | Subject), d)
+        set.seed(1)
+        b <- lme4::bootMer(m, function(x) as.data.frame(lme4::ranef(x))$condval, nsim = 20)
+        as.data.frame(broom::tidy(b, conf.int = TRUE))
+        """,
+        d=sleep,
+    )
+    assert out.select("std_error", "conf_low", "conf_high").equals(
+        expected.select("std_error", "conf_low", "conf_high")
+    )

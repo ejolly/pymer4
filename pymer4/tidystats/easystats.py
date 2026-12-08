@@ -1,5 +1,6 @@
 from rpy2.robjects.packages import importr
-from .bridge import ensure_py_output, to_dict, R2numpy, ensure_r_input
+
+from .bridge import R2numpy, ensure_py_output, ensure_r_input, to_dict
 
 __all__ = [
     "report",
@@ -13,11 +14,13 @@ __all__ = [
     "is_mixed_model",
     "is_converged",
     "check_collinearity",
+    "get_predicted",
 ]
 report_lib = importr("report")
 params = importr("parameters")
 performance = importr("performance")
 insight = importr("insight")
+lib_base = importr("base")
 
 
 def report(model, **kwargs):
@@ -201,6 +204,28 @@ def model_params(r_model, **kwargs):
     out = params.model_parameters(r_model, **kwargs)
     out = insight.standardize_names(out, style="broom")
     return out
+
+
+@ensure_py_output
+@ensure_r_input
+def get_predicted(r_model, data=None, ci=0.95, **kwargs):
+    """Predictions with standard errors and confidence intervals using the implementation in `insight::get_predicted <https://easystats.github.io/insight/reference/get_predicted.html>`_
+
+    Args:
+        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        data (DataFrame | None): rows to predict; None predicts the rows used in the fit
+        ci (float): confidence level of the intervals. Defaults to 0.95
+        **kwargs: passed to ``insight::get_predicted()``, e.g. ``predict`` ("expectation" or "link") or ``include_random`` (bool); arguments for R's ``predict`` method are passed on with their R names, e.g. ``**{"allow.new.levels": True}``
+
+    Returns:
+        DataFrame: ``Predicted``, ``SE``, ``CI_low``, ``CI_high``, one row per predicted row
+    """
+    if data is not None:  # R's own default (the rows used in the fit) otherwise
+        kwargs["data"] = data
+    out = insight.get_predicted(r_model, ci=ci, **kwargs)
+    # R returns the predictions as a vector, with SE and CI in an attribute;
+    # as.data.frame() method puts them in one table
+    return lib_base.as_data_frame(out)
 
 
 @ensure_r_input
