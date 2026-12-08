@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 from rpy2.robjects.conversion import localconverter
 from rpy2.robjects.packages import importr
 from rpy2.robjects import pandas2ri, numpy2ri
@@ -220,6 +221,28 @@ def polars2R(df):
     return df
 
 
+def _restore_missing(rdf, pandas_df):
+    """Mark R's NA in integer and logical columns of ``pandas_df`` as missing.
+
+    rpy2 hands them over as the integer -2147483648; columns holding them become
+    pandas nullable ``Int64`` or ``boolean`` columns, which polars reads as null.
+    """
+    for position, column in enumerate(rdf):
+        if isinstance(column, ro.vectors.FactorVector) or not isinstance(
+            column, (ro.vectors.IntVector, ro.vectors.BoolVector)
+        ):
+            continue
+        missing = np.asarray(lib_base.is_na(column), dtype=bool)
+        if not missing.any():
+            continue
+        values = np.where(missing, 0, np.asarray(lib_base.as_integer(column)))
+        if isinstance(column, ro.vectors.BoolVector):
+            array = pd.arrays.BooleanArray(values.astype(bool), missing)
+        else:
+            array = pd.arrays.IntegerArray(values.astype("int64"), missing)
+        pandas_df.isetitem(position, array)
+
+
 def R2polars(rdf):
     """Local conversion of R dataframe to polars as recommended by rpy2
 
@@ -242,7 +265,16 @@ def R2polars(rdf):
             pandas_df = pandas_df.map(
                 lambda elem: np.nan if elem is ro.NA_Character else elem
             )
+        _restore_missing(rdf, pandas_df)
+        dates = [
+            pandas_df.columns[position]
+            for position, column in enumerate(rdf)
+            if "Date" in column.rclass
+        ]
         pl_df = pl.from_pandas(pandas_df)
+        if dates:
+            # rpy2 hands R's Date columns over as days since 1970-01-01
+            pl_df = pl_df.with_columns(pl.col(dates).cast(pl.Int32).cast(pl.Date))
         pl_df = sanitize_polars_columns(pl_df)
         return pl_df
     return rdf

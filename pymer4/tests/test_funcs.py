@@ -1,3 +1,8 @@
+from datetime import date
+
+import numpy as np
+import polars as pl
+import rpy2.robjects as ro
 from numpy import ndarray
 from polars import DataFrame
 from polars.datatypes import String, Enum
@@ -262,3 +267,20 @@ def test_boot_dispatches_on_model_type(sleep, kind):
     r("set.seed(1)")
     cis, _ = ts.boot(model, nboot=20, parallel="no")
     assert cis.equals(expected)
+
+
+def test_R2polars_keeps_dates():
+    rdf = ro.r('data.frame(d = as.Date(c("2020-01-01", NA)))')
+    assert ts.R2polars(rdf)["d"].to_list() == [date(2020, 1, 1), None]
+
+
+def test_R2polars_keeps_missing_values():
+    # R's NA in integer and logical columns becomes null, not a number
+    rdf = ro.r(
+        "data.frame(int = c(NA, 1L), lgl = c(NA, TRUE), all_na = c(NA, NA), num = c(NA, 1.5))"
+    )
+    out = ts.R2polars(rdf)
+    expected_missing = np.asarray(ro.r("is.na")(rdf)).reshape(2, 4, order="F")
+    assert (out.select(pl.all().is_null()).to_numpy() == expected_missing).all()
+    assert out["int"].to_list() == [None, 1]
+    assert out["lgl"].to_list() == [None, True]
