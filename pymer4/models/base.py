@@ -13,7 +13,7 @@ from ..tidystats.plutils import make_factors, unmake_factors
 from ..tidystats.bridge import con2R
 from ..rfuncs import get_summary
 from polars import DataFrame, Series, UInt32, col
-from rpy2.rinterface_lib import callbacks
+from .rconsole import RConsole
 from rpy2.robjects.packages import importr
 from ..expressions import center, scale, zscore, rank
 import inspect
@@ -53,17 +53,23 @@ def requires_fit(func):
     return wrapper
 
 
-def enable_logging(func):
+def enable_logging(func=None, *, keep_log=False):
     """Handles the verbose argument for model methods that print to the R console.
 
     Sends R's console output to this model (the rpy2 callbacks are global, so another model may hold them) and clears captured R messages, runs the method, then prints the newly captured messages unless the method was called with ``verbose=False``. ``verbose`` is passed on only to methods that accept it.
 
+    Use as ``@enable_logging``, or ``@enable_logging(keep_log=True)`` for methods that add to the log of the last fit instead of clearing it.
+
     Args:
         func (Callable): model method to wrap
+        keep_log (bool): keep the messages already captured; only the new ones are printed
 
     Returns:
         Callable: the wrapped method
     """
+    if func is None:
+        return lambda func: enable_logging(func, keep_log=keep_log)
+
     parameters = inspect.signature(func).parameters.values()
     accepts_verbose = any(
         parameter.name == "verbose" or parameter.kind is parameter.VAR_KEYWORD
@@ -72,13 +78,23 @@ def enable_logging(func):
 
     @wraps(func)
     def wrapper(self, *args, **kwargs):
-        self._capture_r_output()
+        if keep_log:
+            self._route_r_output()
+        else:
+            self._capture_r_output()
+        log = self.r_console
+        n_before = len(log)
         verbose = kwargs.get("verbose", True)
         if not accepts_verbose:
             kwargs.pop("verbose", None)
         result = func(self, *args, **kwargs)
-        if verbose:
-            self.show_logs()
+        # a fit() inside func replaces the log; then every message in it is new
+        if self.r_console is log:
+            new_messages = self.r_console[n_before:]
+        else:
+            new_messages = self.r_console
+        if verbose and new_messages:
+            print("R messages: \n" + "\n".join(new_messages))
         return result
 
     return wrapper
@@ -117,7 +133,7 @@ def requires_result(attr_name):
     return decorator
 
 
-class model(object):
+class model(RConsole):
     """Base model class
 
     Args:
@@ -163,50 +179,6 @@ class model(object):
         self._capture_r_output()
         self._configure_family_link()
         self._handle_weights(weights)
-
-    def _capture_r_output(self):
-        """Send R's console output to this model and clear its captured messages.
-
-        The rpy2 callbacks are global, so each method that captures R output points them at its own model first.
-        """
-        self.r_console = []
-        self._route_r_output()
-
-    def _route_r_output(self):
-        """Send R's console output to this model, keeping its captured messages.
-
-        Used by methods that call R but should neither clear nor print the log, e.g. ``predict()``.
-        """
-        callbacks.consolewrite_print = self._r_console_handler
-        callbacks.consolewrite_warnerror = self._r_console_handler
-
-    def _r_console_handler(self, msg):
-        """Handle console messages from R.
-
-        Args:
-            msg (str): Message from R console
-        """
-        if msg:
-            self.r_console.append(msg)
-
-    def _r_warnerror_handler(self, msg):
-        """Handle warning and error messages from R, printing them in addition to saving.
-
-        Args:
-            msg (str): Warning or error message from R
-        """
-        if msg and msg not in self.r_console:
-            self.r_console.append(msg)
-            print(msg)
-
-    def _r_print_handler(self, msg):
-        """Handle print messages from R, saving them without printing.
-
-        Args:
-            msg (str): Print message from R
-        """
-        if msg and msg not in self.r_console:
-            self.r_console.append(msg)
 
     def __repr__(self):
         """Return a string representation of the model.
@@ -440,23 +412,6 @@ class model(object):
         self._get_fits_resids(type_predict=type_predict)
 
         self.fitted = True
-
-    def show_logs(self):
-        """Show any captured messages and warnings from R.
-
-        Prints all messages and warnings that have been captured from R during model fitting
-        and analysis.
-        """
-        if self.r_console:
-            messages = "\n".join(self.r_console)
-            print(f"R messages: \n{messages}")
-
-    def clear_logs(self):
-        """Clear any captured messages and warnings from R.
-
-        Resets the R console message buffer to empty.
-        """
-        self.r_console = []
 
     def set_factors(self, factors_and_levels: str | dict | list):
         """Turn 1 or more variables into factors or change the levels of existing factors. Provide either a list of column names or a dictionary where keys are column names and values are lists of levels in the requested order. Relies on the fact that ``rpy2`` will convert pandas categorical types to R factors: `src <https://rpy2.github.io/doc/v3.5.x/html/changes.html#id12>`_

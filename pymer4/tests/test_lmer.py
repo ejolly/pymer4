@@ -431,3 +431,14 @@ def test_fit_passes_predict_only_arguments_it_uses(sleep):
     m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     m.fit(conf_method="boot", nboot=10, verbose=False)
     assert not any("unused arguments" in msg for msg in m.r_console)
+
+
+MAXIMAL_CAKE = "angle ~ recipe * temperature + (recipe * temperature | replicate)"
+
+
+def test_repeated_r_warning_logged_once(cake):
+    # lmer() emits the warning, then model_parameters() refits and emits it twice more
+    m = lmer(MAXIMAL_CAKE, data=cake)
+    m.fit(verbose=False)
+    warnings = [entry for entry in m.r_console if "negative eigenvalues" in entry]
+    assert len(warnings) == 1
