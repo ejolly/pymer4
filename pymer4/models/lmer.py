@@ -71,6 +71,21 @@ class lmer(model):
         self.convergence_status = None
         self._REML = self._init_kwargs.get("REML", True)
 
+    @property
+    def varying_params(self):
+        """Each group's coefficients (BLUPs): fixed effects plus that group's random effects, from ``lme4::coef()``; alias for ``.fixef``"""
+        return self.fixef
+
+    @property
+    def varying_offsets(self):
+        """Each group's random effects: deviations from the fixed effects, from ``lme4::ranef()``; alias for ``.ranef``"""
+        return self.ranef
+
+    @property
+    def varying_spread_corr(self):
+        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``; alias for ``.ranef_var``"""
+        return self.ranef_var
+
     def _initialize(self):
         """Build the R control object from a dict of options, then set up the R model.
 
@@ -311,7 +326,7 @@ class lmer(model):
             return self.summary()
 
     @enable_logging
-    def anova(
+    def jointtest(
         self,
         summary=False,
         auto_ss_3=True,
@@ -327,9 +342,9 @@ class lmer(model):
             anova_kwargs (dict): additional arguments to pass to `anova()`
 
         Returns:
-            GT | None: summary table if ``summary=True``; otherwise results are stored in ``.result_anova``
+            GT | None: summary table if ``summary=True``; otherwise results are stored in ``.result_anova`` (also available as ``.result_jointtest``)
         """
-        super().anova(
+        super().jointtest(
             auto_ss_3=auto_ss_3,
             jointtest_kwargs=jointtest_kwargs,
             anova_kwargs=anova_kwargs,

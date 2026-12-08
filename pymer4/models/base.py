@@ -155,7 +155,6 @@ class model(object):
         self.contrasts = None
         self.params = None
         self.data_augmented = None
-        self.fit_stats = None
         self.fitted = False
         self.nboot = None
         self.conf_method = None
@@ -327,7 +326,7 @@ class model(object):
         return odds
 
     def _get_fit_stats(self):
-        """Sets `.result_fit_stats` using broom's `glance` function."""
+        """Sets `.result_fit_stats` (also available as `.diagnostics`) using broom's `glance` function."""
         self.result_fit_stats = glance(self.r_model)
         self.result_fit_stats = self.result_fit_stats.join(
             model_performance(
@@ -615,8 +614,8 @@ class model(object):
             print(self.transformed)
 
     @enable_logging
-    def anova(
-        self, auto_ss_3=True, summary=False, jointtest_kwargs={}, anova_kwargs={}
+    def jointtest(
+        self, summary=False, auto_ss_3=True, jointtest_kwargs={}, anova_kwargs={}
     ):
         """Calculate a Type-III ANOVA table for the model using `joint_tests()` in R.
 
@@ -627,7 +626,7 @@ class model(object):
             anova_kwargs (dict): additional arguments to pass to `anova()`
 
         Returns:
-            GT | None: summary table if ``summary=True``; otherwise results are stored in ``.result_anova``
+            GT | None: summary table if ``summary=True``; otherwise results are stored in ``.result_anova`` (also available as ``.result_jointtest``)
         """
         if not self.fitted:
             self.fit()
@@ -637,6 +636,20 @@ class model(object):
             self.result_anova = anova(self.r_model, **anova_kwargs)
         if summary:
             return self.summary_anova()
+
+    def anova(self, *args, **kwargs):
+        """Alias for ``.jointtest()``; takes the same arguments"""
+        return self.jointtest(*args, **kwargs)
+
+    @property
+    def result_jointtest(self):
+        """Alias for ``.result_anova``"""
+        return self.result_anova
+
+    @property
+    def diagnostics(self):
+        """Model fit statistics from ``broom::glance()`` and ``performance::model_performance()``; alias for ``.result_fit_stats``"""
+        return self.result_fit_stats
 
     @enable_logging
     @requires_fit

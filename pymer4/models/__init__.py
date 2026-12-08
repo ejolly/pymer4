@@ -65,9 +65,9 @@ def compare(*models, as_dataframe=False, test="auto"):
     else:
         out = anova(*models, test=test)
         out = out.with_columns(
-            AIC=np.array([m.result_fit_stats["AIC"].item() for m in models]),
-            BIC=np.array([m.result_fit_stats["BIC"].item() for m in models]),
-            logLik=np.array([m.result_fit_stats["logLik"].item() for m in models]),
+            AIC=np.array([m.diagnostics["AIC"].item() for m in models]),
+            BIC=np.array([m.diagnostics["BIC"].item() for m in models]),
+            logLik=np.array([m.diagnostics["logLik"].item() for m in models]),
         )
     out = out.select(col("AIC", "BIC", "logLik"), cs.exclude(["AIC", "BIC", "logLik"]))
 

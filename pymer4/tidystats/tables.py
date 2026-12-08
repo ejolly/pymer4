@@ -51,38 +51,38 @@ def summary_lm_table(model, decimals=2):
         GT: great_tables summary table
     """
 
-    df_model = model.result_fit_stats["df"].item()
+    df_model = model.diagnostics["df"].item()
     df_model = int(df_model) if df_model else "null"
 
-    nobs = model.result_fit_stats["nobs"].item()
+    nobs = model.diagnostics["nobs"].item()
     nobs = int(nobs) if nobs else "null"
 
-    df_resid = model.result_fit_stats["df_residual"].item()
+    df_resid = model.diagnostics["df_residual"].item()
     df_resid = int(df_resid) if df_resid else "null"
 
-    fstat = model.result_fit_stats["statistic"].item()
+    fstat = model.diagnostics["statistic"].item()
     fstat = np.round(fstat, decimals) if fstat else "null"
 
-    fstat_p = model.result_fit_stats["p_value"].item()
+    fstat_p = model.diagnostics["p_value"].item()
     fstat_p = np.round(fstat_p, decimals + 1) if fstat_p else "null"
     fstat_p = "<.001" if not isinstance(fstat_p, str) and fstat_p < 0.001 else fstat_p
 
-    resid_error = model.result_fit_stats["sigma"].item()
+    resid_error = model.diagnostics["sigma"].item()
     resid_error = np.round(resid_error, decimals) if resid_error else "null"
 
-    r_squared = model.result_fit_stats["r_squared"].item()
+    r_squared = model.diagnostics["r_squared"].item()
     r_squared = np.round(r_squared, decimals + 1) if r_squared else "null"
 
-    adj_r_squared = model.result_fit_stats["adj_r_squared"].item()
+    adj_r_squared = model.diagnostics["adj_r_squared"].item()
     adj_r_squared = np.round(adj_r_squared, decimals + 1) if adj_r_squared else "null"
 
-    log_likelihood = model.result_fit_stats["logLik"].item()
+    log_likelihood = model.diagnostics["logLik"].item()
     log_likelihood = int(log_likelihood) if log_likelihood else "null"
 
-    aic = model.result_fit_stats["AIC"].item()
+    aic = model.diagnostics["AIC"].item()
     aic = int(aic) if aic else "null"
 
-    bic = model.result_fit_stats["BIC"].item()
+    bic = model.diagnostics["BIC"].item()
     bic = int(bic) if bic else "null"
 
     table = model.result_fit
@@ -174,25 +174,25 @@ def summary_glm_table(model, show_odds=False, decimals=2):
     Returns:
         GT: great_tables summary table
     """
-    df_null = model.result_fit_stats["df_null"].item()
+    df_null = model.diagnostics["df_null"].item()
     df_null = int(df_null) if df_null else "null"
 
-    df_resid = model.result_fit_stats["df_residual"].item()
+    df_resid = model.diagnostics["df_residual"].item()
     df_resid = int(df_resid) if df_resid else "null"
 
-    null_deviance = model.result_fit_stats["null_deviance"].item()
+    null_deviance = model.diagnostics["null_deviance"].item()
     null_deviance = int(null_deviance) if null_deviance else "null"
 
-    resid_deviance = model.result_fit_stats["deviance"].item()
+    resid_deviance = model.diagnostics["deviance"].item()
     resid_deviance = int(resid_deviance) if resid_deviance else "null"
 
-    log_likelihood = model.result_fit_stats["logLik"].item()
+    log_likelihood = model.diagnostics["logLik"].item()
     log_likelihood = int(log_likelihood) if log_likelihood else "null"
 
-    aic = model.result_fit_stats["AIC"].item()
+    aic = model.diagnostics["AIC"].item()
     aic = int(aic) if aic else "null"
 
-    bic = model.result_fit_stats["BIC"].item()
+    bic = model.diagnostics["BIC"].item()
     bic = int(bic) if bic else "null"
 
     if show_odds:
@@ -218,7 +218,7 @@ def summary_glm_table(model, show_odds=False, decimals=2):
     if model._fit_kwargs["conf_method"] == "boot":
         subtitle = md(
             f"""Family: *{model.family} (link: *{model.link}*)*  
-            Number of observations: *{model.result_fit_stats["nobs"].item()}*  
+            Number of observations: *{model.diagnostics["nobs"].item()}*  
             Confidence intervals: *{_ci_label(model)}*  
             Bootstrap Iterations: *{model._fit_kwargs["nboot"]}*   
             ---------------------  
@@ -230,7 +230,7 @@ def summary_glm_table(model, show_odds=False, decimals=2):
     else:
         subtitle = md(
             f"""Family: *{model.family} (link: *{model.link}*)*  
-            Number of observations: *{model.result_fit_stats["nobs"].item()}*  
+            Number of observations: *{model.diagnostics["nobs"].item()}*  
             Confidence intervals: *{_ci_label(model)}*  
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
@@ -283,27 +283,27 @@ def summary_lmm_table(model, decimals=2):
         GT: great_tables summary table
     """
 
-    df_resid = model.result_fit_stats["df_residual"].item()
+    df_resid = model.diagnostics["df_residual"].item()
     df_resid = int(df_resid) if df_resid else "null"
 
-    nobs = model.result_fit_stats["nobs"].item()
+    nobs = model.diagnostics["nobs"].item()
 
-    log_likelihood = model.result_fit_stats["logLik"].item()
+    log_likelihood = model.diagnostics["logLik"].item()
     log_likelihood = int(log_likelihood) if log_likelihood else "null"
 
-    aic = model.result_fit_stats["AIC"].item()
+    aic = model.diagnostics["AIC"].item()
     aic = int(aic) if aic else "null"
 
-    bic = model.result_fit_stats["BIC"].item()
+    bic = model.diagnostics["BIC"].item()
     bic = int(bic) if bic else "null"
 
-    if "REMLcrit" in model.result_fit_stats.columns:
-        reml = model.result_fit_stats["REMLcrit"].item()
+    if "REMLcrit" in model.diagnostics.columns:
+        reml = model.diagnostics["REMLcrit"].item()
         reml = np.round(reml, decimals) if reml else "null"
     else:
         reml = "null"
 
-    resid_error = model.result_fit_stats["sigma"].item()
+    resid_error = model.diagnostics["sigma"].item()
     resid_error = np.round(resid_error, decimals) if resid_error else "null"
 
     # Fixed effects
@@ -323,7 +323,7 @@ def summary_lmm_table(model, decimals=2):
     )
 
     # Random effects
-    rfx = model.ranef_var.with_columns(
+    rfx = model.varying_spread_corr.with_columns(
         col("term")
         .str.split("__")
         .list.to_struct(fields=["statistic", "term"])
@@ -426,27 +426,27 @@ def summary_glmm_table(model, show_odds=False, decimals=2):
         GT: great_tables summary table
     """
 
-    df_resid = model.result_fit_stats["df_residual"].item()
+    df_resid = model.diagnostics["df_residual"].item()
     df_resid = int(df_resid) if df_resid else "null"
 
-    nobs = model.result_fit_stats["nobs"].item()
+    nobs = model.diagnostics["nobs"].item()
 
-    log_likelihood = model.result_fit_stats["logLik"].item()
+    log_likelihood = model.diagnostics["logLik"].item()
     log_likelihood = int(log_likelihood) if log_likelihood else "null"
 
-    aic = model.result_fit_stats["AIC"].item()
+    aic = model.diagnostics["AIC"].item()
     aic = int(aic) if aic else "null"
 
-    bic = model.result_fit_stats["BIC"].item()
+    bic = model.diagnostics["BIC"].item()
     bic = int(bic) if bic else "null"
 
-    if "REMLcrit" in model.result_fit_stats.columns:
-        reml = model.result_fit_stats["REMLcrit"].item()
+    if "REMLcrit" in model.diagnostics.columns:
+        reml = model.diagnostics["REMLcrit"].item()
         reml = np.round(reml, decimals) if reml else "null"
     else:
         reml = "null"
 
-    resid_error = model.result_fit_stats["sigma"].item()
+    resid_error = model.diagnostics["sigma"].item()
     resid_error = np.round(resid_error, decimals) if resid_error else "null"
 
     # Fixed effects
@@ -469,7 +469,7 @@ def summary_glmm_table(model, show_odds=False, decimals=2):
     )
 
     # Random effects
-    rfx = model.ranef_var.with_columns(
+    rfx = model.varying_spread_corr.with_columns(
         col("term")
         .str.split("__")
         .list.to_struct(fields=["statistic", "term"])
@@ -515,7 +515,7 @@ def summary_glmm_table(model, show_odds=False, decimals=2):
     else:
         subtitle = md(
             f"""Family: *{model.family} (link: *{model.link}*)*  
-            Number of observations: *{model.result_fit_stats["nobs"].item()}*  
+            Number of observations: *{model.diagnostics["nobs"].item()}*  
             Confidence intervals: *{_ci_label(model)}*  
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
@@ -565,7 +565,7 @@ def anova_table(model, decimals=2):
     Create a table of a model's ANOVA results.
 
     Args:
-        model (pymer4 model): model with ``.result_anova`` set by ``.anova()``
+        model (pymer4 model): model with ``.result_anova`` set by ``.jointtest()`` or ``.anova()``
         decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
 
     Returns:
@@ -600,7 +600,7 @@ def anova_table(model, decimals=2):
         .tab_source_note(source_note=sig_codes)
         .tab_options(source_notes_font_size="small")
     )
-    if not hasattr(model, "ranef_var"):
+    if not hasattr(model, "varying_spread_corr"):
         table = table.fmt_integer(columns=cs.starts_with("df"))
     return table
 
@@ -621,12 +621,12 @@ def compare_anova_table(result, *models, decimals=2):
     for i, m in enumerate(models):
         formula = m.formula.replace("*", "\\*")
         if m.family:
-            if hasattr(m, "ranef"):
+            if hasattr(m, "varying_offsets"):
                 subtitle += f"Model {i + 1}: glmer({formula})   \n"
             else:
                 subtitle += f"Model {i + 1}: glm({formula})   \n"
         else:
-            if hasattr(m, "ranef"):
+            if hasattr(m, "varying_offsets"):
                 subtitle += f"Model {i + 1}: lmer({formula})   \n"
             else:
                 subtitle += f"Model {i + 1}: lm({formula})   \n"

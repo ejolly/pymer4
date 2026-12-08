@@ -31,8 +31,8 @@ class glmer(lmer):
     @enable_logging
     def fit(
         self,
-        exponentiate=False,
         summary=False,
+        exponentiate=False,
         conf_method="wald",
         nboot=1000,
         save_boots=True,
@@ -46,8 +46,8 @@ class glmer(lmer):
         """Fit a generalized linear mixed effects model using ``glmer()`` in R.
 
         Args:
-            exponentiate (bool, optional): Whether to exponentiate fixed-effects estimates and BLUPs, e.g. to the odds scale for logistic models. Defaults to False
             summary (bool, optional): Whether to return the model summary. Defaults to False
+            exponentiate (bool, optional): Whether to exponentiate fixed-effects estimates and BLUPs, e.g. to the odds scale for logistic models. Defaults to False
             conf_method (str, optional): Method for confidence intervals of fixed effects. Defaults to ``"wald"``. One of:
 
                 - ``"wald"`` or ``"normal"``: Wald intervals using a normal distribution

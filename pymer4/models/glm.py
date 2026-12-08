@@ -30,8 +30,8 @@ class glm(lm):
 
     def fit(
         self,
-        exponentiate=False,
         summary=False,
+        exponentiate=False,
         conf_method="wald",
         nboot=1000,
         save_boots=True,
@@ -44,8 +44,8 @@ class glm(lm):
         """Fit a GLM using ``glm()`` in R.
 
         Args:
-            exponentiate (bool, optional): Whether to exponentiate the parameter estimates and their confidence intervals, e.g. to the odds scale for logistic models. Defaults to False
             summary (bool, optional): Whether to return the model summary. Defaults to False
+            exponentiate (bool, optional): Whether to exponentiate the parameter estimates and their confidence intervals, e.g. to the odds scale for logistic models. Defaults to False
             conf_method (str, optional): Method for confidence interval calculation. Defaults to "wald". Alternatively, ``"boot"`` for bootstrap CIs.
             nboot (int, optional): Number of bootstrap samples. Defaults to 1000
             save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True

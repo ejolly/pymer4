@@ -16,7 +16,7 @@ Pymer4 is *not* a reimplementation of R's models — it's a Python interface to 
 | Mixed models | `lme4::lmer()`, `lmerTest` | `pymer4.models.lmer` |
 | Generalized mixed models | `lme4::glmer()` | `pymer4.models.glmer` |
 | Model summaries | `broom/broom.mixed::tidy()` | `.summary()` |
-| Model fit statistics | `broom/broom.mixed::glance()`, `performance::model_performance()` | `.result_fit_stats` |
+| Model fit statistics | `broom/broom.mixed::glance()`, `performance::model_performance()` | `.diagnostics` (alias `.result_fit_stats`) |
 | Model predictions, residuals, etc | `broom/broom.mixed::augment()` | `.data` gains extra cols after using `.fit()` |
 | ANOVA (Type-III, Type-I) | `emmeans::joint_tests()`, `stats::anova()` | `.anova()`, `.anova(auto_ss_3=False)` |
 | Marginal effects estimation and comparison | `emmeans::emmeans()`, `emtrends()`, `contrasts()`, `ref_grid()` | `.emmeans()`, `.empredict()` |
@@ -124,7 +124,7 @@ model.data
 model.anova()
 
 # Model fit metrics
-model.result_fit_stats
+model.diagnostics
 ```
 :::
 ::::
@@ -190,16 +190,16 @@ model.fit(summary=True)
 model.params
 
 # BLUPs: each group's coefficients, i.e. R's coef(model), not fixef(model)
-model.fixef
+model.varying_params  # alias .fixef
 
 # Random effects, i.e. R's ranef(model)
-model.ranef
+model.varying_offsets  # alias .ranef
 
-# Variances
-model.ranef_var
+# Random-effect SDs and correlations
+model.varying_spread_corr  # alias .ranef_var
 
 # As well as ICC, variance partitioning, etc
-model.result_fit_stats
+model.diagnostics
 
 # Bootstrapping
 model.fit(conf_method='boot')

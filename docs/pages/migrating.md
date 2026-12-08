@@ -15,13 +15,13 @@ If you were using a version of `pymer4` older than `v0.9.X` you can refer to the
 |-------|---------|---------|
 | Create a model | `model('y ~ x', data=polars_df)` | `Model('y ~ x', data=pandas_df)` |
 | Fit a model | `.fit()` | same | 
-| ANOVA table | `.anova()` | same | 
+| ANOVA table | `.jointtest()` (alias `.anova()`) | `.anova()` | 
 | Marginal estimates & comparisons | `.emmeans()` / `.empredict()` | `.post_hoc()` | 
 | Parameter estimates | `.params`, `.result_fit` | `.coef` | 
-| Fit statistics | `.result_fit_stats` | `.AIC`, `.BIC`, etc | 
-| Fixed-effects LMMs/GLMMs | `.fixef` | `.fixef` | 
-| Random-effects LMMs/GLMMs | `.ranef` | `.ranef` | 
-| Random-effects-variances LMMs/GLMMs | `.ranef_var` | `.ranef_var` | 
+| Fit statistics | `.diagnostics` (alias `.result_fit_stats`) | `.AIC`, `.BIC`, etc | 
+| Group coefficients (BLUPs) LMMs/GLMMs | `.varying_params` (alias `.fixef`) | `.fixef` | 
+| Group random effects LMMs/GLMMs | `.varying_offsets` (alias `.ranef`) | `.ranef` | 
+| Random-effect SDs and correlations LMMs/GLMMs | `.varying_spread_corr` (alias `.ranef_var`) | `.ranef_var` | 
 | Use various statistical functions | `pymer4.tidystats` (R-based) | `pymer4.stats` (python-based) |
 
 ## Deprecated Features
