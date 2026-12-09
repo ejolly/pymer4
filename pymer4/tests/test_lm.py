@@ -850,3 +850,20 @@ def test_bootstrap_seed_reproducible(sleep, model_class, formula):
         m.fit(conf_method="boot", nboot=50, seed=1)
         intervals.append(m.result_fit.select("conf_low", "conf_high"))
     assert intervals[0].equals(intervals[1])
+
+
+def test_formula_level_names_keep_spaces(r_table, mtcars):
+    data = mtcars.with_columns(
+        size=pl.when(pl.col("wt") > 3)
+        .then(pl.lit("very big"))
+        .otherwise(pl.lit("small"))
+    )
+    formula = 'mpg ~ factor(size, levels = c("very big", "small"))'
+    m = lm(formula, data=data)
+    m.fit()
+    expected = r_table(
+        f"b <- coef(lm({formula}, d)); data.frame(term = names(b), estimate = b)",
+        d=data,
+    )
+    assert m.params["term"].to_list() == expected["term"].to_list()
+    np.testing.assert_allclose(m.params["estimate"], expected["estimate"])

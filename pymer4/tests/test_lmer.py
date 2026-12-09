@@ -535,3 +535,17 @@ def test_fit_prints_r_messages_once(cake, capsys):
     m = lmer(MAXIMAL_CAKE, data=cake)
     m.fit()
     assert capsys.readouterr().out.count("R messages:") == 1
+
+
+def test_null_factor_values_are_dropped(r_table, sleep_missing):
+    m = lmer("Reaction ~ factor(Days) + (1 | Subject)", data=sleep_missing)
+    m.fit()
+    expected = r_table(
+        """d$Days[is.nan(d$Days)] <- NA
+        b <- lme4::fixef(lmerTest::lmer(Reaction ~ factor(Days) + (1 | Subject), d))
+        data.frame(term = names(b), estimate = b)""",
+        d=sleep_missing,
+    )
+    assert m.params["term"].to_list() == expected["term"].to_list()
+    np.testing.assert_allclose(m.params["estimate"], expected["estimate"])
+    assert m.design_matrix.height == 176  # 3 rows have no Reaction, 1 has no Days

@@ -204,7 +204,7 @@ def polars2R(df):
     """Local conversion of polars dataframe to R dataframe as recommended by rpy2
 
     Args:
-        df (DataFrame): polars DataFrame; Enum/Categorical columns become unordered R factors
+        df (DataFrame): polars DataFrame; Enum/Categorical columns become unordered R factors, and nulls become ``NA``
 
     Returns:
         R data.frame, or ``df`` unchanged if it is not a polars DataFrame
@@ -217,8 +217,26 @@ def polars2R(df):
             pandas_df[name] = pandas_df[name].cat.as_unordered()
         with localconverter(ro.default_converter + pandas2ri.converter):
             data = ro.conversion.get_conversion().py2rpy(pandas_df)
-        return data
+        return _nulls_to_na(df, data)
     return df
+
+
+def _nulls_to_na(df, r_data):
+    """Set R's ``NA`` where the number columns of ``df`` are null.
+
+    pandas holds these nulls as ``NaN``, which R's ``factor()`` would make a level.
+    A ``NaN`` in ``df`` stays ``NaN``. Uses `base::is.na<- <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/NA>`_.
+    """
+    set_na = getattr(lib_base, "is_na<-")
+    set_column = getattr(lib_base, "[[<-")
+    for column in df.select(cs.integer() | cs.float()):
+        if column.null_count() > 0:
+            null_rows = column.is_null().arg_true() + 1  # R counts rows from 1
+            values = set_na(
+                r_data.rx2(column.name), value=ro.IntVector(null_rows.to_list())
+            )
+            r_data = set_column(r_data, column.name, value=values)
+    return r_data
 
 
 def _restore_missing(rdf, pandas_df):

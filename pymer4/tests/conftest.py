@@ -17,6 +17,14 @@ def sleep():
 
 
 @fixture(scope="module")
+def sleep_g(sleep):
+    """sleep data with a string column ``g``: ``["a", "b", "c"][Days % 3]``"""
+    return sleep.with_columns(
+        g=(col("Days") % 3).replace_strict([0, 1, 2], ["a", "b", "c"])
+    )
+
+
+@fixture(scope="module")
 def credit():
     return load_dataset("credit")
 

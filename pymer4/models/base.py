@@ -176,6 +176,10 @@ class model(RConsole):
     # Default for models saved before offset existed, which have no .offset
     offset = None
 
+    # The formula as the user wrote it, which is what R fits. None for models
+    # saved before it existed; _initialize() then uses self.formula.
+    _user_formula = None
+
     def __init__(
         self,
         formula,
@@ -190,6 +194,7 @@ class model(RConsole):
         self._r_contrasts = None
         self._summary_func: callable = lambda _: None
         self._augmented_cols = None
+        self._user_formula = formula
         self.formula = formula.replace(" ", "")
         self.weights = None
         self.factors = None
@@ -283,7 +288,8 @@ class model(RConsole):
             # Set the codings on the data columns, so every term that uses a
             # column, random-effect terms included, uses its coding
             data = set_codings(polars2R(self.data), self._r_contrasts)
-        self.r_model = self._r_func(self.formula, data, **self._init_kwargs)
+        formula = self._user_formula or self.formula
+        self.r_model = self._r_func(formula, data, **self._init_kwargs)
 
     def _get_params(self, conf_method, **kwargs):
         """Sets `.result_fit` and `.params` using `easystats` `model_parameters()` function."""
