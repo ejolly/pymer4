@@ -1,3 +1,4 @@
+import polars as pl
 import numpy as np
 from pymer4.models import lmer, lm, compare
 from great_tables import GT
@@ -442,3 +443,25 @@ def test_repeated_r_warning_logged_once(cake):
     m.fit(verbose=False)
     warnings = [entry for entry in m.r_console if "negative eigenvalues" in entry]
     assert len(warnings) == 1
+
+
+def test_contrasts_code_random_effects(r_table, sleep):
+    data = sleep.with_columns(g=pl.Series(["a", "b", "c"] * 60))
+    m = lmer("Reaction ~ g + (g | Subject)", data=data)
+    m.set_factors("g")
+    m.set_contrasts({"g": "contr.sum"})
+    m.fit()
+    # The coding is set on the column, so the random-effect terms use it too
+    expected = r_table(
+        """
+        d$g <- factor(d$g)
+        contrasts(d$g) <- contr.sum(levels(d$g))
+        m <- lmerTest::lmer(Reaction ~ g + (g | Subject), d)
+        r <- lme4::ranef(m)$Subject
+        data.frame(level = rownames(r), r, check.names = FALSE)
+        """,
+        d=data,
+    )
+    assert m.ranef.columns == expected.columns
+    for column in expected.columns[1:]:
+        assert m.ranef[column].to_list() == pytest.approx(expected[column].to_list())

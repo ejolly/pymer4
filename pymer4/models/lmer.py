@@ -50,7 +50,7 @@ class lmer(model):
 
     Args:
         formula (str): R-style formula specifying the model, including random effects
-        data (DataFrame): Input data for the model
+        data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
         **kwargs: passed to ``lme4::lmer()``. Use ``control`` (dict) for optimizer settings, either a dict passed to `lme4::lmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "Nelder_Mead", "optCtrl": {"FtolAbs": 1e-8}}``, or the output of ``tidystats.lmer_control()``. Set them here; ``.fit()`` does not accept ``control``
     """
 
@@ -59,7 +59,7 @@ class lmer(model):
 
         Args:
             formula (str): R-style formula specifying the model, including random effects
-            data (DataFrame): Input data for the model
+            data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
             **kwargs: passed to ``lme4::lmer()``, e.g. ``REML=False`` or ``control``
         """
         super().__init__(formula, data, **kwargs)

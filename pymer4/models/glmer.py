@@ -17,7 +17,7 @@ class glmer(lmer):
 
     Args:
         formula (str): R-style formula specifying the model, including random effects
-        data (DataFrame): Input data for the model
+        data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
         family (str): Response distribution family (e.g. "gaussian", "binomial"). Defaults to "gaussian"
         link (str): Link function to use. Defaults to "default" which uses the canonical link for each family
         **kwargs: passed to ``lme4::glmer()``. Use ``control`` (dict) for optimizer settings, either a dict passed to `lme4::glmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "bobyqa", "optCtrl": {"maxfun": 1e5}}``, or the output of ``tidystats.glmer_control()``. Set them here; ``.fit()`` does not accept ``control``
@@ -36,7 +36,6 @@ class glmer(lmer):
         conf_method="wald",
         nboot=1000,
         save_boots=True,
-        type_predict="response",
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
@@ -59,7 +58,6 @@ class glmer(lmer):
                 All values except ``"boot"`` are passed to the ``ci_method`` argument of `parameters::model_parameters() <https://easystats.github.io/parameters/reference/model_parameters.merMod.html>`_. Satterthwaite degrees of freedom are only defined for linear mixed models (``lmer``).
             nboot (int, optional): Number of bootstrap samples when ``conf_method="boot"``. Defaults to 1000
             save_boots (bool, optional): Whether to save bootstrap samples to ``.result_boots``. Defaults to True
-            type_predict (str, optional): Scale of the ``'fitted'`` column added to ``.data``: ``"response"`` or ``"link"``. Defaults to "response"
             parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"bca"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
@@ -77,7 +75,6 @@ class glmer(lmer):
             parallel=parallel,
             ncpus=ncpus,
             conf_type=conf_type,
-            type_predict=type_predict,
             bootMer_kwargs=bootMer_kwargs,
             **kwargs,
         )

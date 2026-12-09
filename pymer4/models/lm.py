@@ -14,7 +14,7 @@ class lm(model):
 
     Args:
         formula (str): R-style formula specifying the model.
-        data (DataFrame): Input data for the model.
+        data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
         **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``lm()`` in R.
 
     """
@@ -24,7 +24,7 @@ class lm(model):
 
         Args:
             formula (str): R-style formula specifying the model.
-            data (DataFrame): Input data for the model.
+            data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
             **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``lm()`` in R.
 
         Attributes:

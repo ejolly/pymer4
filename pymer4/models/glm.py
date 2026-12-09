@@ -17,7 +17,7 @@ class glm(lm):
 
     Args:
         formula (str): R-style formula specifying the model
-        data (DataFrame): Input data for the model
+        data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
         family (str): Response distribution family (e.g. "gaussian", "binomial"). Defaults to "gaussian"
         link (str): Link function to use. Defaults to "default" which uses the canonical link for each family
         **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``glm()`` in R
@@ -35,7 +35,6 @@ class glm(lm):
         conf_method="wald",
         nboot=1000,
         save_boots=True,
-        type_predict="response",
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
@@ -49,7 +48,6 @@ class glm(lm):
             conf_method (str, optional): Method for confidence interval calculation. Defaults to "wald". Alternatively, ``"boot"`` for bootstrap CIs.
             nboot (int, optional): Number of bootstrap samples. Defaults to 1000
             save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True
-            type_predict (str, optional): Type of prediction to compute ("response" or "link"). Defaults to "response"
             parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
@@ -64,7 +62,6 @@ class glm(lm):
             exponentiate=exponentiate,
             nboot=nboot,
             save_boots=save_boots,
-            type_predict=type_predict,
             parallel=parallel,
             ncpus=ncpus,
             conf_type=conf_type,

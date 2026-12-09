@@ -1,5 +1,5 @@
 import numpy as np
-from pymer4.models import lm, compare
+from pymer4.models import lm, lmer, compare
 from great_tables import GT
 import polars as pl
 from polars import DataFrame, String, Enum, Float64, Int64, col, selectors as cs
@@ -240,7 +240,13 @@ def test_factor_levels_and_planned_contrasts(poker):
     model.fit()
 
     # Check against the linear combination of means
-    contrast_weights = model.design_matrix.select("hand_L").to_numpy().squeeze()
+    # One row per level: the distinct rows of the design matrix
+    contrast_weights = (
+        model.design_matrix.select("hand_L")
+        .unique(maintain_order=True)
+        .to_numpy()
+        .squeeze()
+    )
     lin_poly = np.dot(contrast_weights, [bad_mean, neutral_mean, good_mean])
     assert np.allclose(model.params.select("estimate")[1, 0], lin_poly)
 
@@ -788,3 +794,45 @@ def test_fit_keeps_user_columns_named_like_augment(mtcars):
     m.fit()
     assert m.data["fitted"].to_list() == data["fitted"].to_list()
     assert np.allclose(m.data[".fitted"].to_numpy(), m.predict(data))
+
+
+def test_design_matrix_matches_r(r_table, sleep_missing):
+    m = lm("Reaction ~ Days", data=sleep_missing)
+    m.fit()
+    expected = r_table(
+        "as.data.frame(model.matrix(lm(Reaction ~ Days, d)))", d=sleep_missing
+    )
+    assert m.design_matrix.equals(expected)
+
+
+@pytest.mark.parametrize(
+    "model_class, formula, r_estimates",
+    [
+        (lm, "Reaction ~ Days", "coef(lm(Reaction ~ Days, d, offset = o))"),
+        (
+            lmer,
+            "Reaction ~ Days + (1 | Subject)",
+            "lme4::fixef(lmerTest::lmer(Reaction ~ Days + (1 | Subject), d, offset = o))",
+        ),
+    ],
+)
+def test_offset_column_matches_r(
+    r_table, sleep_missing, model_class, formula, r_estimates
+):
+    data = sleep_missing.with_columns(o=(pl.int_range(pl.len()) % 4 + 1).log())
+    m = model_class(formula, data=data, offset="o")
+    m.fit()
+    expected = r_table(r_estimates, d=data)
+    assert m.result_fit["estimate"].to_list() == pytest.approx(
+        expected["value"].to_list()
+    )
+
+
+def test_fit_without_offset_attribute(sleep):
+    # Models saved before offset existed have no .offset attribute
+    m = lm("Reaction ~ Days", data=sleep)
+    m.fit()
+    params = m.params
+    del m.offset
+    m.fit()
+    assert m.params.equals(params)

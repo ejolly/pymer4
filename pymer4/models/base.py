@@ -1,5 +1,5 @@
 from ..tidystats.broom import glance, augment
-from ..tidystats.stats import model_matrix, anova, dropped_rows
+from ..tidystats.stats import model_matrix, anova, dropped_rows, set_codings
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import emmeans, emtrends, joint_tests, ref_grid
 from ..tidystats.easystats import (
@@ -10,9 +10,9 @@ from ..tidystats.easystats import (
 )
 from ..tidystats.tables import anova_table
 from ..tidystats.plutils import make_factors, unmake_factors
-from ..tidystats.bridge import con2R
+from ..tidystats.bridge import con2R, polars2R
 from ..rfuncs import get_summary
-from polars import DataFrame, Series, UInt32, col
+from polars import DataFrame, Series, col
 from .rconsole import RConsole
 from rpy2.robjects.packages import importr
 from ..expressions import center, scale, zscore, rank
@@ -21,6 +21,25 @@ import numpy as np
 from functools import wraps
 
 lib_stats = importr("stats")
+
+
+def _check_column_names(data):
+    """Raise if data has columns starting with ``.``, which ``fit()`` reserves for the columns it adds from R (``.fitted``, ``.resid``, ...)"""
+    reserved = [c for c in data.columns if c.startswith(".")]
+    if reserved:
+        raise ValueError(
+            "Column names starting with '.' are reserved for the columns fit() "
+            "adds from R (.fitted, .resid, ...); rename "
+            + ", ".join(repr(c) for c in reserved)
+        )
+
+
+def _align_rows(table, used_rows, n_rows):
+    """Spread the rows of ``table``, one per row R used in a fit, over all ``n_rows`` rows of the data; rows R dropped get nulls"""
+    position = np.full(n_rows, -1)
+    position[used_rows] = np.arange(len(used_rows))
+    index = Series(position).replace(-1, None)
+    return table.select(col("*").gather(index))
 
 
 def requires_fit(func):
@@ -138,15 +157,26 @@ class model(RConsole):
 
     Args:
         formula (str): R-style model formula
-        data (DataFrame): polars DataFrame
+        data (DataFrame): polars DataFrame; column names may not start with '.', which marks the columns ``fit()`` adds from R
         family (str, optional): name of an R family function (e.g. "binomial"); None for gaussian models. Defaults to None
         link (str, optional): link function for ``family``; "default" uses the family's default link. Defaults to "default"
         weights (str | list | ndarray, optional): column name or array of observation weights. Defaults to None
+        offset (str | list | ndarray, optional): column name, list or array added to the linear predictor with coefficient 1, as R's ``offset`` does. Defaults to None
         **kwargs: passed to the R model-fitting function when the model is fit
     """
 
+    # Default for models saved before offset existed, which have no .offset
+    offset = None
+
     def __init__(
-        self, formula, data, family=None, link="default", weights=None, **kwargs
+        self,
+        formula,
+        data,
+        family=None,
+        link="default",
+        weights=None,
+        offset=None,
+        **kwargs,
     ):
         self._r_func: callable = lambda _: None
         self._r_contrasts = None
@@ -156,6 +186,7 @@ class model(RConsole):
         self.weights = None
         self.factors = None
         self.transformed = None
+        _check_column_names(data)
         self.data = data
         self._data_cols = data.columns
         self.family = family.capitalize() if family == "gamma" else family
@@ -178,7 +209,8 @@ class model(RConsole):
         self._init_kwargs = kwargs
         self._capture_r_output()
         self._configure_family_link()
-        self._handle_weights(weights)
+        self.weights = self._column_values(weights, "weights")
+        self.offset = self._column_values(offset, "offset")
 
     def __repr__(self):
         """Return a string representation of the model.
@@ -210,27 +242,20 @@ class model(RConsole):
             self._r_family_link = (
                 family() if self.link == "default" else family(link=self.link)
             )
+            # The link R uses, e.g. "logit" for binomial() when none is named
+            self.link = self._r_family_link.rx2("link")[0]
 
-        self._convert_logit2odds = self.family == "binomial" and self.link in [
-            "default",
-            "logit",
-        ]
-
-    def _handle_weights(self, weights):
-        """Set the weights for the model."""
-        if weights is None:
-            return
-
-        if isinstance(weights, str):
-            self.weights = self.data[weights].to_numpy()
-        elif isinstance(weights, list):
-            self.weights = np.array(weights)
-        elif isinstance(weights, np.ndarray):
-            self.weights = weights
-        else:
-            raise ValueError(
-                "weights must be a string (column name), list, or numpy array"
-            )
+    def _column_values(self, values, name):
+        """Values of ``weights`` or ``offset`` given as a column name, list or array; None stays None."""
+        if values is None:
+            return None
+        if isinstance(values, str):
+            return self.data[values].to_numpy()
+        if isinstance(values, list):
+            return np.array(values)
+        if isinstance(values, np.ndarray):
+            return values
+        raise ValueError(f"{name} must be a string (column name), list, or numpy array")
 
     def _initialize(self):
         """Set up the R model with optional contrasts, family, and link.
@@ -240,12 +265,17 @@ class model(RConsole):
         """
         if self.weights is not None:
             self._init_kwargs["weights"] = self.weights
-        if self.contrasts is not None:
-            self._init_kwargs["contrasts"] = self._r_contrasts
+        if self.offset is not None:
+            self._init_kwargs["offset"] = self.offset
         if self.family is not None:
             self._init_kwargs["family"] = self._r_family_link
 
-        self.r_model = self._r_func(self.formula, self.data, **self._init_kwargs)
+        data = self.data
+        if self.contrasts is not None:
+            # Set the codings on the data columns, so every term that uses a
+            # column, random-effect terms included, uses its coding
+            data = set_codings(polars2R(self.data), self._r_contrasts)
+        self.r_model = self._r_func(self.formula, data, **self._init_kwargs)
 
     def _get_params(self, conf_method, exponentiate, **kwargs):
         """Sets `.result_fit` and `.params` using `easystats` `model_parameters()` function."""
@@ -301,8 +331,10 @@ class model(RConsole):
         """Sets `.result_fit_stats` (also available as `.diagnostics`) using broom's `glance` function."""
         self.result_fit_stats = glance(self.r_model)
         self.result_fit_stats = self.result_fit_stats.join(
+            # performance takes "REML" or "ML"; it reads any other value as "ML"
             model_performance(
-                self.r_model, estimator=self._init_kwargs.get("REML", True)
+                self.r_model,
+                estimator="REML" if self._init_kwargs.get("REML", True) else "ML",
             ),
             how="left",
             on=["AIC", "BIC"],
@@ -311,8 +343,8 @@ class model(RConsole):
             sorted(self.result_fit_stats.columns)
         )
 
-    def _get_fits_resids(self, type_predict):
-        """Updates `.data` with model predictions and residuals using broom's `augment` function. Added columns keep R's leading dot (``.fitted``, ``.resid``, ...), so they never overwrite data columns. Rows R dropped because of missing values get nulls."""
+    def _get_fits_resids(self):
+        """Updates `.data` with model predictions and residuals using broom's `augment` function. Added columns keep R's leading dot (``.fitted``, ``.resid``, ...), so they never overwrite data columns. ``.fitted`` is on the link scale for ``glm`` and ``glmer``, as ``augment`` gives it. Rows R dropped because of missing values get nulls."""
         # Remove columns added by a previous fit so they're replaced, not kept
         if self._augmented_cols:
             self.data = self.data.drop(self._augmented_cols, strict=False)
@@ -326,28 +358,14 @@ class model(RConsole):
         used_rows = np.setdiff1d(
             np.arange(self.data.height), dropped_rows(self.r_model)
         )
-        augmented = augmented.select(self._augmented_cols).with_columns(
-            _row=Series(used_rows, dtype=UInt32)
+        augmented = augmented.select(self._augmented_cols)
+        self.data = self.data.hstack(
+            _align_rows(augmented, used_rows, self.data.height)
         )
-        self.data = (
-            self.data.with_row_index("_row")
-            .join(augmented, on="_row", how="left", maintain_order="left")
-            .drop("_row")
-        )
-        # Make predictions on the response scale rather than relying on augment()'s
-        # kwarg, which doesn't work for glmer models. Only predict rows used in the
-        # fit: lme4's predict() fails on new data with missing factor values
-        # Only glm and glmer predict on a choice of scale; lme4's predict() warns
-        # about arguments it doesn't use
-        scale_kwargs = {} if self.family is None else {"type_predict": type_predict}
-        fitted = np.full(self.data.height, np.nan)
-        fitted[used_rows] = self.predict(self.data[used_rows], **scale_kwargs)
-        # Replaces augment()'s .fitted, which is on the link scale for glm and glmer
-        self.data = self.data.with_columns(Series(".fitted", fitted).fill_nan(None))
 
     def _get_design(self):
-        """Sets `.design_matrix` using `stats` `model_matrix` function."""
-        self.design_matrix = model_matrix(self.r_model, unique=True)
+        """Sets `.design_matrix` using `stats` `model_matrix` function: one row per observation used in the fit."""
+        self.design_matrix = model_matrix(self.r_model, unique=False)
 
     # TODO: Update to handle .over() transforms
     def _apply_transforms(self, v, k: str):
@@ -374,7 +392,6 @@ class model(RConsole):
         exponentiate=False,
         nboot=1000,
         save_boots=True,
-        type_predict="response",
         **kwargs,
     ):
         """Fit a model. All kwargs are passed to [``model_parameters()``](https://easystats.github.io/parameters/reference/model_parameters.html)
@@ -384,7 +401,6 @@ class model(RConsole):
             exponentiate (bool, optional): whether to exponentiate parameter estimates. Defaults to False
             nboot (int, optional): number of bootstrap samples; used only by subclasses that bootstrap. Defaults to 1000
             save_boots (bool, optional): whether to save bootstrap samples; used only by subclasses that bootstrap. Defaults to True
-            type_predict (str, optional): scale of the ``fitted`` column added to ``.data``, "response" or "link". Defaults to "response"
             **kwargs: passed to ``model_parameters()``
         """
 
@@ -409,7 +425,7 @@ class model(RConsole):
         self._get_fit_stats()
 
         # Add fits and residuals
-        self._get_fits_resids(type_predict=type_predict)
+        self._get_fits_resids()
 
         self.fitted = True
 
@@ -472,7 +488,9 @@ class model(RConsole):
         """
         Change the `default contrast coding scheme used by R <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrast>`_ for factors or specify a set of custom contrasts between factor levels. Unlike base R, custom contrasts should be provided in terms of a human-readable *contrast matrix* representing differences across factor levels. This is similar to the `make.contrasts <https://www.rdocumentation.org/packages/gmodels/versions/2.18.1.1/topics/make.contrasts>`_ function from the ``gmodels`` package. Custom contrast will be *automatically* converted to a *coding matrix* which is what R expects. This allows you specify fewer that *k-1* contrasts for a factor with *k* levels and we will solve for the remaining orthogonal contrasts just like R.
 
-        Note: setting contrasts will not affect the results of ``anova()`` when used with the deafult ``auto_ss_3=True``
+        Each coding is set on its data column, as R's ``contrasts(d$g) <- contr.sum(3)`` does, so random-effect terms use it too.
+
+        Note: setting contrasts will not affect the results of ``anova()`` when used with the default ``auto_ss_3=True``
 
         Args:
             contrasts (dict): a dictionary where keys are variables that are factors and value is a string specifying the contrast type, e.g. ``"contr.treatment"``, ``"contr.poly"``, or ``"contr.sum"`` or numeric contrast codes to compare across factor levels
