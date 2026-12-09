@@ -9,11 +9,10 @@ from ..tidystats.lmerTest import (
 )
 from ..tidystats.multimodel import coef
 from ..tidystats.stats import sigma
+from ..tidystats.base import set_seed
 from ..tidystats.easystats import get_param_names, is_converged
 from ..tidystats.tables import summary_lmm_table
-from ..expressions import logit2odds
 from polars import DataFrame, Float64, col, concat, lit
-import polars.selectors as cs
 from rpy2.robjects import NULL, NA_Real
 
 # conf_method values parameters::model_parameters() supports for each model type,
@@ -98,7 +97,7 @@ class lmer(model):
         super()._initialize()
 
     def _handle_rfx(self, **kwargs):
-        """Sets `.ranef_var` using ``broom.mixed::tidy()`` and ``lme4::ranef()`` and ``lme4::coef()`` to get random effects and BLUPs. Manually exponentiates random effects if ``exponentiate=True`` since ``broom.mixed::tidy()`` does not do this."""
+        """Sets `.ranef_var` using ``broom.mixed::tidy()`` and ``lme4::ranef()`` and ``lme4::coef()`` to get random effects and BLUPs."""
 
         # GLMMs that estimate a dispersion parameter (e.g. Gamma) need special
         # handling: lme4 >= 2.0 leaves their residual SD out of VarCorr(), which makes
@@ -135,28 +134,6 @@ class lmer(model):
             self.fixef = dict(zip(random_names.keys(), self.fixef))
             self.ranef = dict(zip(random_names.keys(), self.ranef))
 
-        # Exponentiate params if requested
-        exponentiate = kwargs.get("exponentiate", False)
-        if exponentiate:
-            if isinstance(self.fixef, dict):
-                self.fixef = {
-                    k: v.with_columns(col("level"), logit2odds(cs.exclude("level")))
-                    for k, v in self.fixef.items()
-                }
-            else:
-                self.fixef = self.fixef.with_columns(
-                    col("level"), logit2odds(cs.exclude("level"))
-                )
-            if isinstance(self.ranef, dict):
-                self.ranef = {
-                    k: v.with_columns(col("level"), logit2odds(cs.exclude("level")))
-                    for k, v in self.ranef.items()
-                }
-            else:
-                self.ranef = self.ranef.with_columns(
-                    col("level"), logit2odds(cs.exclude("level"))
-                )
-
     def _bootstrap(
         self,
         nboot,
@@ -165,7 +142,6 @@ class lmer(model):
         parallel="multicore",
         ncpus=4,
         conf_level=0.95,
-        exponentiate=False,
         **kwargs,
     ):
         """Get bootstrapped estimates of model parameters using `lme4's confint.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-36/topics/confint.merMod>`_. Unlike with `lm()`, we don't use `easystats` functions because they don't return the full bootstrap distribution for rfx, only ffx. We use `tidy` to summarize the bootstrap distributions and can therefore can use all the `conf_method` that it supports (e.g. `"perc"`, `"bca"`, `"norm"`, `"basic"`).
@@ -177,7 +153,6 @@ class lmer(model):
             ncpus (int, optional): Number of CPUs to use. Defaults to 4
             conf_level (float, optional): Confidence level for intervals. Defaults to 0.95
             save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True
-            exponentiate (bool, optional): Whether to exponentiate fixed-effect intervals to match exponentiated estimates. Defaults to False
             **kwargs: Additional arguments passed to confint
 
         Returns:
@@ -203,9 +178,6 @@ class lmer(model):
         fixed_upper = (
             cis.filter(col("term").is_in(fixed_names)).select("conf_high").to_series()
         )
-        if exponentiate:
-            fixed_lower = fixed_lower.exp()
-            fixed_upper = fixed_upper.exp()
         self.result_fit = self.result_fit.with_columns(
             conf_low=fixed_lower,
             conf_high=fixed_upper,
@@ -240,6 +212,7 @@ class lmer(model):
         ncpus=4,
         conf_type="perc",
         bootMer_kwargs={},
+        seed=None,
         **kwargs,
     ):
         """Fit a linear mixed effects model using ``lmer()`` in R with Satterthwaite degrees of freedom and p-values calculated using ``lmerTest``.
@@ -262,6 +235,7 @@ class lmer(model):
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"bca"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
             bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"type": "semiparametric", "use_u": True}`` for a semiparametric bootstrap that resamples residuals. Defaults to {}
+            seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
             **kwargs: Additional arguments passed to ``parameters::model_parameters()``
 
         Returns:
@@ -306,13 +280,14 @@ class lmer(model):
         self._handle_rfx(**kwargs)
 
         if conf_method == "boot":
+            if seed is not None:
+                set_seed(seed)
             self._bootstrap(
                 nboot=nboot,
                 save_boots=save_boots,
                 conf_method=conf_type,
                 parallel=parallel,
                 ncpus=ncpus,
-                exponentiate=self._fit_kwargs["exponentiate"],
                 **bootMer_kwargs,
             )
 

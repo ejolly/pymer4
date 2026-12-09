@@ -340,3 +340,25 @@ def test_bootMer_ranef_matches_r(r_table, sleep):
     assert out.select("std_error", "conf_low", "conf_high").equals(
         expected.select("std_error", "conf_low", "conf_high")
     )
+
+
+@pytest.mark.slow
+def test_boot_lm_keeps_transform_values(r_table, mtcars):
+    # Each resample is refit with terms(model), so scale(wt) keeps the original data's mean and SD
+    model = ts.lm("mpg ~ scale(wt)", data=mtcars)
+    ts.set_seed(1)
+    cis, _ = ts.boot_lm(model, nboot=50, parallel="no")
+    expected = r_table(
+        """
+        m <- lm(mpg ~ scale(wt), d)
+        statistic <- function(d, i) coef(lm(terms(m), data = d[i, , drop = FALSE]))
+        set.seed(1)
+        b <- boot::boot(d, statistic, R = 50)
+        ci <- boot::boot.ci(b, type = "perc", index = 2)$percent
+        data.frame(conf_low = ci[4], conf_high = ci[5])
+        """,
+        d=mtcars,
+    )
+    out = cis.filter(pl.col("term") == "scale(wt)")
+    assert out["conf_low"].item() == pytest.approx(expected["conf_low"].item())
+    assert out["conf_high"].item() == pytest.approx(expected["conf_high"].item())

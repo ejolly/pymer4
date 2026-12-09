@@ -3,7 +3,7 @@ import polars as pl
 import rpy2.robjects as ro
 from rpy2.robjects.packages import importr
 
-from .bridge import R2numpy, ensure_py_output, ensure_r_input, numpy2R
+from .bridge import R2numpy, R2polars, ensure_py_output, ensure_r_input, numpy2R
 from .tibble import as_tibble
 
 __all__ = [
@@ -23,6 +23,7 @@ lib_stats = importr("stats")
 lib_boot = importr("boot")
 lib_insight = importr("insight")
 lib_base = importr("base")
+lib_broom = importr("broom")
 
 
 @ensure_r_input
@@ -149,7 +150,7 @@ def boot_lm(
     conf_level=0.95,
     conf_method="perc",
 ):
-    """Case-resampling bootstrap of an `lm` or `glm` model with `boot::boot <https://www.rdocumentation.org/packages/boot/topics/boot>`_, summarized with `boot::boot.ci <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_. Resamples the rows R used in the fit, recovered with `insight::get_data <https://easystats.github.io/insight/reference/get_data.html>`_. Use R's ``set.seed()`` for reproducible results.
+    """Case-resampling bootstrap of an `lm` or `glm` model with `boot::boot <https://www.rdocumentation.org/packages/boot/topics/boot>`_, summarized with `boot::boot.ci <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_ and `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_. Resamples the rows R used in the fit, recovered with `insight::get_data <https://easystats.github.io/insight/reference/get_data.html>`_. Each resample is refit with the model's `terms() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/terms>`_, so formula transforms that depend on the data, such as ``center(x)``, ``scale(x)`` and ``poly(x, 2)``, keep the values they took on the original data, as in ``predict()``. Use R's ``set.seed()`` for reproducible results.
 
     Args:
         model (R model): `lm` or `glm` model
@@ -160,15 +161,18 @@ def boot_lm(
         conf_method (str, optional): Interval type: "perc", "basic", "norm", or "bca". Defaults to "perc".
 
     Returns:
-        tuple: (cis, boots): ``term``, ``conf_low``, ``conf_high`` per coefficient, and the bootstrap samples with one column per coefficient and one row per successful replicate
+        tuple: (cis, boots): ``term``, ``conf_low``, ``conf_high`` and ``std_error`` (the bootstrap standard error, from ``broom::tidy()``) per coefficient, and the bootstrap samples with one column per coefficient and one row per successful replicate
 
     Raises:
         ValueError: if ``conf_method`` is not one of the supported interval types
     """
 
     # Statistic for boot::boot(): given a fitted lm or glm, returns function(d, i) that
-    # refits the model to rows i of d with update() and returns the coefficients, so
-    # formula transforms are recomputed. The model's weights (one per fitted row)
+    # refits the model to rows i of d with update() and returns the coefficients. The
+    # refit's formula is terms(model), whose predvars hold the values data-dependent
+    # transforms took on the original data (center(x, mean = ...), scale(), poly()),
+    # as predict() uses them; the formula itself would recompute them on each
+    # resample. The model's weights (one per fitted row)
     # are resampled with their rows. A refit that fails, or that cannot estimate the
     # same coefficients as the original (e.g. a factor level missing from the
     # resample), gives NA for every coefficient. Written in R because boot::boot()
@@ -180,6 +184,7 @@ def boot_lm(
             weights <- stats::model.weights(stats::model.frame(model))
             function(d, i) {
                 refit <- stats::update(model, data = d[i, , drop = FALSE], evaluate = FALSE)
+                refit$formula <- stats::terms(model)
                 refit$weights <- weights[i]
                 coefs <- tryCatch(stats::coef(eval(refit)), error = function(e) NULL)
                 if (length(coefs) != length(original) ||
@@ -224,6 +229,10 @@ def boot_lm(
     cis = pl.DataFrame(
         {"term": terms, "conf_low": limits[:, 0], "conf_high": limits[:, 1]}
     )
+    # broom::tidy() also leaves out failed (NA) replicates, and drops the rows of
+    # coefficients that are NA in every replicate (aliased), which get null
+    std_errors = R2polars(lib_broom.tidy_boot(out)).select("term", "std_error")
+    cis = cis.join(std_errors, on="term", how="left", maintain_order="left")
     boots = pl.DataFrame(replicates[succeeded], schema=terms, orient="row")
     return cis, boots
 

@@ -31,26 +31,26 @@ class glm(lm):
     def fit(
         self,
         summary=False,
-        exponentiate=False,
         conf_method="wald",
         nboot=1000,
         save_boots=True,
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
+        seed=None,
         **kwargs,
     ):
         """Fit a GLM using ``glm()`` in R.
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False
-            exponentiate (bool, optional): Whether to exponentiate the parameter estimates and their confidence intervals, e.g. to the odds scale for logistic models. Defaults to False
             conf_method (str, optional): Method for confidence interval calculation. Defaults to "wald". Alternatively, ``"boot"`` for bootstrap CIs.
             nboot (int, optional): Number of bootstrap samples. Defaults to 1000
             save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True
             parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
+            seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
             **kwargs: Additional arguments passed to ``parameters::model_parameters()``
 
         Returns:
@@ -59,28 +59,37 @@ class glm(lm):
 
         super().fit(
             conf_method=conf_method,
-            exponentiate=exponentiate,
             nboot=nboot,
             save_boots=save_boots,
             parallel=parallel,
             ncpus=ncpus,
             conf_type=conf_type,
+            seed=seed,
             **kwargs,
         )
         if summary:
             return self.summary()
 
     @requires_fit
-    def summary(self, pretty=True, decimals=3, show_odds=False):
+    def summary(self, pretty=True, decimals=3, exponentiate=False):
         """Print a nicely formatted summary table that contains ``.result_fit``
 
         Args:
             pretty (bool): return a ``great_tables`` table; otherwise print R's summary. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` places. Defaults to 3
-            show_odds (bool): show fixed effects exponentiated by `parameters::model_parameters(exponentiate = TRUE) <https://easystats.github.io/parameters/reference/model_parameters.html>`_, e.g. odds ratios for logistic models; a bootstrap fit shows its bootstrap interval exponentiated. Defaults to False
+            exponentiate (bool): show fixed effects exponentiated by `parameters::model_parameters(exponentiate = TRUE) <https://easystats.github.io/parameters/reference/model_parameters.html>`_, e.g. odds ratios for logistic models. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False
+
+        Raises:
+            ValueError: if ``exponentiate=True`` and ``pretty=False``, because R's ``summary()`` printout has no exponentiated form
         """
+        if exponentiate and not pretty:
+            raise ValueError(
+                "exponentiate applies to the summary table; use pretty=True"
+            )
         if pretty:
-            return self._summary_func(self, show_odds=show_odds, decimals=decimals)
+            return self._summary_func(
+                self, exponentiate=exponentiate, decimals=decimals
+            )
         return super().summary(pretty=False)
 
     def predict(self, data: DataFrame, type_predict="response", **kwargs):

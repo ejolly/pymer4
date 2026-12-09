@@ -298,7 +298,7 @@ def test_glmer_control_options(titanic):
         from_func.fit(control={"optimizer": "bobyqa"})
 
 
-def test_glmer_summary_show_odds_uses_r_odds_ratios(titanic):
+def test_glmer_summary_exponentiate_uses_r_odds_ratios(titanic):
     from pymer4.tidystats.easystats import model_params
 
     model = glmer("survived ~ fare + (1 | pclass)", data=titanic, family="binomial")
@@ -307,17 +307,13 @@ def test_glmer_summary_show_odds_uses_r_odds_ratios(titanic):
     odds = model._result_fit_odds()
     for column in ["estimate", "std_error", "conf_low", "conf_high", "p_value"]:
         np.testing.assert_allclose(odds[column], expected[column])
-    assert isinstance(model.summary(show_odds=True), GT)
+    assert isinstance(model.summary(exponentiate=True), GT)
 
 
-def test_boot_intervals_exponentiate(titanic):
-    from rpy2.robjects import r
-
+@pytest.mark.slow
+def test_exponentiate_after_boot_exponentiates_boot_interval(titanic):
     model = glmer("survived ~ fare + (1 | pclass)", data=titanic, family="binomial")
-    r("set.seed(1)")
-    model.fit(conf_method="boot", nboot=20, parallel="no")
-    log_odds = model.result_fit.select("conf_low", "conf_high").to_numpy()
-    r("set.seed(1)")
-    model.fit(conf_method="boot", nboot=20, parallel="no", exponentiate=True)
-    odds = model.result_fit.select("conf_low", "conf_high").to_numpy()
-    np.testing.assert_allclose(odds, np.exp(log_odds))
+    model.fit(conf_method="boot", nboot=20, parallel="no", seed=1)
+    odds = model._result_fit_odds()
+    np.testing.assert_allclose(odds["conf_low"], np.exp(model.result_fit["conf_low"]))
+    np.testing.assert_allclose(odds["conf_high"], np.exp(model.result_fit["conf_high"]))

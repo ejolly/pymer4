@@ -277,7 +277,7 @@ class model(RConsole):
             data = set_codings(polars2R(self.data), self._r_contrasts)
         self.r_model = self._r_func(self.formula, data, **self._init_kwargs)
 
-    def _get_params(self, conf_method, exponentiate, **kwargs):
+    def _get_params(self, conf_method, **kwargs):
         """Sets `.result_fit` and `.params` using `easystats` `model_parameters()` function."""
 
         # Don't allow bootstrapping via this call to model_params()
@@ -288,14 +288,14 @@ class model(RConsole):
             bootstrap=False,
             **kwargs,
         )
-        self.result_fit = self._param_table(exponentiate)
+        self.result_fit = self._param_table()
         self.params = self.result_fit[:, :2]
 
-    def _param_table(self, exponentiate):
+    def _param_table(self, exponentiate=False):
         """Parameter table from `model_parameters()` with the arguments of the last fit.
 
         Args:
-            exponentiate (bool): whether R exponentiates the estimates and intervals
+            exponentiate (bool, optional): whether R exponentiates the estimates and intervals. Defaults to False
 
         Returns:
             DataFrame: one row per parameter
@@ -317,8 +317,6 @@ class model(RConsole):
         Returns:
             DataFrame: ``.result_fit`` on the exponentiated scale
         """
-        if self._fit_kwargs.get("exponentiate", False):
-            return self.result_fit
         odds = self._param_table(exponentiate=True)
         if self._fit_kwargs["conf_method"] == "boot":
             odds = odds.with_columns(
@@ -389,7 +387,6 @@ class model(RConsole):
     def fit(
         self,
         conf_method="wald",
-        exponentiate=False,
         nboot=1000,
         save_boots=True,
         **kwargs,
@@ -398,15 +395,17 @@ class model(RConsole):
 
         Args:
             conf_method (str, optional): method for confidence intervals, passed to ``model_parameters()`` as ``ci_method``; "boot" is handled by subclasses that support bootstrapping. Defaults to "wald"
-            exponentiate (bool, optional): whether to exponentiate parameter estimates. Defaults to False
             nboot (int, optional): number of bootstrap samples; used only by subclasses that bootstrap. Defaults to 1000
             save_boots (bool, optional): whether to save bootstrap samples; used only by subclasses that bootstrap. Defaults to True
             **kwargs: passed to ``model_parameters()``
         """
 
+        if "exponentiate" in kwargs:
+            raise ValueError(
+                "fit() no longer takes exponentiate; use .summary(exponentiate=True) instead"
+            )
         self._fit_kwargs = dict(
             conf_method=conf_method,
-            exponentiate=exponentiate,
             nboot=nboot,
             save_boots=save_boots,
             **kwargs,
@@ -419,7 +418,7 @@ class model(RConsole):
         self._get_design()
 
         # Get parameter estimates and inference statistics
-        self._get_params(conf_method, exponentiate, **kwargs)
+        self._get_params(conf_method, **kwargs)
 
         # Get fit stats from broom
         self._get_fit_stats()

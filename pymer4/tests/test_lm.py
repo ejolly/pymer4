@@ -836,3 +836,17 @@ def test_fit_without_offset_attribute(sleep):
     del m.offset
     m.fit()
     assert m.params.equals(params)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "model_class, formula",
+    [(lm, "Reaction ~ Days"), (lmer, "Reaction ~ Days + (1 | Subject)")],
+)
+def test_bootstrap_seed_reproducible(sleep, model_class, formula):
+    intervals = []
+    for _ in range(2):
+        m = model_class(formula, data=sleep)
+        m.fit(conf_method="boot", nboot=50, seed=1)
+        intervals.append(m.result_fit.select("conf_low", "conf_high"))
+    assert intervals[0].equals(intervals[1])

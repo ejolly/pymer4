@@ -162,13 +162,20 @@ def summary_lm_table(model, decimals=2):
     return out
 
 
-def summary_glm_table(model, show_odds=False, decimals=2):
+def _statistic_label(result_fit):
+    """Column label for the test statistic: gaussian-family models report ``t_stat``, others ``z_stat``."""
+    if "t_stat" in result_fit.columns:
+        return {"t_stat": "T-stat"}
+    return {"z_stat": "Z-stat"}
+
+
+def summary_glm_table(model, exponentiate=False, decimals=2):
     """
     Create a summary table for a model.
 
     Args:
         model (glm): fitted ``glm`` model
-        show_odds (bool, optional): show fixed effects exponentiated by R (``model._result_fit_odds()``), e.g. odds ratios for logistic models. Defaults to False.
+        exponentiate (bool, optional): show fixed effects exponentiated by R (``model._result_fit_odds()``), e.g. odds ratios for logistic models. Defaults to False.
         decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
 
     Returns:
@@ -195,7 +202,7 @@ def summary_glm_table(model, show_odds=False, decimals=2):
     bic = model.diagnostics["BIC"].item()
     bic = int(bic) if bic else "null"
 
-    if show_odds:
+    if exponentiate:
         table = model._result_fit_odds()
     else:
         table = model.result_fit
@@ -262,8 +269,8 @@ def summary_glm_table(model, show_odds=False, decimals=2):
             conf_low="CI-low",
             conf_high="CI-high",
             std_error="SE",
-            z_stat="Z-stat",
             p_value="p",
+            **_statistic_label(model.result_fit),
         )
         .tab_source_note(source_note=sig_codes)
         .tab_options(source_notes_font_size="small")
@@ -413,13 +420,13 @@ def summary_lmm_table(model, decimals=2):
     return out
 
 
-def summary_glmm_table(model, show_odds=False, decimals=2):
+def summary_glmm_table(model, exponentiate=False, decimals=2):
     """
     Create a summary table for a model.
 
     Args:
         model (glmer): fitted ``glmer`` model
-        show_odds (bool, optional): show fixed effects exponentiated by R (``model._result_fit_odds()``), e.g. odds ratios for logistic models. Defaults to False.
+        exponentiate (bool, optional): show fixed effects exponentiated by R (``model._result_fit_odds()``), e.g. odds ratios for logistic models. Defaults to False.
         decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
 
     Returns:
@@ -450,7 +457,7 @@ def summary_glmm_table(model, show_odds=False, decimals=2):
     resid_error = np.round(resid_error, decimals) if resid_error else "null"
 
     # Fixed effects
-    if show_odds:
+    if exponentiate:
         table = model._result_fit_odds()
     else:
         table = model.result_fit
@@ -548,7 +555,7 @@ def summary_glmm_table(model, show_odds=False, decimals=2):
             conf_low="CI-low",
             conf_high="CI-high",
             std_error="SE",
-            z_stat="Z-stat",
+            **_statistic_label(model.result_fit),
             param="",
             stars="",
             p_value="p",

@@ -32,7 +32,6 @@ class glmer(lmer):
     def fit(
         self,
         summary=False,
-        exponentiate=False,
         conf_method="wald",
         nboot=1000,
         save_boots=True,
@@ -40,13 +39,13 @@ class glmer(lmer):
         ncpus=4,
         conf_type="perc",
         bootMer_kwargs={},
+        seed=None,
         **kwargs,
     ):
         """Fit a generalized linear mixed effects model using ``glmer()`` in R.
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False
-            exponentiate (bool, optional): Whether to exponentiate fixed-effects estimates and BLUPs, e.g. to the odds scale for logistic models. Defaults to False
             conf_method (str, optional): Method for confidence intervals of fixed effects. Defaults to ``"wald"``. One of:
 
                 - ``"wald"`` or ``"normal"``: Wald intervals using a normal distribution
@@ -62,13 +61,13 @@ class glmer(lmer):
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"bca"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
             bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"use_u": True}`` to keep random effects fixed at their estimates and only resample responses. Defaults to {}
+            seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
             **kwargs: Additional arguments passed to ``parameters::model_parameters()``
 
         Returns:
             GT, optional: Model summary if ``summary=True``
         """
         super().fit(
-            exponentiate=exponentiate,
             conf_method=conf_method,
             nboot=nboot,
             save_boots=save_boots,
@@ -76,22 +75,32 @@ class glmer(lmer):
             ncpus=ncpus,
             conf_type=conf_type,
             bootMer_kwargs=bootMer_kwargs,
+            seed=seed,
             **kwargs,
         )
         if summary:
             return self.summary()
 
     @requires_fit
-    def summary(self, pretty=True, decimals=3, show_odds=False):
+    def summary(self, pretty=True, decimals=3, exponentiate=False):
         """Print a nicely formatted summary table that contains ``.result_fit``
 
         Args:
             pretty (bool): return a ``great_tables`` table; otherwise print R's summary. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` places. Defaults to 3
-            show_odds (bool): show fixed effects exponentiated by `parameters::model_parameters(exponentiate = TRUE) <https://easystats.github.io/parameters/reference/model_parameters.html>`_, e.g. odds ratios for logistic models; a bootstrap fit shows its bootstrap interval exponentiated. Defaults to False
+            exponentiate (bool): show fixed effects exponentiated by `parameters::model_parameters(exponentiate = TRUE) <https://easystats.github.io/parameters/reference/model_parameters.html>`_, e.g. odds ratios for logistic models. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False
+
+        Raises:
+            ValueError: if ``exponentiate=True`` and ``pretty=False``, because R's ``summary()`` printout has no exponentiated form
         """
+        if exponentiate and not pretty:
+            raise ValueError(
+                "exponentiate applies to the summary table; use pretty=True"
+            )
         if pretty:
-            return self._summary_func(self, show_odds=show_odds, decimals=decimals)
+            return self._summary_func(
+                self, exponentiate=exponentiate, decimals=decimals
+            )
         return super().summary(pretty=False)
 
     def predict(self, data: DataFrame, use_rfx=True, type_predict="response", **kwargs):

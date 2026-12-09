@@ -1,5 +1,6 @@
 import numpy as np
-from pymer4.models import lm, glm, compare
+import pytest
+from pymer4.models import lm, glm, glmer, compare
 from great_tables import GT
 from polars import DataFrame
 
@@ -12,11 +13,6 @@ def test_logistic_regression(titanic):
     params, result_fit = model.params, model.result_fit
     assert isinstance(params, DataFrame)
     assert isinstance(result_fit, DataFrame)
-
-    # But we can get odds scale instead
-    model.fit(exponentiate=True)
-    assert not params.equals(model.params)
-    assert not result_fit.equals(model.result_fit)
 
     coefs = model.summary()
     assert isinstance(coefs, GT)
@@ -97,7 +93,7 @@ def test_link_functions(titanic):
     assert poisson.link != poisson_identity.link
 
 
-def test_summary_show_odds_uses_r_odds_ratios(titanic):
+def test_summary_exponentiate_uses_r_odds_ratios(titanic):
     from pymer4.tidystats.easystats import model_params
 
     model = glm("survived ~ fare", data=titanic, family="binomial")
@@ -106,10 +102,11 @@ def test_summary_show_odds_uses_r_odds_ratios(titanic):
     odds = model._result_fit_odds()
     for column in ["estimate", "std_error", "conf_low", "conf_high", "p_value"]:
         np.testing.assert_allclose(odds[column], expected[column])
-    assert isinstance(model.summary(show_odds=True), GT)
+    assert isinstance(model.summary(exponentiate=True), GT)
 
 
-def test_show_odds_after_boot_exponentiates_boot_interval(titanic):
+@pytest.mark.slow
+def test_exponentiate_after_boot_exponentiates_boot_interval(titanic):
     from rpy2.robjects import r
 
     model = glm("survived ~ fare", data=titanic, family="binomial")
@@ -120,14 +117,12 @@ def test_show_odds_after_boot_exponentiates_boot_interval(titanic):
     np.testing.assert_allclose(odds["conf_high"], np.exp(model.result_fit["conf_high"]))
 
 
-def test_boot_intervals_exponentiate(titanic):
-    from rpy2.robjects import r
-
-    model = glm("survived ~ fare", data=titanic, family="binomial")
-    r("set.seed(1)")
-    model.fit(conf_method="boot", nboot=50, parallel="no")
-    log_odds = model.result_fit.select("conf_low", "conf_high").to_numpy()
-    r("set.seed(1)")
-    model.fit(conf_method="boot", nboot=50, parallel="no", exponentiate=True)
-    odds = model.result_fit.select("conf_low", "conf_high").to_numpy()
-    np.testing.assert_allclose(odds, np.exp(log_odds))
+@pytest.mark.parametrize(
+    "model_class, formula",
+    [(glm, "survived ~ fare"), (glmer, "survived ~ fare + (1 | pclass)")],
+)
+def test_summary_text_rejects_exponentiate(titanic, model_class, formula):
+    model = model_class(formula, data=titanic, family="binomial")
+    model.fit()
+    with pytest.raises(ValueError, match="pretty=True"):
+        model.summary(pretty=False, exponentiate=True)

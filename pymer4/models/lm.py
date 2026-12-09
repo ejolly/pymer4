@@ -2,7 +2,7 @@ from .base import model
 from ..tidystats.stats import lm as lm_
 from ..tidystats.tables import summary_lm_table
 from ..tidystats.stats import boot_lm
-from polars import col
+from ..tidystats.base import set_seed
 
 
 class lm(model):
@@ -44,7 +44,6 @@ class lm(model):
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
-        exponentiate=False,
     ):
         """Bootstrap confidence intervals of the coefficients by resampling the rows used in the fit, with ``pymer4.tidystats.stats.boot_lm()``.
 
@@ -54,7 +53,6 @@ class lm(model):
             parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): Interval type: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
-            exponentiate (bool, optional): Whether to exponentiate the intervals, which are computed on the link scale, to match exponentiated estimates. Defaults to False
         """
         cis, boots = boot_lm(
             self.r_model,
@@ -63,8 +61,6 @@ class lm(model):
             ncpus=ncpus,
             conf_method=conf_type,
         )
-        if exponentiate:
-            cis = cis.with_columns(col("conf_low", "conf_high").exp())
         # model_parameters() leaves out aliased coefficients, so match by term
         cis = self.result_fit.select("term").join(
             cis, on="term", how="left", maintain_order="left"
@@ -84,6 +80,7 @@ class lm(model):
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
+        seed=None,
         **kwargs,
     ):
         """Fit a model using ``lm()`` in R.
@@ -96,6 +93,7 @@ class lm(model):
             parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
+            seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
             **kwargs: Additional arguments to ``easystats::model_parameters()``
 
         Returns:
@@ -108,13 +106,14 @@ class lm(model):
             **kwargs,
         )
         if conf_method == "boot":
+            if seed is not None:
+                set_seed(seed)
             self._bootstrap(
                 nboot,
                 save_boots,
                 parallel=parallel,
                 ncpus=ncpus,
                 conf_type=conf_type,
-                exponentiate=self._fit_kwargs["exponentiate"],
             )
         if summary:
             return self.summary()
