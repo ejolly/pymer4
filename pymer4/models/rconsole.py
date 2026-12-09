@@ -1,4 +1,4 @@
-"""Capture of R's console output, shared by the legacy and unified model classes."""
+"""Capture of R's console output for the model classes."""
 
 import rpy2.robjects as ro
 from rpy2.rinterface_lib import callbacks
