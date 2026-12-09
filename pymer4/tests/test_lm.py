@@ -110,10 +110,10 @@ def test_model_comparison(credit):
     full_model = lm("Balance ~ Income", data=credit)
 
     # Model comparison will automatically call .fit()
-    out = compare(null_model, full_model)
+    out = compare(null_model, full_model, pretty=True)
     assert isinstance(out, GT)
 
-    table = compare(null_model, full_model, as_dataframe=True)
+    table = compare(null_model, full_model)
     assert isinstance(table, DataFrame)
 
     # And handle cases where some models are fit and others aren't
@@ -121,7 +121,7 @@ def test_model_comparison(credit):
     full_model = lm("Balance ~ Income", data=credit)
     full_model.fit()
 
-    out = compare(null_model, full_model)
+    out = compare(null_model, full_model, pretty=True)
     assert isinstance(out, GT)
 
     # Or fit via different methods
@@ -130,7 +130,7 @@ def test_model_comparison(credit):
     null_model.fit()
     full_model.fit(conf_method="boot")
 
-    out = compare(null_model, full_model, as_dataframe=True)
+    out = compare(null_model, full_model)
     assert isinstance(out, DataFrame)
 
 

@@ -22,11 +22,14 @@ def save_model(model, filepath, **kwargs):
 
     Raises:
         IOError: if filepath does not end with .joblib
+        ValueError: if the model has not been fit; nothing is written
     """
 
     filepath = str(filepath)
     if not filepath.endswith(".joblib"):
         raise IOError("filepath must end with .joblib")
+    if model.r_model is None:
+        raise ValueError("You must .fit() the model before calling save_model()")
 
     rds_file = filepath.replace(".joblib", ".rds")
 

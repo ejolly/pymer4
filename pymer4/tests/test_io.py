@@ -1,4 +1,5 @@
-from pymer4.models import glm, lmer
+import pytest
+from pymer4.models import glm, lm, lmer
 from pymer4.io import load_model, save_model
 
 
@@ -34,3 +35,9 @@ def test_saveload_lm_model(sleep, tmp_path):
 
     m = load_model(output_file)
     assert m.result_fit.equals(model.result_fit)
+
+
+def test_save_unfitted_raises_before_writing(tmp_path, sleep):
+    with pytest.raises(ValueError, match="fit"):
+        save_model(lm("Reaction ~ Days", data=sleep), str(tmp_path / "m.joblib"))
+    assert list(tmp_path.iterdir()) == []

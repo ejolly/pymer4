@@ -50,7 +50,7 @@ def test_logistic_regression(titanic):
     # Compare GLMs using LRT instead of F-test which is the default
     c = glm("survived ~ 1", data=titanic, family="binomial")
     a = glm("survived ~ fare", data=titanic, family="binomial")
-    out = compare(c, a, as_dataframe=True, test="LRT")
+    out = compare(c, a, test="LRT")
     assert "Pr(>Chi)" in out.columns
 
 

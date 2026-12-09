@@ -612,7 +612,7 @@ def anova_table(model, decimals=2):
     return table
 
 
-def compare_anova_table(result, *models, decimals=2):
+def compare_anova_table(result, *models, decimals=2, note=None):
     """
     Create a table comparing models, as returned by ``compare()``.
 
@@ -620,6 +620,7 @@ def compare_anova_table(result, *models, decimals=2):
         result (DataFrame): model-comparison table from R's ``anova()`` with ``AIC``, ``BIC`` and ``logLik`` columns; its last column must be the p-value
         *models (pymer4 model): the compared models, in order; used to label each row
         decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
+        note (str | None, optional): a line to add below the model formulas, e.g. which fits were compared. Defaults to None.
 
     Returns:
         GT: great_tables model-comparison table
@@ -627,16 +628,13 @@ def compare_anova_table(result, *models, decimals=2):
     subtitle = ""
     for i, m in enumerate(models):
         formula = m.formula.replace("*", "\\*")
-        if m.family:
-            if hasattr(m, "varying_offsets"):
-                subtitle += f"Model {i + 1}: glmer({formula})   \n"
-            else:
-                subtitle += f"Model {i + 1}: glm({formula})   \n"
-        else:
-            if hasattr(m, "varying_offsets"):
-                subtitle += f"Model {i + 1}: lmer({formula})   \n"
-            else:
-                subtitle += f"Model {i + 1}: lm({formula})   \n"
+        kind = ("g" if m.family else "") + (
+            "lmer" if hasattr(m, "varying_offsets") else "lm"
+        )
+        subtitle += f"Model {i + 1}: {kind}({formula})   \n"
+    if note:
+        text = note.removeprefix("pymer4: ").strip()
+        subtitle += text[0].upper() + text[1:] + "  \n"
 
     subtitle = md(subtitle)
     # NOTE: we use the last column because depending on the test type the name changes

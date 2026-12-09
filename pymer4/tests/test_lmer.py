@@ -1,4 +1,5 @@
 import polars as pl
+from polars.testing import assert_frame_equal
 import numpy as np
 from pymer4.models import lmer, lm, compare
 from great_tables import GT
@@ -231,32 +232,32 @@ def test_model_comparison(sleep):
     assert not slope_only.fitted
 
     # Unfit models will be auto-fit
-    out = compare(intercept_only, slope_only)
+    out = compare(intercept_only, slope_only, pretty=True)
     assert isinstance(out, GT)
     assert intercept_only.fitted
     assert slope_only.fitted
 
     # Multiple calls will not refit
-    out = compare(intercept_only, slope_only, as_dataframe=True)
+    out = compare(intercept_only, slope_only)
 
     # Works if models are fit manually before-hand
     intercept_only = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
     slope_only = lmer("Reaction ~ Days + (0 + Days | Subject)", data=sleep)
     intercept_only.fit()
     slope_only.fit()
-    out2 = compare(intercept_only, slope_only, as_dataframe=True)
+    out2 = compare(intercept_only, slope_only)
     assert out.equals(out2)
 
     # Or if some models are fit and others arent
     intercept_only = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
     intercept_only.fit()
     slope_only = lmer("Reaction ~ Days + (0 + Days | Subject)", data=sleep)
-    out2 = compare(intercept_only, slope_only, as_dataframe=True)
+    out2 = compare(intercept_only, slope_only)
 
     # Or if models are fit via different methods
     intercept_only.fit()
     slope_only.fit(conf_method="boot", nboot=100)
-    out3 = compare(intercept_only, slope_only, as_dataframe=True)
+    out3 = compare(intercept_only, slope_only)
     assert out.equals(out3)
 
     # We can't compute p-vals if models have same number of params
@@ -266,19 +267,19 @@ def test_model_comparison(sleep):
 
     # Compare 3 models
     both = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
-    out4 = compare(intercept_only, slope_only, both, as_dataframe=True)
+    out4 = compare(intercept_only, slope_only, both)
     assert out4.shape == (3, 8)
 
     # Compare to OLS via LRT
     ols = lm("Reaction ~ Days", data=sleep)
-    assert "F" not in compare(both, ols, as_dataframe=True).columns
+    assert "F" not in compare(both, ols).columns
     # We can' use LRT with any non lmm models
-    assert "F" not in compare(both, ols, as_dataframe=True, test="F").columns
+    assert "F" not in compare(both, ols, test="F").columns
 
     # But we can when comparing lm/glm models
     ols2 = lm("Reaction ~ 1", data=sleep)
-    assert "F" in compare(ols, ols2, as_dataframe=True).columns
-    assert "F" not in compare(ols, ols2, as_dataframe=True, test="LRT").columns
+    assert "F" in compare(ols, ols2).columns
+    assert "F" not in compare(ols, ols2, test="LRT").columns
 
 
 def test_predict_simulate(sleep):
@@ -398,20 +399,20 @@ def test_compare_reports_r_fit_statistics(sleep):
 
     # lme4 refits REML models with ML; AIC, BIC and logLik come from those refits
     expected = anova(intercept_only.r_model, both.r_model)
-    out = compare(intercept_only, both, as_dataframe=True)
+    out = compare(intercept_only, both, refit=True)
     for name in ["AIC", "BIC", "logLik", "npar", "Chisq"]:
         assert np.allclose(
             out[name].to_numpy(), expected[name].to_numpy(), equal_nan=True
         )
     # lme4 orders models by number of parameters, whatever order they are given in
-    assert compare(both, intercept_only, as_dataframe=True).equals(out)
+    assert compare(both, intercept_only, refit=True).equals(out)
 
 
 def test_compare_mixed_and_ols_in_any_order(sleep):
     both = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     ols = lm("Reaction ~ Days", data=sleep)
-    ols_first = compare(ols, both, as_dataframe=True)
-    assert ols_first.equals(compare(both, ols, as_dataframe=True))
+    ols_first = compare(ols, both)
+    assert ols_first.equals(compare(both, ols))
     assert ols_first["npar"].to_list() == [3, 6]
 
 
@@ -427,8 +428,7 @@ def test_emmeans_default_leaves_adjustment_to_emmeans(penguins):
 
 
 def test_fit_passes_predict_only_arguments_it_uses(sleep):
-    # lme4's predict() warns about unused arguments; R prints the pending
-    # warning during the next call, here the bootstrap
+    # lme4's predict() warns about unused arguments it is passed
     m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     m.fit(conf_method="boot", nboot=10, verbose=False)
     assert not any("unused arguments" in msg for msg in m.r_console)
@@ -465,3 +465,66 @@ def test_contrasts_code_random_effects(r_table, sleep):
     assert m.ranef.columns == expected.columns
     for column in expected.columns[1:]:
         assert m.ranef[column].to_list() == pytest.approx(expected[column].to_list())
+
+
+# Same fixed effects, different random effects
+SAME_FIXED = ("Reaction ~ Days + (1 | Subject)", "Reaction ~ Days + (Days | Subject)")
+
+
+@pytest.mark.parametrize(
+    "small, big, refit, r_refit",
+    [
+        (*SAME_FIXED, "auto", "FALSE"),
+        (
+            "Reaction ~ 1 + (1 | Subject)",
+            "Reaction ~ Days + (1 | Subject)",
+            "auto",
+            "TRUE",
+        ),
+        (*SAME_FIXED, True, "TRUE"),
+        (
+            "Reaction ~ 1 + (1 | Subject)",
+            "Reaction ~ Days + (1 | Subject)",
+            False,
+            "FALSE",
+        ),
+    ],
+    ids=["auto-same-fixed", "auto-different-fixed", "refit-true", "refit-false"],
+)
+def test_compare_refit_matches_r(r_table, sleep, small, big, refit, r_refit):
+    out = compare(lmer(small, data=sleep), lmer(big, data=sleep), refit=refit)
+    expected = r_table(
+        f"""
+        m1 <- lmerTest::lmer({small}, d)
+        m2 <- lmerTest::lmer({big}, d)
+        as.data.frame(anova(m1, m2, refit = {r_refit}))
+        """,
+        d=sleep,
+    )
+    assert_frame_equal(
+        out.cast(pl.Float64),
+        expected.select(out.columns).cast(pl.Float64),
+        check_exact=False,
+    )
+
+
+def test_compare_reports_reml_comparison(sleep):
+    a = lmer(SAME_FIXED[0], data=sleep)
+    a.fit(verbose=False)
+    b = lmer(SAME_FIXED[1], data=sleep)
+    b.fit(verbose=False)
+    compare(a, b)
+    assert any(line.startswith("pymer4:") and "REML" in line for line in a.r_console)
+
+
+def test_compare_logs_to_first_model(sleep):
+    a = lmer("Reaction ~ 1 + (1 | Subject)", data=sleep)
+    a.fit(verbose=False)
+    b = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
+    b.fit(verbose=False)
+    # The last model to call R before compare()
+    other = lm("Reaction ~ Days", data=sleep)
+    other.fit(verbose=False)
+    compare(a, b)
+    assert any("refitting model(s) with ML" in line for line in a.r_console)
+    assert other.r_console == []

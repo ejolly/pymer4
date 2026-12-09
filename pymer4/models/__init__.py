@@ -7,7 +7,7 @@ from polars import col, when
 from polars import selectors as cs
 from rpy2.robjects.packages import importr
 
-from ..tidystats.stats import anova
+from ..tidystats.stats import anova, model_matrix
 from ..tidystats.tables import compare_anova_table
 from .glm import glm
 from .glmer import glmer
@@ -17,6 +17,12 @@ from .skmer import skmer
 
 lib_base = importr("base")
 lib_stats = importr("stats")
+lib_lme4 = importr("lme4")
+
+REML_NOTE = (
+    "pymer4: compared the REML fits (anova(refit = FALSE)): every model is a "
+    "REML fit with the same fixed effects\n"
+)
 
 __all__ = ["lm", "glm", "lmer", "glmer", "skmer", "compare"]
 
@@ -26,17 +32,39 @@ def _n_params(m):
     return lib_base.attr(lib_stats.logLik(m.r_model), "df")[0]
 
 
-def compare(*models, as_dataframe=False, test="auto"):
-    """Compare 2 or more models using an F-test or Likelihood-Ratio-Test. Uses the `anova <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_ function in R.
+def _is_mixed(m):
+    """Whether a model has random effects"""
+    return isinstance(m, (lmer, glmer))
+
+
+def _reml_fits_of_same_fixed_effects(models):
+    """Whether every model is a mixed model fit by REML with the same fixed-effects
+    design matrix (``model.matrix()``: same columns, coding and rows)"""
+    if not all(_is_mixed(m) for m in models):
+        return False
+    if not all(lib_lme4.isREML(m.r_model)[0] for m in models):
+        return False
+    first = model_matrix(models[0].r_model, unique=False)
+    return all(model_matrix(m.r_model, unique=False).equals(first) for m in models[1:])
+
+
+def compare(*models, pretty=False, test="auto", refit="auto"):
+    """Compare 2 or more models using an F-test or Likelihood-Ratio-Test. Uses the `anova <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_ function in R, `lme4::anova.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/anova.merMod>`_ for mixed models.
 
     Args:
         *models (pymer4.models): models to compare; unfitted or bootstrapped models are refit first
-        as_dataframe (bool, optional): Return a dataframe instead of a table. Defaults to False.
-        test (str, optional): Test to use for comparing lm/glm models, e.g. 'F' or 'LRT'. Defaults to 'auto', which is 'F' unless any model is an lmer/glmer model, in which case lme4 performs the comparison using a likelihood-ratio test, refits REML models with ML and reports AIC, BIC and log-likelihood from those refits, and orders models by their number of parameters
+        pretty (bool, optional): Return a great_tables table instead of a polars DataFrame. Defaults to False.
+        test (str, optional): Test to use for comparing lm/glm models, e.g. 'F' or 'LRT'. Defaults to 'auto', which is 'F' unless any model is an lmer/glmer model, in which case lme4 performs the comparison using a likelihood-ratio test, reports AIC, BIC and log-likelihood itself, and orders models by their number of parameters
+        refit (str | bool, optional): Whether lme4 refits REML fits of mixed models with ML before comparing them, passed to ``anova(refit=)``. ``"auto"`` (default) compares the REML fits when every model is a mixed model fit by REML and all share the same ``model.matrix()``, as when comparing random-effect structures. Otherwise it refits with ML. When ``"auto"`` compares the REML fits, a note says so in the first model's ``r_console`` and in the table's subtitle. ``True`` or ``False`` overrides ``"auto"`` and adds no note. Ignored when no model is mixed
 
     Returns:
-        result (polars.DataFrame or GreatTables): A dataframe with the model comparison results
+        result (polars.DataFrame or GreatTables): the model-comparison table
+
+    Raises:
+        ValueError: if ``refit`` is not ``"auto"``, ``True`` or ``False``
     """
+    if refit not in ("auto", True, False):
+        raise ValueError(f"refit must be 'auto', True or False, not {refit!r}")
 
     # Refit if any models are not fit or were fit via different methods
     if not all(m.fitted for m in models) or any(
@@ -46,21 +74,30 @@ def compare(*models, as_dataframe=False, test="auto"):
             # Drop augmented columns
             m.data = m.data.select(m._data_cols)
             m.fit()
-    is_mixed = [isinstance(m, (lmer, glmer)) for m in models]
+    # R's messages from anova(), e.g. lme4 refitting with ML, go to the first model
+    models[0]._route_r_output()
+    is_mixed = [_is_mixed(m) for m in models]
     if test == "auto":
         test = "LRT" if any(is_mixed) else "F"
 
+    note = None
     if any(is_mixed):
+        if refit == "auto":
+            refit = not _reml_fits_of_same_fixed_effects(models)
+            if not refit:
+                note = REML_NOTE
+                models[0].r_console.append(note)
         # lme4's anova() only runs when a mixed model is the first argument. It
-        # calculates AIC, BIC and logLik itself (refitting REML models with ML) and
-        # sorts rows by number of parameters, keeping ties in argument order
+        # calculates AIC, BIC and logLik itself (from ML refits of REML models
+        # unless refit=False) and sorts rows by number of parameters, keeping
+        # ties in argument order
         first_mixed = is_mixed.index(True)
         models = [
             models[first_mixed],
             *models[:first_mixed],
             *models[first_mixed + 1 :],
         ]
-        out = anova(*models, test=test)
+        out = anova(*models, test=test, refit=refit)
         models = sorted(models, key=_n_params)
     else:
         out = anova(*models, test=test)
@@ -78,4 +115,4 @@ def compare(*models, as_dataframe=False, test="auto"):
         when(col(pcol).lt(0.0)).then(None).otherwise(col(pcol)).alias(pcol).cast(float)
     )
 
-    return out if as_dataframe else compare_anova_table(out, *models)
+    return compare_anova_table(out, *models, note=note) if pretty else out
