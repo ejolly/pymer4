@@ -17,6 +17,7 @@ pymer4 is a wrapper. Python turns a request into arguments for an R function and
 - **Tests compare with R.** A result is tested against the direct R call, not a hand calculation. Removed code is deleted with its tests; no tests that something is absent.
 - **Exceptions are Eshin's, and listed here:**
   - Mixed-model df are always Satterthwaite at any sample size (`lmer.df = "satterthwaite"`, `lmerTest.limit = Inf`).
+  - `compare()` of mixed models defaults to `refit="auto"`: it compares the REML fits (`anova(refit = FALSE)`) when every model is a REML fit with the same `model.matrix()`, as when comparing random-effect structures, and otherwise lets lme4 refit with ML. R's default is always `refit = TRUE`.
 
 What pymer4 owns is the Python surface: method names, polars conversion and column naming.
 

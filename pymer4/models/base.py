@@ -97,16 +97,24 @@ def enable_logging(func=None, *, keep_log=False):
 
     @wraps(func)
     def wrapper(self, *args, **kwargs):
+        verbose = kwargs.get("verbose", True)
+        if not accepts_verbose:
+            kwargs.pop("verbose", None)
+        # A decorated method called by another, e.g. lmer.fit() calling
+        # model.fit(), leaves capturing and printing to the outer call
+        if getattr(self, "_logging_active", False):
+            return func(self, *args, **kwargs)
         if keep_log:
             self._route_r_output()
         else:
             self._capture_r_output()
         log = self.r_console
         n_before = len(log)
-        verbose = kwargs.get("verbose", True)
-        if not accepts_verbose:
-            kwargs.pop("verbose", None)
-        result = func(self, *args, **kwargs)
+        self._logging_active = True
+        try:
+            result = func(self, *args, **kwargs)
+        finally:
+            self._logging_active = False
         # a fit() inside func replaces the log; then every message in it is new
         if self.r_console is log:
             new_messages = self.r_console[n_before:]

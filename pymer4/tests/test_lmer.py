@@ -528,3 +528,10 @@ def test_compare_logs_to_first_model(sleep):
     compare(a, b)
     assert any("refitting model(s) with ML" in line for line in a.r_console)
     assert other.r_console == []
+
+
+def test_fit_prints_r_messages_once(cake, capsys):
+    # fit() methods call their parent's fit(), each decorated with enable_logging
+    m = lmer(MAXIMAL_CAKE, data=cake)
+    m.fit()
+    assert capsys.readouterr().out.count("R messages:") == 1
