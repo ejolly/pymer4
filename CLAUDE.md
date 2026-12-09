@@ -38,18 +38,20 @@ Pixi manages both Python and R (conda-forge) dependencies; everything is configu
 pixi run ok              # gate: lint + tests; run before calling work done
 pixi run lint            # ruff check (CI runs this)
 pixi run lint-fix        # ruff check --fix && ruff format
-pixi run tests           # full suite: pytest pymer4/tests/
+pixi run tests           # pytest pymer4/tests/, skipping tests marked slow (bootstrap, profile)
+pixi run tests-all       # full suite, slow tests included (CI runs this)
 pixi run test <pattern>  # pytest pymer4/tests -k '<pattern>'
 pixi run tests-failed    # rerun last failures
 pixi run test-install    # sanity check: R home, required R libs, one lm fit
 pixi run docs-build      # jupyter-book build docs/ (notebooks are rendered, not executed)
+pixi run docs-execute    # re-run the docs notebooks in place and save their outputs
 pixi run build-pip       # sdist + wheel into dist/
 pixi run build           # conda-build ./conda
 ```
 
 Single file/test: `pixi run pytest pymer4/tests/test_lmer.py::test_name`. Ad-hoc scripts: `pixi run python ...`.
 
-CI (`.github/workflows/pixi.yml`) runs lint → test-install → tests → docs-build → pip/conda builds on pushes/PRs to `main`. The docs build does not execute notebooks (`execute_notebooks: 'off'` in `docs/_config.yml`); it renders their saved outputs, so notebooks must be re-run by hand when the API they use changes.
+CI (`.github/workflows/pixi.yml`) runs lint → test-install → tests-all → docs-build → pip/conda builds on pushes/PRs to `main`. The docs build does not execute notebooks (`execute_notebooks: 'off'` in `docs/_config.yml`); it renders their saved outputs, so notebooks must be re-run (`pixi run docs-execute`) when the API they use changes.
 
 Add dependencies with `pixi add <pkg>` (conda-forge, incl. `r-*` packages) or `pixi add --feature dev <pkg>`. The conda recipe (`conda/meta.yaml`) reads its runtime requirements from `[tool.pixi.dependencies]`, so version bounds there also constrain what users get from conda. Required R packages are also listed in `pymer4/config.py:check_rlibs`.
 

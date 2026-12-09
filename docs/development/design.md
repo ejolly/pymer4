@@ -25,7 +25,7 @@ Calling `.fit()` on a model goes through the following sequence of steps with ma
 2. `._get_design()` to save the model's design-matrix
 3. `._get_params()` to estimate fixed-effects terms using `parameters::model_parameters()` with satterthwaite degrees-of-freedom for `lmer()` models
 4. `._get_fit_stats()` to get quality-of-fit estimates using `broom/broom.mixed::glance()` 
-5. `._get_fits_resids()` to add columns to `.data` using `broom/broom.mixed::augment()`, with predictions (`'.fitted'`) values coming from a model's `.predict()` method to support `type_predict = 'response'`
+5. `._get_fits_resids()` to add columns to `.data` using `broom/broom.mixed::augment()`, as R returns them; `'.fitted'` is on the link scale for `glm()` and `glmer()` models
 
 To create new model classes, it's preferable to inherit from one of the existing models and define a new `.fit()` method that calls `super().fit(*args, **kwargs)` plus extra code.
 
@@ -76,9 +76,11 @@ This will automatically setup all the project dependencies in an isolated enviro
 | Pixi Command |  Description |
 |--------------|------------------|
 | `pixi run ok` | Runs `lint` and `tests`. Use before opening a pull request |
-| `pixi run tests` | Runs the full test-suite with `pytest` |
+| `pixi run tests` | Runs the test-suite with `pytest`, skipping slow bootstrap and profile tests |
+| `pixi run tests-all` | Runs the full test-suite, slow tests included; CI runs this |
 | `pixi run lint` | Runs `ruff` to check for errors and formatting issues |
 | `pixi run lint-fix` | Runs `ruff` fix errors and formatting issues, rewriting files |
+| `pixi run docs-execute` | Re-runs the docs notebooks in place and saves their outputs; `docs-build` only renders saved outputs |
 | `pixi run docs-build` | Builds the documentation |
 | `pixi run docs-preview` | Open built docs in the browser |
 | `pixi run docs-clean` | Removes any built documentation (good for weird caching errors) |

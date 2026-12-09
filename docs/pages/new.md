@@ -6,18 +6,42 @@
 
 ### New
 
-- `.summary(show_odds=True)` on `glm` and `glmer` models shows estimates exponentiated by R's `parameters::model_parameters()`, e.g. odds ratios for logistic models
+- `.summary(exponentiate=True)` on `glm` and `glmer` models shows estimates exponentiated by R's `parameters::model_parameters()`, e.g. odds ratios for logistic models
 - `lm` and `glm` bootstrap confidence intervals come from R's `boot::boot.ci()`, and `conf_type` accepts `"perc"`, `"basic"`, `"norm"`, and `"bca"`
 - formulas with matrix-valued terms such as `scale(x)`, `poly(x, 2)`, and `splines::ns(x, 2)` now fit; `.data` gets one column per matrix column, e.g. `poly(x, 2)_1`, `poly(x, 2)_2`
 - `tidystats.boot()` bootstraps any model type: `tidystats.boot_lm()` (case resampling with `boot::boot()`) for `lm` and `glm`, `tidystats.bootMer()` for `lmer` and `glmer`
+- `offset` accepts a column name, list or array, as `weights` does, and is stored on `.offset`
+- `.fit(conf_method="boot", seed=...)` seeds R's random number generator with `set.seed()` before bootstrapping, so intervals are reproducible
+- `tidystats.set_seed()` and `tidystats.ngrps()` wrap R's `set.seed()` and `lme4::ngrps()`
+- `tidystats.varcorr()`, `findbars()`, `get_predicted()`, `bootMer_ranef()`, `set_codings()` and `matrix_rank()` wrap `lme4::VarCorr()`, `reformulas::findbars()`, `insight::get_predicted()`, `lme4::bootMer()` over `lme4::ranef()`, `contrasts<-` and `qr()$rank`
+- formulas accept `center(x)`, which subtracts the mean. As with `scale()`, `predict()` on new data reuses the training mean
+- `.jointtest()` computes the ANOVA table and stores it in `.result_anova`. `.anova()` is an alias for `.jointtest()`, and `.result_jointtest` for `.result_anova`
+- new names for model results: `.diagnostics` (fit statistics), `.varying_params` (each group's coefficients), `.varying_offsets` (each group's random effects), `.varying_spread_corr` (random-effect SDs and correlations) and `.effects` (marginal estimates). The old names `.result_fit_stats`, `.fixef`, `.ranef`, `.ranef_var` and `.result_emmeans` still work
+- `pymer4.simulation` simulates datasets from a design, for teaching and power analysis. See the [simulation tutorial](../tutorials/05_simulation.ipynb)
 
 ### Changes
 
 - `.emmeans()` defaults to `p_adjust='auto'`, which leaves the adjustment to `emmeans`: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons. In 0.9.3 everything used Sidak, so marginal-mean intervals are now narrower and pairwise p-values slightly smaller
 - `.vif()` uses R's `performance::check_collinearity()`. A factor gets one row with its generalized VIF (as `car::vif()` reports) instead of one row per level. A model with one term raises a `ValueError`
 - `lmer.fit()` no longer accepts `conf_method="kenward"` or `"kr"`; mixed models use Satterthwaite degrees of freedom throughout
-- columns `.fit()` adds to `.data` keep R's leading dot (`.fitted`, `.resid`, `.hat`, `.cooksd`, `.std_resid`, ...), so they never overwrite data columns; previously they were named `fitted`, `resid`, etc., `fitted` replaced any data column with that name, and the others were skipped when a data column already had their name. All `tidystats` functions keep a leading dot in R column names
+- columns `.fit()` adds to `.data` keep R's leading dot (`.fitted`, `.resid`, `.hat`, `.cooksd`, `.std_resid`, ...), so they never overwrite data columns. They were previously named `fitted`, `resid`, etc.: `fitted` replaced any data column with that name, and the others were skipped when a data column already had their name. All `tidystats` functions keep a leading dot in R column names
 - `lm` and `glm` percentile bootstrap intervals shift slightly because `boot::boot.ci()` interpolates between order statistics
+- the `.fitted` column `.fit()` adds to `.data` is now R's `augment()` value for every model. For `glm` and `glmer` that is the link scale (e.g. log-odds), not the response scale. `glm.fit()` and `glmer.fit()` no longer accept `type_predict`; use `.predict(data, type_predict="response")` for response-scale predictions
+- data with column names starting with `.` raises a `ValueError` naming those columns, because the columns `.fit()` adds from R start with `.`
+- `save_model()` raises a `ValueError` for an unfitted model before writing any file
+- `.set_contrasts()` sets each coding on its data column, as R's `contrasts(d$g) <- ...` does, so `lmer` and `glmer` random-effect terms use it too. They previously kept treatment coding. Fixed-effect estimates and tests are unchanged. `.ranef`, `.ranef_var` and `.fixef` now report random-effect parameters in the requested coding
+- `.design_matrix` has one row per observation used in the fit; it previously kept only distinct rows
+- `compare()` returns a polars DataFrame. `compare(..., pretty=True)` returns the great_tables table it returned before. `as_dataframe` is gone
+- `compare()` of mixed models takes `refit="auto"`. When every model is fit by REML and all share the same `model.matrix()`, as when comparing random-effect structures, it compares the REML fits with `anova(refit = FALSE)`. Otherwise lme4 refits them with ML first, as before. `refit=True` or `False` overrides this. When it compares the REML fits, a note says so in the first model's log and in the table's subtitle
+- bootstrapping an `lm` or `glm` refits each resample with the model's `terms()`. Data-dependent formula transforms such as `scale(x)` and `poly(x, 2)` keep the values they took on the original data, the same values `predict()` uses. Previously each resample recomputed them, so those coefficients meant something different in every resample. `tidystats.boot_lm()` also returns each coefficient's bootstrap standard error as `std_error`, from `broom::tidy()`
+- a message R repeats within one method call appears once in `r_console`, such as lme4's convergence warning, which lmerTest's Satterthwaite refit emits a second time
+- `glm.fit()` and `glmer.fit()` no longer take `exponentiate`, so `.result_fit`, `.params`, `.fixef`, `.ranef` and `.result_boots` stay on the link scale. For exponentiated estimates, use `.summary(exponentiate=True)`, which also exponentiates bootstrap intervals, or `tidystats.model_params(model.r_model, exponentiate=True)` for R's table with its own non-bootstrap intervals (add `effects="fixed"` for `glmer`). For `.fixef` and `.ranef`, apply `expressions.logit2odds()`. Positional arguments shift by one: `fit(True)` now means `summary=True`
+- `.empredict()` stores its result in `.effects`, replacing any earlier `.emmeans()` result, as `.emmeans()` replaces an earlier `.empredict()` result
+- `summary` is the first argument of `.jointtest()` and of every model's `.fit()`
+- a `glm` or `glmer` model saved by an earlier version after `fit(exponentiate=True)` keeps its exponentiated tables when loaded, but pymer4 now reads them as link-scale values. Refit such models after loading
+- pymer4 sets R's `warn` option to 1 when it is at R's default of 0, so R prints each warning as it occurs and the model whose call raised it logs it
+- `load_dataset()` drops the names `"sleepmissing"` and `"credit-mini"`, which had no data file, and adds lme4's `"cake"` dataset
+- `.link` is now the link R uses, e.g. `"logit"` for a binomial model, not `"default"`. Summaries show it
 
 ### Fixes
 
@@ -25,11 +49,15 @@
 - `lm.fit()` and `glm.fit()` pass `parallel`, `ncpus`, and `conf_type` to the bootstrap instead of silently ignoring them
 - bootstrapping a weighted `lm` or `glm` resamples the weights with their rows; replicates previously kept them in their original order
 - bootstrapping an `lm` or `glm` with an aliased coefficient no longer fails
-- with `exponentiate=True`, `glm` and `glmer` bootstrap intervals are on the same scale as the estimates
-- `compare()` reports AIC, BIC, and log-likelihood from the ML refits that R compares, on the correct rows for any argument order. It also accepts `lm`/`glm` and `lmer`/`glmer` models mixed in any order
+- `.summary(exponentiate=True)` after a bootstrap fit exponentiates the bootstrap intervals, so they match the estimates' scale
+- `compare()` of mixed models reports AIC, BIC, and log-likelihood from the fits R compares (ML refits, or the REML fits when `refit` says so), on the correct rows for any argument order. It also accepts `lm`/`glm` and `lmer`/`glmer` models mixed in any order
 - `tidystats.simulate()` works for `glm` models
+- `lmer.diagnostics` fills `AICc`, `ICC`, `R2_conditional`, `R2_marginal`, and `RMSE` for REML fits; they were missing because pymer4 asked `performance::model_performance()` for ML statistics
+- `compare()` stores R's messages, such as lme4's refit with ML, in the first model's log instead of whichever model last called R
+- a data column named `_row` no longer breaks `.fit()`
+- `.summary()` of a gaussian-family `glm` or `glmer` model no longer fails; its table labels the t statistics it reports
 - fitting an `lmer` model no longer leaves R warnings about unused arguments in its log, which appeared after the next R call, e.g. bootstrapping
-- `show_odds=True` in summary tables no longer raises `AttributeError`
+- the `show_odds` argument of `summary_glm_table()` and `summary_glmm_table()` raised `AttributeError`; it is now `exponentiate` and works
 - `tidystats` functions convert pymer4 models passed as keyword arguments, and lists of booleans become R logical vectors
 - `tidystats.fixef()` and `ranef()` accept pymer4 models, and the functions in `tidystats.multimodel` raise a clear `TypeError` for unsupported inputs
 - R messages go to the `r_console` of the model whose method is running, instead of the most recently created model; `anova(verbose=False)` no longer raises
@@ -37,7 +65,9 @@
 
 ### Development
 
-- declare `r-boot` as a dependency; `check_rlibs()` checks every R package pymer4 calls
+- declare `r-boot` and `r-reformulas` as dependencies; `check_rlibs()` checks every R package pymer4 calls
+- bootstrap and profile tests are marked `slow`: `pixi run tests` skips them and `pixi run tests-all` (CI) runs everything
+- `pixi run docs-execute` re-runs the docs notebooks in place
 
 ## 0.9.3 (Dec '26)
 

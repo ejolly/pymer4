@@ -13,7 +13,7 @@ GLMMs generalize LMMs like GLMs generalize LMs. They are well suited for non-ind
 
 Like LMMs they are particularly useful in situations when observations are non-independent (e.g. repeated-measures designs, hierarchical data, panel-data, time-series, clustered data). To account for this GLMMs estimate additional *random-effects* estimates that reflect how a cluster of observations deviates from fixed effects estimates (e.g. random-intercepts and/or random-slopes)
 
-For some models like mixed logistic-regression, it can be helpful to use `.fit(exponentiate=True)` to transform estimates to the odds scale to aid interpretability. By default the `'.fitted'` column in `model.data` and the output of `model.predict()` uses `type_predict = 'response'` so that model predictions are on the *response* scale, i.e. probabilities for mixed logistic-regression.
+For models like mixed logistic-regression, `.summary(exponentiate=True)` shows fixed-effect estimates on the odds scale, which are often easier to interpret. The model's tables, random effects included, stay on the link scale. The `'.fitted'` column in `model.data` is R's `augment()` value on the *link* scale, i.e. log-odds for mixed logistic-regression. `model.predict()` defaults to `type_predict = 'response'`, so its predictions are on the *response* scale, i.e. probabilities for mixed logistic-regression.
 
 Models are estimated with [`lme4::glmer()`](https://www.rdocumentation.org/packages/lme4/topics/glmer), which approximates the likelihood using the Laplace approximation by default. For models with a single random intercept you can use adaptive Gauss-Hermite quadrature instead by passing `nAGQ` when creating the model, e.g. `glmer(..., nAGQ=10)`.
 
@@ -29,8 +29,10 @@ titanic = load_dataset('titanic')
 # by estimating a random intercept per level of pclass
 log_reg = glmer('survived ~ fare + (1|pclass)', family='binomial', data=titanic)
 
-# See parameter estimates on odds scale
-log_reg.fit(exponentiate=True)
+log_reg.fit()
+
+# See fixed-effect estimates on odds scale
+log_reg.summary(exponentiate=True)
 
 # Profile-likelihood confidence intervals
 log_reg.fit(conf_method='profile')

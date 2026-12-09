@@ -11,7 +11,7 @@ Check out the [linear regression](../../tutorials/01_lm.ipynb) and [GLMs tutoria
 
 GLMs are useful for estimating models with non-gaussian outcome variables. These include models like logistic regression for binary data and poisson regression for count data that are controlled using the `family` and `link` arguments when initializing a model along with a formula and data. 
 
-For some models like logistic regression, it can be helpful to use `.fit(exponentiate=True)` to transform estimates to the odds scale to aid interpretability. By default the `'.fitted'` column in `model.data` and the output of `model.predict()` uses `type_predict = 'response'` so that model predictions are on the *response* scale, i.e. probabilities for logistic regression.
+For models like logistic regression, `.summary(exponentiate=True)` shows estimates on the odds scale, which are often easier to interpret. The model's tables stay on the link scale. The `'.fitted'` column in `model.data` is R's `augment()` value on the *link* scale, i.e. log-odds for logistic regression. `model.predict()` defaults to `type_predict = 'response'`, so its predictions are on the *response* scale, i.e. probabilities for logistic regression.
 
 ```python
 from pymer4 import load_dataset
@@ -22,8 +22,10 @@ titanic = load_dataset('titanic')
 # Logistic regression with logit link
 log_reg = glm('survived ~ fare', family='binomial', data=titanic)
 
+log_reg.fit()
+
 # See parameter estimates on odds scale
-log_reg.fit(exponentiate=True)
+log_reg.summary(exponentiate=True)
 
 # Logistic regression with probit link
 probit_reg = glm('survived ~ fare', family='binomial', link='probit', data=titanic)
