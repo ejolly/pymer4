@@ -498,6 +498,20 @@ def test_formula_call_discarding_declaration_raises(
             m.fit()
 
 
+def test_data_is_users_data(sleep_g):
+    m = lmer("Reaction ~ scale(Days) + g + (1 | Subject)", data=sleep_g)
+    m.set_factors({"g": ["c", "a", "b"]})
+    m.set_contrasts({"g": "contr.sum"})
+    m.fit()
+    first_params = m.params
+    m.fit()
+    added = [c for c in m.data.columns if c not in sleep_g.columns]
+    assert ".fitted" in added
+    assert all(c.startswith(".") for c in added)
+    assert m.data.select(sleep_g.columns).equals(sleep_g)
+    assert m.params.equals(first_params)
+
+
 # Same fixed effects, different random effects
 SAME_FIXED = ("Reaction ~ Days + (1 | Subject)", "Reaction ~ Days + (Days | Subject)")
 

@@ -92,7 +92,8 @@ class lmer(model):
 
         lme4 accepts a plain list of control options for ``lmer()`` but not ``glmer()``, so build it with ``lmerControl()`` or ``glmerControl()`` for both.
         """
-        control = self._init_kwargs.get("control")
+        # Models saved before 0.9.3 have no _init_kwargs; super() raises for them
+        control = getattr(self, "_init_kwargs", {}).get("control")
         if isinstance(control, dict):
             make_control = lmer_control if self.family is None else glmer_control
             self._init_kwargs["control"] = make_control(**control)

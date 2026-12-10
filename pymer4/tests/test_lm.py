@@ -636,9 +636,6 @@ def test_matrix_terms_fit(mtcars):
     )
     assert m.result_fit["term"].to_list() == list(direct.names)
     np.testing.assert_allclose(m.result_fit["estimate"], np.array(direct))
-    assert {"poly(wt, 2)_1", "poly(wt, 2)_2", "scale(hp)", ".fitted"} <= set(
-        m.data.columns
-    )
 
 
 def _r_boot_cis(data, nboot, conf_type):
@@ -821,16 +818,6 @@ def test_offset_column_matches_r(
     assert m.result_fit["estimate"].to_list() == pytest.approx(
         expected["value"].to_list()
     )
-
-
-def test_fit_without_offset_attribute(sleep):
-    # Models saved before offset existed have no .offset attribute
-    m = lm("Reaction ~ Days", data=sleep)
-    m.fit()
-    params = m.params
-    del m.offset
-    m.fit()
-    assert m.params.equals(params)
 
 
 @pytest.mark.slow

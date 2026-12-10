@@ -2,6 +2,7 @@ __all__ = ["save_model", "load_model", "load_dataset"]
 
 import polars as pl
 import os
+import warnings
 from rpy2.robjects.packages import importr
 from joblib import dump, load
 from importlib import resources
@@ -46,6 +47,8 @@ def load_model(filepath):
     """
     Function for loading pymer4 models. A file path ending in .joblib should be provided. The .rds file with the same name written by save_model should be located in the same directory.
 
+    A model saved by a version before 0.10.0 loads for reading only, with a warning. Its results (``.result_fit`` and the others), ``.data`` and ``.r_model`` are as they were saved, but ``.fitted`` is False and ``.fit()`` raises a ``ValueError``. To fit it, or to use methods such as ``.summary()`` and ``.predict()``, create the model again from the original data.
+
     Args:
         filepath (str): full filepath string ending with .joblib
 
@@ -64,6 +67,14 @@ def load_model(filepath):
 
     # Load python object
     model = load(filepath)
+    if "_user_formula" not in model.__dict__:
+        model.fitted = False
+        warnings.warn(
+            "This model was saved by a version of pymer4 before 0.10.0. You can read "
+            "its saved results, e.g. .result_fit, but to fit it or use methods such as "
+            ".summary() and .predict(), create the model again from the original data.",
+            stacklevel=2,
+        )
 
     # Now deal with model object in R if needed
     model.r_model = base.readRDS(rds_file)

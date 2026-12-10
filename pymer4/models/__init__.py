@@ -71,8 +71,6 @@ def compare(*models, pretty=False, test="auto", refit="auto"):
         m.result_boots is not None for m in models
     ):
         for m in models:
-            # Drop augmented columns
-            m.data = m.data.select(m._data_cols)
             m.fit()
     # R's messages from anova(), e.g. lme4 refitting with ML, go to the first model
     models[0]._route_r_output()

@@ -184,11 +184,8 @@ class model(RConsole):
         ValueError: if ``contrasts`` is given; use ``.set_contrasts()`` or ``C()`` in the formula
     """
 
-    # Default for models saved before offset existed, which have no .offset
-    offset = None
-
     # The formula as the user wrote it, which is what R fits. None for models
-    # saved before it existed; _initialize() then uses self.formula.
+    # saved by versions before 0.10.0, which can be read but not fitted.
     _user_formula = None
 
     # What set_factors() and set_contrasts() declared: column name to levels, and
@@ -225,7 +222,6 @@ class model(RConsole):
         self._contrasts = None
         _check_column_names(data)
         self.data = data
-        self._data_cols = data.columns
         self.family = family.capitalize() if family == "gamma" else family
         self.link = link
         self.result_fit = None
@@ -299,6 +295,7 @@ class model(RConsole):
         Args:
             **kwargs: Additional keyword arguments to pass to the R model function
         """
+        formula, data = self._r_formula_and_data()
         if self.weights is not None:
             self._init_kwargs["weights"] = self.weights
         if self.offset is not None:
@@ -306,7 +303,6 @@ class model(RConsole):
         if self.family is not None:
             self._init_kwargs["family"] = self._r_family_link
 
-        formula, data = self._r_formula_and_data()
         check_declarations_kept(
             formula, data, self._factors, self._contrasts, self._is_mixed
         )
@@ -316,11 +312,18 @@ class model(RConsole):
         """The formula and R data.frame that ``fit()`` passes to R.
 
         Levels and codings are set on the columns of R's data, so every term that uses a column, random-effect terms included, uses them.
+
+        Raises:
+            ValueError: if the model was saved by a version before 0.10.0
         """
+        if self._user_formula is None:
+            raise ValueError(
+                "This model was saved by a version of pymer4 before 0.10.0. To fit it or use methods such as .summary() and .predict(), create the model again from the original data."
+            )
         # Columns added by a previous fit are not predictors, e.g. in mpg ~ .
         data = self.data.drop(self._augmented_cols or [], strict=False)
         data = declare_columns(data, self._factors, self._contrasts)
-        return self._user_formula or self.formula, data
+        return self._user_formula, data
 
     def _training_levels(self):
         """Levels of the columns given to ``set_factors()`` or ``set_contrasts()``, as a dict of column name to levels"""
@@ -401,14 +404,12 @@ class model(RConsole):
         )
 
     def _get_fits_resids(self):
-        """Updates `.data` with model predictions and residuals using broom's `augment` function. Added columns keep R's leading dot (``.fitted``, ``.resid``, ...), so they never overwrite data columns. ``.fitted`` is on the link scale for ``glm`` and ``glmer``, as ``augment`` gives it. Rows R dropped because of missing values get nulls."""
+        """Updates `.data` with model predictions and residuals using broom's `augment` function. Only the columns R names with a leading dot (``.fitted``, ``.resid``, ...) are added, so they never overwrite data columns; the rest of what ``augment`` returns is the data R fitted, e.g. ``scale(wt)``. ``.fitted`` is on the link scale for ``glm`` and ``glmer``, as ``augment`` gives it. Rows R dropped because of missing values get nulls."""
         # Remove columns added by a previous fit so they're replaced, not kept
         if self._augmented_cols:
             self.data = self.data.drop(self._augmented_cols, strict=False)
         augmented = augment(self.r_model)
-        self._augmented_cols = [
-            c for c in augmented.columns if c not in self.data.columns
-        ]
+        self._augmented_cols = [c for c in augmented.columns if c.startswith(".")]
 
         # R drops rows with missing values, so augment() only returns rows used in
         # the fit. Match them to rows of .data by row number; dropped rows get nulls
@@ -439,6 +440,9 @@ class model(RConsole):
             nboot (int, optional): number of bootstrap samples; used only by subclasses that bootstrap. Defaults to 1000
             save_boots (bool, optional): whether to save bootstrap samples; used only by subclasses that bootstrap. Defaults to True
             **kwargs: passed to ``model_parameters()``
+
+        Raises:
+            ValueError: if the model was saved by a version before 0.10.0
         """
 
         if "exponentiate" in kwargs:
