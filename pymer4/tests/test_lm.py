@@ -603,6 +603,18 @@ def test_emmeans_default_leaves_adjustment_to_emmeans(poker):
     assert pairwise.equals(tukey)
 
 
+def test_emmeans_formula_factor_matches_r(r_table, mtcars):
+    m = lm("mpg ~ wt + factor(cyl)", data=mtcars)
+    m.fit()
+    means = m.emmeans("cyl")
+    expected = r_table(
+        """means <- emmeans::emmeans(lm(mpg ~ wt + factor(cyl), d), "cyl")
+        as.data.frame(means)[c("emmean", "SE")]""",
+        d=mtcars,
+    )
+    np.testing.assert_allclose(means.select("emmean", "SE"), expected)
+
+
 def test_report_logs_to_its_own_model_not_the_latest_one(mtcars, capsys):
     aliased = mtcars.with_columns((pl.col("wt") * 2).alias("wt2"))
     first = lm("mpg ~ wt + wt2 + hp", data=aliased)

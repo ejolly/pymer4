@@ -10,6 +10,7 @@ from ..tidystats.easystats import (
 )
 from ..tidystats.tables import anova_table
 from ..tidystats.declarations import (
+    _formula_variables,
     _level_labels,
     check_declarations_kept,
     declare_columns,
@@ -27,6 +28,7 @@ import inspect
 import numpy as np
 from functools import wraps
 
+lib_base = importr("base")
 lib_stats = importr("stats")
 
 
@@ -544,6 +546,26 @@ class model(RConsole):
             offset=self.offset,
         )
 
+    def _factor_columns(self):
+        """Columns set with ``.set_factors()``, plus those the fitted model uses as factors in its fixed effects: string and boolean predictors, and columns inside a factor term, e.g. ``cyl`` in ``factor(cyl)``"""
+        fixed_terms = lib_stats.terms(self.r_model, **{"fixed.only": True})
+        response, *predictors = _formula_variables(fixed_terms)
+        # The data R fitted: one column per variable in the formula
+        frame = lib_stats.model_frame(self.r_model)
+        variables = _formula_variables(lib_stats.terms(frame))
+
+        # Declared factors stay factors in a numeric term such as as.integer(cyl)
+        columns = set(self._factors or {})
+        for variable, name, values in zip(variables, frame.names, frame):
+            if variable not in predictors:
+                continue
+            if lib_base.is_factor(values)[0] or lib_base.is_character(values)[0]:
+                columns.update(lib_base.all_vars(lib_base.parse(text=variable)))
+            # Like emmeans, leave wt continuous in a logical term such as I(wt > 3)
+            elif lib_base.is_logical(values)[0]:
+                columns.add(name)
+        return columns
+
     def show_factors(self):
         """Print the factors the model uses and the levels R uses for them, in order. These are every factor in the fixed effects or on the left of a random-effect bar, whether or not it was set with ``.set_factors()``, e.g. string columns and ``factor(cyl)`` in the formula. Variables used only for grouping, e.g. ``Subject`` in ``(1 | Subject)``, are not listed because lme4 gives them no coding. The response is not listed, and neither are levels that are not in the rows R fits. A factor removed with ``-``, as in ``y ~ . - a``, is still listed, as in the ``xlevels`` of R's ``lm``. The order of factor levels determines what parameter estimates represent and how post-hoc contrasts are specified."""
         self._route_r_output()
@@ -767,16 +789,14 @@ class model(RConsole):
         marginal_var = [marginal_var] if isinstance(marginal_var, str) else marginal_var
 
         # Separate continuous and categorical predictors
-        if self._factors:
-            marginals_are_factors = sum([var in self._factors for var in marginal_var])
-            all_marginal_factors = marginals_are_factors == len(marginal_var)
-            all_marginal_trends = marginals_are_factors == 0
-            if (not all_marginal_factors) and (not all_marginal_trends):
-                raise TypeError(
-                    "When using more than 1 marginal_var they must all be the same type, i.e. all factors or all continuous"
-                )
-        else:
-            all_marginal_trends = True
+        factors = self._factor_columns()
+        marginals_are_factors = sum([var in factors for var in marginal_var])
+        all_marginal_factors = marginals_are_factors == len(marginal_var)
+        all_marginal_trends = marginals_are_factors == 0
+        if (not all_marginal_factors) and (not all_marginal_trends):
+            raise TypeError(
+                "When using more than 1 marginal_var they must all be the same type, i.e. all factors or all continuous"
+            )
         # Guard against the fact that emtrends works a little differently than emmeans.
         # It will always return slopes per factor level even when by is not specified
         # however specifying a contrast when by=None will produce an error as the
