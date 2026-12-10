@@ -200,42 +200,69 @@ def convert_argkwarg_model(arg):
     return arg
 
 
+# Doubles represent every integer exactly up to this size
+LARGEST_EXACT_INTEGER = 2**53
+
+
+def _largest_size(column):
+    """Largest absolute value in a number column; 0 if it has no values"""
+    return max(abs(column.min() or 0), abs(column.max() or 0))
+
+
 def polars2R(df):
     """Local conversion of polars dataframe to R dataframe as recommended by rpy2
 
     Args:
-        df (DataFrame): polars DataFrame; Enum/Categorical columns become unordered R factors, and nulls become ``NA``
+        df (DataFrame): polars DataFrame; Enum/Categorical columns become unordered R factors, integer columns become R integers, or doubles if a value is beyond the range of R's integers, or text if a value is beyond ±2**53, where doubles cannot tell neighbouring integers apart; nulls become ``NA``
 
     Returns:
         R data.frame, or ``df`` unchanged if it is not a polars DataFrame
     """
     if isinstance(df, pl.DataFrame):
-        pandas_df = df.to_pandas()
+        too_large = [
+            column.name
+            for column in df.select(cs.integer())
+            if _largest_size(column) > LARGEST_EXACT_INTEGER
+        ]
+        df = df.with_columns(pl.col(name).cast(pl.String) for name in too_large)
+        # Other integers go over as floats: rpy2 turns the integer types and values
+        # that R does not have into text. _restore_numbers() makes them integers again
+        pandas_df = df.with_columns(cs.integer().cast(pl.Float64)).to_pandas()
         # polars converts Enums to *ordered* pandas categoricals, which would become
         # ordered R factors with polynomial contrasts. pymer4 factors are unordered.
         for name in pandas_df.select_dtypes("category").columns:
             pandas_df[name] = pandas_df[name].cat.as_unordered()
         with localconverter(ro.default_converter + pandas2ri.converter):
             data = ro.conversion.get_conversion().py2rpy(pandas_df)
-        return _nulls_to_na(df, data)
+        return _restore_numbers(df, data)
     return df
 
 
-def _nulls_to_na(df, r_data):
-    """Set R's ``NA`` where the number columns of ``df`` are null.
+def _restore_numbers(df, r_data):
+    """Give R the integers and nulls of the number columns of ``df``, which reach it as floats.
 
-    pandas holds these nulls as ``NaN``, which R's ``factor()`` would make a level.
-    A ``NaN`` in ``df`` stays ``NaN``. Uses `base::is.na<- <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/NA>`_.
+    Integer columns become R integers, or stay doubles if a value is beyond the
+    range of R's integers. Nulls, which pandas holds as ``NaN``, become ``NA``:
+    R's ``factor()`` would make ``NaN`` a level. A ``NaN`` in ``df`` stays ``NaN``.
+    Uses `base::as.integer() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/integer>`_
+    and `base::is.na<- <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/NA>`_.
     """
+    r_integer_max = ro.r(".Machine$integer.max")[0]
     set_na = getattr(lib_base, "is_na<-")
     set_column = getattr(lib_base, "[[<-")
     for column in df.select(cs.integer() | cs.float()):
+        is_r_integer = (
+            column.dtype.is_integer() and _largest_size(column) <= r_integer_max
+        )
+        if not is_r_integer and column.null_count() == 0:
+            continue
+        values = r_data.rx2(column.name)
         if column.null_count() > 0:
             null_rows = column.is_null().arg_true() + 1  # R counts rows from 1
-            values = set_na(
-                r_data.rx2(column.name), value=ro.IntVector(null_rows.to_list())
-            )
-            r_data = set_column(r_data, column.name, value=values)
+            values = set_na(values, value=ro.IntVector(null_rows.to_list()))
+        if is_r_integer:
+            values = lib_base.as_integer(values)
+        r_data = set_column(r_data, column.name, value=values)
     return r_data
 
 

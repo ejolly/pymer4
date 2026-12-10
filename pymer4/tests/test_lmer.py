@@ -1,3 +1,4 @@
+import re
 import polars as pl
 from polars.testing import assert_frame_equal
 import numpy as np
@@ -445,10 +446,8 @@ def test_repeated_r_warning_logged_once(cake):
     assert len(warnings) == 1
 
 
-def test_contrasts_code_random_effects(r_table, sleep):
-    data = sleep.with_columns(g=pl.Series(["a", "b", "c"] * 60))
-    m = lmer("Reaction ~ g + (g | Subject)", data=data)
-    m.set_factors("g")
+def test_contrasts_code_random_effects(r_table, sleep_g):
+    m = lmer("Reaction ~ g + (g | Subject)", data=sleep_g)
     m.set_contrasts({"g": "contr.sum"})
     m.fit()
     # The coding is set on the column, so the random-effect terms use it too
@@ -460,11 +459,38 @@ def test_contrasts_code_random_effects(r_table, sleep):
         r <- lme4::ranef(m)$Subject
         data.frame(level = rownames(r), r, check.names = FALSE)
         """,
-        d=data,
+        d=sleep_g,
     )
     assert m.ranef.columns == expected.columns
     for column in expected.columns[1:]:
         assert m.ranef[column].to_list() == pytest.approx(expected[column].to_list())
+
+
+SUM_CODING = ("set_contrasts", {"g": "contr.sum"})
+LEVEL_ORDER = ("set_factors", {"g": ["c", "a", "b"]})
+
+
+@pytest.mark.parametrize(
+    "call, declare, value, lost",
+    [
+        ("factor(g)", *SUM_CODING, "coding"),
+        ("C(g, contr.helmert)", *SUM_CODING, "coding"),
+        ('relevel(factor(g), ref = "a")', *LEVEL_ORDER, "level"),
+        ("C(g, contr.sum)", *SUM_CODING, None),
+        ("factor(g)", *LEVEL_ORDER, None),
+    ],
+)
+def test_formula_call_discarding_declaration_raises(
+    sleep_g, call, declare, value, lost
+):
+    m = lmer(f"Reaction ~ {call} + (1 | Subject)", data=sleep_g)
+    getattr(m, declare)(value)
+    if lost is None:
+        m.fit()
+        assert m.fitted
+    else:
+        with pytest.raises(ValueError, match=f"{re.escape(call)}.*{lost}.*'g'"):
+            m.fit()
 
 
 # Same fixed effects, different random effects

@@ -53,6 +53,8 @@ class lmer(model):
         **kwargs: passed to ``lme4::lmer()``. Use ``control`` (dict) for optimizer settings, either a dict passed to `lme4::lmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "Nelder_Mead", "optCtrl": {"FtolAbs": 1e-8}}``, or the output of ``tidystats.lmer_control()``. Set them here; ``.fit()`` does not accept ``control``
     """
 
+    _is_mixed = True
+
     def __init__(self, formula, data, **kwargs):
         """Initialize the linear mixed effects model.
 

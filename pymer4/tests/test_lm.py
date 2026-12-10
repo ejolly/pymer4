@@ -1,9 +1,10 @@
 import numpy as np
-from pymer4.models import lm, lmer, compare
+from pymer4.models import lm, glm, lmer, compare
 from great_tables import GT
 import polars as pl
-from polars import DataFrame, String, Enum, Float64, Int64, col, selectors as cs
+from polars import DataFrame, String, Float64, Int64, col, selectors as cs
 import pytest
+from rpy2.rinterface_lib.embedded import RRuntimeError
 
 
 def test_model_basics(credit):
@@ -134,7 +135,7 @@ def test_model_comparison(credit):
     assert isinstance(out, DataFrame)
 
 
-def test_factors_and_default_R_contrasts(chickweight):
+def test_factors_and_default_R_contrasts(chickweight, capsys):
     # For testing purposes we'll cast an integer to float and recover it
     df = chickweight.with_columns(col("Time").cast(float))
 
@@ -152,13 +153,21 @@ def test_factors_and_default_R_contrasts(chickweight):
     cont_anova = model.result_anova
     cont_design = model.design_matrix
 
-    # But we can request factors which sets contrasts to treatment by default
-    # and are converted to R factors
+    # But we can request factors, which R makes from the columns when fitting.
+    # The data keeps its types and no coding is set, so R uses its default
+    capsys.readouterr()
     model.set_factors(["Diet", "Time"])
-    assert model.data["Time"].dtype == Enum
-    assert model.data["Diet"].dtype == Enum
-    assert model.factors is not None
-    assert model.contrasts == {"Diet": "contr.treatment", "Time": "contr.treatment"}
+    assert model.data["Time"].dtype == Float64
+    assert model.data["Diet"].dtype == Int64
+    model.show_factors()
+    times = ["0", "2", "4", "6", "8", "10", "12", "14", "16", "18", "20", "21"]
+    assert (
+        capsys.readouterr().out
+        == f"{{'Time': {times}, 'Diet': ['1', '2', '3', '4']}}\n"
+    )
+    model.show_contrasts()
+    default = "{'Time': 'contr.treatment', 'Diet': 'contr.treatment'}\n"
+    assert capsys.readouterr().out == default
 
     # And now estimates a different number of parameters
     model.fit()
@@ -181,13 +190,15 @@ def test_factors_and_default_R_contrasts(chickweight):
     model.fit()
     assert model.design_matrix.equals(dummy_design)
 
-    # Unset factors preserves the original numeric types
+    # Without factors the predictors are continuous again
     model.unset_factors()
     assert model.data["Time"].dtype == Float64
     assert model.data["Diet"].dtype == Int64
+    model.fit()
+    assert model.design_matrix.equals(cont_design)
 
 
-def test_factor_levels_and_planned_contrasts(poker):
+def test_factor_levels_and_planned_contrasts(poker, capsys):
     good_mean = poker.filter(col("hand") == "good").select("balance").mean().item()
     bad_mean = poker.filter(col("hand") == "bad").select("balance").mean().item()
     neutral_mean = (
@@ -201,15 +212,15 @@ def test_factor_levels_and_planned_contrasts(poker):
     model = lm("balance ~ hand", data=poker)
     assert isinstance(model.data["hand"].dtype, String)
 
-    # Instead explicitly set the factors which will convert the dtypes
-    # to polars enums which are categoricals and guaranteed to be cast to R
-    # factors by rpy2
+    # Instead explicitly set the factors, which R makes from the column when
+    # fitting; the data is not changed
     model.set_factors("hand")
-    assert isinstance(model.data["hand"].dtype, Enum)
+    assert isinstance(model.data["hand"].dtype, String)
     # and the default factor levels are alphabetical
     default_order = ["bad", "good", "neutral"]
 
-    assert model.factors == {"hand": default_order}
+    model.show_factors()
+    assert capsys.readouterr().out == f"{{'hand': {default_order}}}\n"
 
     model.fit()
     # Emmeans will also use the specified level order
@@ -227,8 +238,9 @@ def test_factor_levels_and_planned_contrasts(poker):
 
     # model.unset_factors()
     model.set_factors({"hand": ["good", "bad", "neutral"]})
+    model.show_factors()
+    assert capsys.readouterr().out == "{'hand': ['good', 'bad', 'neutral']}\n"
     model.fit()
-    assert model.factors == {"hand": ["good", "bad", "neutral"]}
     assert model.emmeans("hand")["hand"].to_list() == ["good", "bad", "neutral"]
     assert np.allclose(model.params.select("estimate")[1, 0], bad_mean - good_mean)
 
@@ -485,7 +497,7 @@ def test_mixed_emmeans(credit):
     # using emmeans reference grid
     # Uncenter, reset to treatment contrasts, and re-fit model
     model.unset_transforms()
-    model.set_factors("Student")
+    model.set_contrasts({"Student": "contr.treatment"})
     model.fit()
     # Grab the mean
     income_mean = model.data.select("Income").mean().item()
@@ -867,3 +879,96 @@ def test_formula_level_names_keep_spaces(r_table, mtcars):
     )
     assert m.params["term"].to_list() == expected["term"].to_list()
     np.testing.assert_allclose(m.params["estimate"], expected["estimate"])
+
+
+@pytest.mark.parametrize(
+    "model_class, formula, dataset, factors, new, predict_kwargs, r_code",
+    [
+        (
+            lm,
+            "mpg ~ wt + cyl",
+            "mtcars",
+            {"cyl": [8, 4, 6]},
+            {"wt": [2.0, 3.0, 3.5], "cyl": [4, 8, 6]},
+            {},
+            "predict(lm(mpg ~ wt + factor(cyl, levels = c(8, 4, 6)), d), nd)",
+        ),
+        (
+            glm,
+            "am ~ wt + cyl",
+            "mtcars",
+            ["cyl"],
+            {"wt": [2.0, 3.0, 3.5], "cyl": [4, 8, 6]},
+            {},
+            "predict(glm(am ~ wt + factor(cyl), binomial, d), nd, type = 'response')",
+        ),
+        (
+            lmer,
+            "Reaction ~ Days + g + (1 | Subject)",
+            "sleep_g",
+            ["g"],
+            {"Days": [1, 2, 3], "g": ["b", "c", "a"], "Subject": [308, 309, 999]},
+            {"allow_new_levels": True},
+            """predict(lme4::lmer(Reaction ~ Days + factor(g) + (1 | Subject), d), nd,
+                       allow.new.levels = TRUE)""",
+        ),
+    ],
+    ids=["lm", "glm", "lmer"],
+)
+def test_new_data_factor_matches_r(
+    request,
+    r_table,
+    model_class,
+    formula,
+    dataset,
+    factors,
+    new,
+    predict_kwargs,
+    r_code,
+):
+    data = request.getfixturevalue(dataset)
+    new = DataFrame(new)
+    family = {"family": "binomial"} if model_class is glm else {}
+    m = model_class(formula, data=data, **family)
+    m.set_factors(factors)
+    m.fit()
+    expected = r_table(r_code, d=data, nd=new)["value"]
+    np.testing.assert_allclose(m.predict(new, **predict_kwargs), expected)
+    if model_class is lm:
+        with pytest.raises(RRuntimeError, match="new level"):
+            m.predict(new.with_columns(cyl=5))
+
+
+@pytest.mark.parametrize(
+    "x, r_x",
+    [
+        (pl.int_range(32, dtype=pl.UInt32), "0:31"),
+        (pl.int_range(32) * 1000 + 2**31, "(0:31) * 1000 + 2^31"),
+    ],
+    ids=["UInt32", "beyond-R-integers"],
+)
+def test_integer_columns_stay_numeric(r_table, mtcars, x, r_x):
+    m = lm("mpg ~ x", data=mtcars.with_columns(x=x))
+    m.fit()
+    expected = r_table(
+        f"""d$x <- {r_x}
+        b <- coef(lm(mpg ~ x, d))
+        data.frame(term = names(b), estimate = b)""",
+        d=mtcars,
+    )
+    assert m.params["term"].to_list() == expected["term"].to_list()
+    np.testing.assert_allclose(m.params["estimate"], expected["estimate"])
+
+
+def test_show_factors_lists_r_defaults(r_table, credit, mtcars, capsys):
+    default = r_table('data.frame(x = getOption("contrasts")[["unordered"]])').item()
+    for formula, data, name in [
+        ("Balance ~ Income * Student", credit, "Student"),
+        ("mpg ~ wt + factor(cyl)", mtcars, "factor(cyl)"),
+    ]:
+        levels = r_table(f"data.frame(x = levels(factor(with(d, {name}))))", d=data)
+        m = lm(formula, data=data)
+        m.show_factors()
+        assert capsys.readouterr().out == f"{ {name: levels['x'].to_list()} }\n"
+        m.show_contrasts()
+        assert capsys.readouterr().out == f"{ {name: default} }\n"

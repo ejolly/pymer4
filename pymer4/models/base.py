@@ -1,5 +1,5 @@
 from ..tidystats.broom import glance, augment
-from ..tidystats.stats import model_matrix, anova, dropped_rows, set_codings
+from ..tidystats.stats import model_matrix, anova, dropped_rows
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import emmeans, emtrends, joint_tests, ref_grid
 from ..tidystats.easystats import (
@@ -9,8 +9,15 @@ from ..tidystats.easystats import (
     check_collinearity,
 )
 from ..tidystats.tables import anova_table
-from ..tidystats.plutils import make_factors, unmake_factors
-from ..tidystats.bridge import con2R, polars2R
+from ..tidystats.declarations import (
+    _level_labels,
+    check_declarations_kept,
+    declare_columns,
+    factor_levels,
+    factors_in_use,
+    prepare_new_data,
+)
+from ..tidystats.bridge import con2R
 from ..rfuncs import get_summary
 from polars import DataFrame, Series, col
 from .rconsole import RConsole
@@ -180,6 +187,15 @@ class model(RConsole):
     # saved before it existed; _initialize() then uses self.formula.
     _user_formula = None
 
+    # What set_factors() and set_contrasts() declared: column name to levels, and
+    # column name to a coding name or contrast matrix. None if nothing is declared,
+    # which is also the default for models saved before these existed.
+    _factors = None
+    _contrasts = None
+
+    # Whether ``|`` in the formula marks random effects; True for lmer and glmer
+    _is_mixed = False
+
     def __init__(
         self,
         formula,
@@ -191,13 +207,13 @@ class model(RConsole):
         **kwargs,
     ):
         self._r_func: callable = lambda _: None
-        self._r_contrasts = None
         self._summary_func: callable = lambda _: None
         self._augmented_cols = None
         self._user_formula = formula
         self.formula = formula.replace(" ", "")
         self.weights = None
-        self.factors = None
+        self._factors = None
+        self._contrasts = None
         self.transformed = None
         _check_column_names(data)
         self.data = data
@@ -212,7 +228,6 @@ class model(RConsole):
         self.result_vif = None
         self.r_model = None
         self.design_matrix = None
-        self.contrasts = None
         self.params = None
         self.data_augmented = None
         self.fitted = False
@@ -271,7 +286,7 @@ class model(RConsole):
         raise ValueError(f"{name} must be a string (column name), list, or numpy array")
 
     def _initialize(self):
-        """Set up the R model with optional contrasts, family, and link.
+        """Set up the R model with the declared factor levels and codings, family, and link.
 
         Args:
             **kwargs: Additional keyword arguments to pass to the R model function
@@ -283,13 +298,35 @@ class model(RConsole):
         if self.family is not None:
             self._init_kwargs["family"] = self._r_family_link
 
-        data = self.data
-        if self.contrasts is not None:
-            # Set the codings on the data columns, so every term that uses a
-            # column, random-effect terms included, uses its coding
-            data = set_codings(polars2R(self.data), self._r_contrasts)
-        formula = self._user_formula or self.formula
+        formula, data = self._r_formula_and_data()
+        check_declarations_kept(
+            formula, data, self._factors, self._contrasts, self._is_mixed
+        )
         self.r_model = self._r_func(formula, data, **self._init_kwargs)
+
+    def _r_formula_and_data(self):
+        """The formula and R data.frame that ``fit()`` passes to R.
+
+        Levels and codings are set on the columns of R's data, so every term that uses a column, random-effect terms included, uses them.
+        """
+        # Columns added by a previous fit are not predictors, e.g. in mpg ~ .
+        data = self.data.drop(self._augmented_cols or [], strict=False)
+        data = declare_columns(data, self._factors, self._contrasts)
+        return self._user_formula or self.formula, data
+
+    def _training_levels(self):
+        """Levels of the columns given to ``set_factors()`` or ``set_contrasts()``, as a dict of column name to levels"""
+        levels = {c: factor_levels(self.data, c) for c in self._contrasts or {}}
+        return {**levels, **(self._factors or {})}
+
+    def _is_declared(self, column):
+        """Whether a column was given to ``set_factors()`` or ``set_contrasts()``"""
+        return column in (self._factors or {}) or column in (self._contrasts or {})
+
+    def _require_column(self, column):
+        """Raise ``ValueError`` if the data has no such column"""
+        if column not in self.data.columns:
+            raise ValueError(f"'{column}' is not a column of the data")
 
     def _get_params(self, conf_method, **kwargs):
         """Sets `.result_fit` and `.params` using `easystats` `model_parameters()` function."""
@@ -443,94 +480,115 @@ class model(RConsole):
         self.fitted = True
 
     def set_factors(self, factors_and_levels: str | dict | list):
-        """Turn 1 or more variables into factors or change the levels of existing factors. Provide either a list of column names or a dictionary where keys are column names and values are lists of levels in the requested order. Relies on the fact that ``rpy2`` will convert pandas categorical types to R factors: `src <https://rpy2.github.io/doc/v3.5.x/html/changes.html#id12>`_
+        """Declare 1 or more variables as factors, or change the order of their levels. Provide either a list of column names or a dictionary where keys are column names and values are lists of levels in the requested order. ``.fit()`` sets the levels with R's `factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_ on the data it passes to R; ``.data`` is not changed.
 
-        Any existing factors can be seen with ``.show_factors()``.
+        Columns given without levels get R's default order. Factors use R's default coding unless ``.set_contrasts()`` sets another, which is kept when levels are set again. Other factors already set are left as they are and can be seen with ``.show_factors()``.
 
         Args:
-            factors_and_levels (str | dict | list): factors and their levels
-        """
+            factors_and_levels (str | dict | list): factors and their levels; levels can be strings or values of the column's type
 
+        Raises:
+            ValueError: if a column is not in the data, has values missing from the levels given for it, or is given levels that are not values of its type
+        """
+        self._route_r_output()
         if isinstance(factors_and_levels, str):
             factors_and_levels = [factors_and_levels]
+        if not isinstance(factors_and_levels, dict):
+            factors_and_levels = {column: None for column in factors_and_levels}
 
-        # Unset any existing factors that are being overwritten
-        if self.factors is not None:
-            to_unset = {
-                k: v for k, v in self.factors.items() if k in factors_and_levels
-            }
-            self.unset_factors(to_unset)
-
-        # Convert categorical dtypes
-        self.data, self.factors = make_factors(
-            self.data, factors_and_levels, return_factor_dict=True
-        )
-
-        # Explicity set default treatment contrasts
-        contrasts = {factor: "contr.treatment" for factor in self.factors.keys()}
-        self.set_contrasts(contrasts)
+        new_factors = {}
+        for column, levels in factors_and_levels.items():
+            self._require_column(column)
+            new_factors[column] = factor_levels(self.data, column, levels)
+        self._factors = {**(self._factors or {}), **new_factors}
+        self.fitted = False
 
     def unset_factors(self, factors: str | list | None = None):
-        """Convert factors back to their original data types (e.g. strings, integers, or floats)
+        """Remove the levels set with ``.set_factors()`` and the codings set with ``.set_contrasts()``
 
         Args:
-            factors (str | list | None, optional): factor(s) to convert; if None, all factors are converted. Defaults to None
-        """
-        if self.factors is None:
-            return
+            factors (str | list | None, optional): column(s) to remove them for; if None, all columns. Defaults to None
 
+        Raises:
+            ValueError: if a column is not in the data
+        """
         if factors is None:
-            to_unset = self.factors
+            self._factors = None
+            self._contrasts = None
         else:
             factors = [factors] if isinstance(factors, str) else factors
-            to_unset = {k: v for k, v in self.factors.items() if k in factors}
+            for column in factors:
+                self._require_column(column)
+            for declared in (self._factors or {}, self._contrasts or {}):
+                for column in factors:
+                    declared.pop(column, None)
+        self.fitted = False
 
-        self.data = unmake_factors(self.data, to_unset)
-        self.factors = None
-        self.contrasts = None
+    def _factors_in_use(self):
+        """Levels and codings of the factors the model uses, from ``factors_in_use()``"""
+        formula, data = self._r_formula_and_data()
+        return factors_in_use(
+            formula,
+            data,
+            self._contrasts,
+            self._is_mixed,
+            weights=self.weights,
+            offset=self.offset,
+        )
 
     def show_factors(self):
-        """Print any current factors and their levels. The order of factor levels determines what parameter estimates represent and what how post-hoc contrasts are specified."""
-
-        if self.factors is None:
-            print("No factors set")
-        else:
-            print(self.factors)
+        """Print the factors the model uses and the levels R uses for them, in order. These are every factor in the fixed effects or on the left of a random-effect bar, whether or not it was set with ``.set_factors()``, e.g. string columns and ``factor(cyl)`` in the formula. Variables used only for grouping, e.g. ``Subject`` in ``(1 | Subject)``, are not listed because lme4 gives them no coding. The response is not listed, and neither are levels that are not in the rows R fits. A factor removed with ``-``, as in ``y ~ . - a``, is still listed, as in the ``xlevels`` of R's ``lm``. The order of factor levels determines what parameter estimates represent and how post-hoc contrasts are specified."""
+        self._route_r_output()
+        levels, _ = self._factors_in_use()
+        print(levels if levels else "No factors set")
 
     def set_contrasts(self, contrasts: dict, normalize=False):
         """
         Change the `default contrast coding scheme used by R <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrast>`_ for factors or specify a set of custom contrasts between factor levels. Unlike base R, custom contrasts should be provided in terms of a human-readable *contrast matrix* representing differences across factor levels. This is similar to the `make.contrasts <https://www.rdocumentation.org/packages/gmodels/versions/2.18.1.1/topics/make.contrasts>`_ function from the ``gmodels`` package. Custom contrast will be *automatically* converted to a *coding matrix* which is what R expects. This allows you specify fewer that *k-1* contrasts for a factor with *k* levels and we will solve for the remaining orthogonal contrasts just like R.
 
-        Each coding is set on its data column, as R's ``contrasts(d$g) <- contr.sum(3)`` does, so random-effect terms use it too.
+        ``.fit()`` sets each coding on its column of the data it passes to R, as R's ``contrasts(d$g) <- contr.sum(3)`` does, so random-effect terms use it too; ``.data`` is not changed. Contrasts already set for other columns are left as they are.
 
         Note: setting contrasts will not affect the results of ``anova()`` when used with the default ``auto_ss_3=True``
 
         Args:
-            contrasts (dict): a dictionary where keys are variables that are factors and value is a string specifying the contrast type, e.g. ``"contr.treatment"``, ``"contr.poly"``, or ``"contr.sum"`` or numeric contrast codes to compare across factor levels
+            contrasts (dict): a dictionary where keys are variables that are factors and value is a string specifying the contrast type, e.g. ``"contr.treatment"``, ``"contr.poly"``, or ``"contr.sum"`` or numeric contrast codes to compare across factor levels. Numeric columns have to be set with ``.set_factors()`` first; other columns, e.g. strings, do not
             normalize (bool): whether to normalize contrasts by dividing by their vector norm to put them in standard-deviation units similar to ``contr.poly``; only applies for custom contrasts
 
         Raises:
-            ValueError: if a key in ``contrasts`` is not a factor
+            ValueError: if a column is not in the data, is numeric and not a factor, or is given an unknown coding name or invalid custom contrasts
         """
-        Rcons = {}
-        for k, v in contrasts.items():
-            if k not in self.factors.keys():
-                raise ValueError(f"{k} is not a known factor")
-            if isinstance(v, str):
-                Rcons[k] = v
-            elif isinstance(v, (list, np.ndarray)):
-                con = np.array(v) / np.linalg.norm(v) if normalize else np.array(v)
-                contrasts[k] = con
-                Rcons[k] = con2R(con)
-        self._r_contrasts = Rcons
-        self.contrasts = contrasts
+        new_contrasts = {}
+        for column, coding in contrasts.items():
+            self._require_column(column)
+            is_factor = column in (self._factors or {})
+            if self.data.schema[column].is_numeric() and not is_factor:
+                raise ValueError(
+                    f"'{column}' is numeric; use set_factors('{column}') before "
+                    "setting its contrasts"
+                )
+            if isinstance(coding, str):
+                # R's coding functions, which importr names contr_sum etc.
+                names = [name for name in dir(lib_stats) if name.startswith("contr_")]
+                if coding.replace(".", "_") not in names:
+                    names = [name.replace("_", ".") for name in names]
+                    raise ValueError(
+                        f"'{coding}' for '{column}' is not one of R's codings: {names}"
+                    )
+            else:
+                coding = np.array(coding)
+                if normalize:
+                    coding = coding / np.linalg.norm(coding)
+                # Raises now, not at fit(), if these are not valid contrasts
+                con2R(coding)
+            new_contrasts[column] = coding
+        self._contrasts = {**(self._contrasts or {}), **new_contrasts}
+        self.fitted = False
 
     def show_contrasts(self):
-        """Show the contrasts that have been set"""
-        if self.contrasts is None:
-            print("No factors set")
-        else:
-            print(self.contrasts)
+        """Print the coding R uses for each factor the model uses, the same factors as ``.show_factors()``. Variables used only for grouping are not listed because lme4 gives them no coding, and neither is the response. A coding set with ``.set_contrasts()`` is printed as it was given, one set in the formula, e.g. with ``C(g, contr.sum)``, as R's coding matrix, and any other as the name of R's default. R goes back to its default, with a warning, if a level of the factor is not in the rows it fits."""
+        self._route_r_output()
+        _, codings = self._factors_in_use()
+        print(codings if codings else "No contrasts set")
 
     def set_transforms(self, cols_and_transforms: dict, group=None):
         """Scale numeric columns by centering and/or scaling
@@ -680,10 +738,14 @@ class model(RConsole):
             kwargs["contrasts"] = contrasts
 
         at = kwargs.get("at", None)
-        if at and apply_transforms:
+        if at:
             _at = dict()
             for k, v in at.items():
-                _at[k] = self._apply_transforms(v, k)
+                if self._is_declared(k):
+                    v = _level_labels(v)
+                elif apply_transforms:
+                    v = self._apply_transforms(v, k)
+                _at[k] = v
             kwargs["at"] = _at
 
         # "auto" passes no adjustment, so emmeans picks its default
@@ -695,10 +757,8 @@ class model(RConsole):
         marginal_var = [marginal_var] if isinstance(marginal_var, str) else marginal_var
 
         # Separate continuous and categorical predictors
-        if self.factors:
-            marginals_are_factors = sum(
-                [var in self.factors.keys() for var in marginal_var]
-            )
+        if self._factors:
+            marginals_are_factors = sum([var in self._factors for var in marginal_var])
             all_marginal_factors = marginals_are_factors == len(marginal_var)
             all_marginal_trends = marginals_are_factors == 0
             if (not all_marginal_factors) and (not all_marginal_trends):
@@ -757,7 +817,10 @@ class model(RConsole):
         self._route_r_output()
         _at = dict()
         for k, v in at.items():
-            if isinstance(v, str) and v == "data":
+            is_data = isinstance(v, str) and v == "data"
+            if self._is_declared(k):
+                _at[k] = _level_labels(self.data[k] if is_data else v)
+            elif is_data:
                 _at[k] = self.data[k].to_numpy()
             else:
                 if apply_transforms and self.transformed:
@@ -772,13 +835,14 @@ class model(RConsole):
         """Make predictions using new data
 
         Args:
-            data (DataFrame): polars DataFrame
+            data (DataFrame): polars DataFrame; columns given to ``set_factors()`` or ``set_contrasts()`` can hold plain values
             **kwargs: passed to ``pymer4.tidystats.multimodel.predict()``
 
         Returns:
             predictions (ndarray): predicted values
         """
         self._route_r_output()
+        data = prepare_new_data(data, self._training_levels())
         return predict(self.r_model, newdata=data, **kwargs)
 
     @requires_fit
@@ -787,12 +851,16 @@ class model(RConsole):
 
         Args:
             nsim (int): number of simulations to run
-            **kwargs: passed to ``pymer4.tidystats.multimodel.simulate()``
+            **kwargs: passed to ``pymer4.tidystats.multimodel.simulate()``, e.g. ``newdata`` (DataFrame) for mixed models
 
         Returns:
             simulations (DataFrame): simulated values with the same number of rows as the original data and columns equal to `nsim`
         """
         self._route_r_output()
+        if kwargs.get("newdata") is not None:
+            kwargs["newdata"] = prepare_new_data(
+                kwargs["newdata"], self._training_levels()
+            )
         return simulate(self.r_model, nsim, **kwargs)
 
     @requires_fit

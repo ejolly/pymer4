@@ -19,6 +19,9 @@ from . import transforms
 from .base import *
 from .stats import *
 
+# Levels and codings declared on model data
+from .declarations import *
+
 # Tidyverse
 from .tibble import *
 
