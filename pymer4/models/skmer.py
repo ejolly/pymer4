@@ -282,7 +282,10 @@ class skmer(RegressorMixin, BaseEstimator):
 
         # Create and init model
         self.model_ = self.model_class(self.formula, data=df, **model_kwargs)
+        # Fit only the R model, without the tables .fit() adds, and mark it fitted
+        # because .predict() requires that
         self.model_._initialize()
+        self.model_.fitted = True
 
         # Store coefs
         if isinstance(self.model_, (lm_, glm_)):

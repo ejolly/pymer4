@@ -637,6 +637,7 @@ class model(RConsole):
 
         self.data = self.data.with_columns(compound_expression)
         self.transformed = applied_transforms
+        self.fitted = False
 
     def unset_transforms(self, cols=None):
         """Undo the effect of calling `.set_transforms()`
@@ -657,6 +658,7 @@ class model(RConsole):
             self.transformed = {
                 k: v for k, v in self.transformed.items() if k not in cols
             }
+            self.fitted = False
 
     def show_transforms(self):
         """Show the columns that have been scaled"""
@@ -839,6 +841,7 @@ class model(RConsole):
         )
         return self.result_emmeans
 
+    @requires_fit
     def predict(self, data: DataFrame, **kwargs):
         """Make predictions using new data
 
