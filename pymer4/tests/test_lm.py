@@ -808,6 +808,13 @@ def test_fit_keeps_user_columns_named_like_augment(mtcars):
     assert np.allclose(m.data[".fitted"].to_numpy(), m.predict(data))
 
 
+def test_none_in_weights_is_missing(r_table, mtcars):
+    m = lm("mpg ~ wt", data=mtcars, weights=[*range(1, 32), None])
+    m.fit()
+    expected = r_table("coef(lm(mpg ~ wt, d, weights = c(1:31, NA)))", d=mtcars)
+    np.testing.assert_allclose(m.params["estimate"], expected["value"])
+
+
 def test_design_matrix_matches_r(r_table, sleep_missing):
     m = lm("Reaction ~ Days", data=sleep_missing)
     m.fit()

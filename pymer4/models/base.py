@@ -175,9 +175,12 @@ class model(RConsole):
         data (DataFrame): polars DataFrame; column names may not start with '.', which marks the columns ``fit()`` adds from R
         family (str, optional): name of an R family function (e.g. "binomial"); None for gaussian models. Defaults to None
         link (str, optional): link function for ``family``; "default" uses the family's default link. Defaults to "default"
-        weights (str | list | ndarray, optional): column name or array of observation weights. Defaults to None
-        offset (str | list | ndarray, optional): column name, list or array added to the linear predictor with coefficient 1, as R's ``offset`` does. Defaults to None
+        weights (str | list | ndarray, optional): column name, list or array of observation weights; None in a list is missing. Defaults to None
+        offset (str | list | ndarray, optional): column name, list or array added to the linear predictor with coefficient 1, as R's ``offset`` does; None in a list is missing. Defaults to None
         **kwargs: passed to the R model-fitting function when the model is fit
+
+    Raises:
+        ValueError: if ``contrasts`` is given; use ``.set_contrasts()`` or ``C()`` in the formula
     """
 
     # Default for models saved before offset existed, which have no .offset
@@ -206,6 +209,11 @@ class model(RConsole):
         offset=None,
         **kwargs,
     ):
+        if "contrasts" in kwargs:
+            raise ValueError(
+                "contrasts= is not an argument for creating a model; use "
+                ".set_contrasts() or C() in the formula, e.g. C(g, contr.sum)"
+            )
         self._r_func: callable = lambda _: None
         self._summary_func: callable = lambda _: None
         self._augmented_cols = None
@@ -274,13 +282,13 @@ class model(RConsole):
             self.link = self._r_family_link.rx2("link")[0]
 
     def _column_values(self, values, name):
-        """Values of ``weights`` or ``offset`` given as a column name, list or array; None stays None."""
+        """Values of ``weights`` or ``offset`` given as a column name, list or array; None stays None, and a None in a list is missing, like a null in a column."""
         if values is None:
             return None
         if isinstance(values, str):
             return self.data[values].to_numpy()
         if isinstance(values, list):
-            return np.array(values)
+            return np.array([np.nan if value is None else value for value in values])
         if isinstance(values, np.ndarray):
             return values
         raise ValueError(f"{name} must be a string (column name), list, or numpy array")
@@ -835,14 +843,14 @@ class model(RConsole):
         """Make predictions using new data
 
         Args:
-            data (DataFrame): polars DataFrame; columns given to ``set_factors()`` or ``set_contrasts()`` can hold plain values
+            data (DataFrame): polars DataFrame; columns given to ``set_factors()`` or ``set_contrasts()`` can hold plain values. Integer columns reach R as the type they had in training, unless that would change a value; float columns stay floats
             **kwargs: passed to ``pymer4.tidystats.multimodel.predict()``
 
         Returns:
             predictions (ndarray): predicted values
         """
         self._route_r_output()
-        data = prepare_new_data(data, self._training_levels())
+        data = prepare_new_data(data, self.data, self._training_levels())
         return predict(self.r_model, newdata=data, **kwargs)
 
     @requires_fit
@@ -859,7 +867,7 @@ class model(RConsole):
         self._route_r_output()
         if kwargs.get("newdata") is not None:
             kwargs["newdata"] = prepare_new_data(
-                kwargs["newdata"], self._training_levels()
+                kwargs["newdata"], self.data, self._training_levels()
             )
         return simulate(self.r_model, nsim, **kwargs)
 

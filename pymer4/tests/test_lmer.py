@@ -575,3 +575,23 @@ def test_null_factor_values_are_dropped(r_table, sleep_missing):
     assert m.params["term"].to_list() == expected["term"].to_list()
     np.testing.assert_allclose(m.params["estimate"], expected["estimate"])
     assert m.design_matrix.height == 176  # 3 rows have no Reaction, 1 has no Days
+
+
+def test_new_data_keeps_training_type(r_table, sleep):
+    # The IDs reach R as doubles in training; these rows alone would be integers,
+    # which R labels "100000", not "1e+05"
+    data = sleep.with_columns(
+        uid=pl.when(col("Subject") == 308)
+        .then(100_000)
+        .otherwise(col("Subject") + 3_000_000_000)
+    )
+    m = lmer("Reaction ~ Days + (1 | uid)", data=data)
+    m.fit()
+    expected = r_table(
+        """d$uid <- ifelse(d$Subject == 308, 100000, d$Subject + 3e9)
+        m <- lmerTest::lmer(Reaction ~ Days + (1 | uid), d)
+        predict(m, d[d$uid == 100000, ])""",
+        d=sleep,
+    )["value"]
+    new = data.filter(col("uid") == 100_000)
+    np.testing.assert_allclose(m.predict(new), expected)

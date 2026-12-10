@@ -200,13 +200,29 @@ def convert_argkwarg_model(arg):
     return arg
 
 
+LARGEST_R_INTEGER = ro.r(".Machine$integer.max")[0]
 # Doubles represent every integer exactly up to this size
 LARGEST_EXACT_INTEGER = 2**53
 
 
-def _largest_size(column):
-    """Largest absolute value in a number column; 0 if it has no values"""
-    return max(abs(column.min() or 0), abs(column.max() or 0))
+def _r_number_type(column):
+    """The polars type that matches the R type ``polars2R()`` gives a number column.
+
+    Args:
+        column (Series): integer or float column
+
+    Returns:
+        DataType: ``Float64`` (R double) for floats; for integers ``Int32`` (R integer), ``Float64`` if a value is beyond the range of R's integers, or ``String`` (R character) if a value is beyond ±2**53
+    """
+    if column.dtype.is_float():
+        return pl.Float64
+    # min() and max() are None if the column has no values
+    largest_size = max(abs(column.min() or 0), abs(column.max() or 0))
+    if largest_size > LARGEST_EXACT_INTEGER:
+        return pl.String
+    if largest_size > LARGEST_R_INTEGER:
+        return pl.Float64
+    return pl.Int32
 
 
 def polars2R(df):
@@ -219,13 +235,10 @@ def polars2R(df):
         R data.frame, or ``df`` unchanged if it is not a polars DataFrame
     """
     if isinstance(df, pl.DataFrame):
-        too_large = [
-            column.name
-            for column in df.select(cs.integer())
-            if _largest_size(column) > LARGEST_EXACT_INTEGER
-        ]
-        df = df.with_columns(pl.col(name).cast(pl.String) for name in too_large)
-        # Other integers go over as floats: rpy2 turns the integer types and values
+        df = df.with_columns(
+            column.cast(_r_number_type(column)) for column in df.select(cs.integer())
+        )
+        # Integers go over as floats: rpy2 turns the integer types and values
         # that R does not have into text. _restore_numbers() makes them integers again
         pandas_df = df.with_columns(cs.integer().cast(pl.Float64)).to_pandas()
         # polars converts Enums to *ordered* pandas categoricals, which would become
@@ -241,26 +254,23 @@ def polars2R(df):
 def _restore_numbers(df, r_data):
     """Give R the integers and nulls of the number columns of ``df``, which reach it as floats.
 
-    Integer columns become R integers, or stay doubles if a value is beyond the
-    range of R's integers. Nulls, which pandas holds as ``NaN``, become ``NA``:
+    Integer columns of ``df``, which ``polars2R()`` leaves only where the values fit
+    R's integers, become R integers. Nulls, which pandas holds as ``NaN``, become ``NA``:
     R's ``factor()`` would make ``NaN`` a level. A ``NaN`` in ``df`` stays ``NaN``.
     Uses `base::as.integer() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/integer>`_
     and `base::is.na<- <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/NA>`_.
     """
-    r_integer_max = ro.r(".Machine$integer.max")[0]
     set_na = getattr(lib_base, "is_na<-")
     set_column = getattr(lib_base, "[[<-")
     for column in df.select(cs.integer() | cs.float()):
-        is_r_integer = (
-            column.dtype.is_integer() and _largest_size(column) <= r_integer_max
-        )
-        if not is_r_integer and column.null_count() == 0:
+        is_integer = column.dtype.is_integer()
+        if not is_integer and column.null_count() == 0:
             continue
         values = r_data.rx2(column.name)
         if column.null_count() > 0:
             null_rows = column.is_null().arg_true() + 1  # R counts rows from 1
             values = set_na(values, value=ro.IntVector(null_rows.to_list()))
-        if is_r_integer:
+        if is_integer:
             values = lib_base.as_integer(values)
         r_data = set_column(r_data, column.name, value=values)
     return r_data

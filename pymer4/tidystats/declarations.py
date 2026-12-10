@@ -8,10 +8,11 @@ contrast matrix. Either can be None or empty.
 
 import numpy as np
 import polars as pl
+import polars.selectors as cs
 import rpy2.robjects as ro
 from rpy2.robjects.packages import importr
 
-from .bridge import R2numpy, con2R, convert_argkwarg_dict, polars2R
+from .bridge import R2numpy, _r_number_type, con2R, convert_argkwarg_dict, polars2R
 from .stats import set_codings
 
 __all__ = [
@@ -246,21 +247,65 @@ def check_declarations_kept(formula, r_data, factors, contrasts, is_mixed):
             )
 
 
-def prepare_new_data(data, levels):
-    """Convert new data to R, giving columns the levels they had in training.
+def _cast_if_unchanged(values, dtype):
+    """Cast a polars Series to a type, or return it as it is if the cast would change a value"""
+    cast = values.cast(dtype, strict=False)
+    is_unchanged = cast.cast(values.dtype, strict=False).equals(values)
+    return cast if is_unchanged else values
+
+
+def _keep_training_types(data, training_data, declared):
+    """Cast the integer columns of new data to the type their training columns have in R.
+
+    ``polars2R()`` picks the R type of an integer column from its values, and R
+    labels the integer 100000 ``"100000"`` but the double ``"1e+05"``, so the same
+    ID could be a different group in new data. A column stays as it is if the cast
+    would change a value. Float columns stay floats: as integers, ``x * x`` in a
+    formula could overflow. Only in declared columns, which are used just for their
+    labels, are whole floats treated as integers.
+
+    Args:
+        data (DataFrame): new data; not changed
+        training_data (DataFrame): the data the model was fit to
+        declared (Iterable[str]): columns given to ``set_factors()`` or ``set_contrasts()``
+
+    Returns:
+        DataFrame: the new data, with integer columns that ``polars2R()`` gives the training type
+    """
+    is_number = cs.integer() | cs.float()
+    in_training = training_data.select(is_number).columns
+
+    new_columns = []
+    for values in data.select(is_number):
+        if values.name not in in_training:
+            continue
+        if values.name in declared:
+            values = _cast_if_unchanged(values, pl.Int64)
+        if values.dtype.is_integer():
+            training_type = _r_number_type(training_data[values.name])
+            values = _cast_if_unchanged(values, training_type)
+        new_columns.append(values)
+    return data.with_columns(new_columns)
+
+
+def prepare_new_data(data, training_data, levels):
+    """Convert new data to R, giving integer columns the type and declared columns the levels they had in training.
 
     A value that is not a training level is kept as an extra level, so R raises
     its own error for it. Uses `base::factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_.
 
     Args:
-        data (DataFrame): polars DataFrame; not changed
-        levels (dict): column name to its training levels; columns that ``data`` does not have are skipped
+        data (DataFrame): polars DataFrame; not changed. Anything else, e.g. None or an R data.frame, is returned as it is
+        training_data (DataFrame): the data the model was fit to; integer columns of ``data`` reach R as the type they have there, unless that would change a value, and float columns stay floats
+        levels (dict): declared column name to its training levels, which whole floats match as integers do; columns that ``data`` does not have are skipped
 
     Returns:
         R data.frame: the new data
     """
+    if not isinstance(data, pl.DataFrame):
+        return data
     set_column = getattr(lib_base, "[[<-")
-    r_data = polars2R(data)
+    r_data = polars2R(_keep_training_types(data, training_data, levels))
     for column, training_levels in levels.items():
         if column not in data.columns:
             continue
