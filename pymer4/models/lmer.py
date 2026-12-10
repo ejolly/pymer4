@@ -315,7 +315,7 @@ class lmer(model):
 
         Args:
             summary (bool): whether to return the ANOVA summary. Defaults to False
-            auto_ss_3 (bool): whether to automatically use balanced contrasts when calculating the result via `joint_tests()`. When False, will use the contrasts specified with `set_contrasts()` which defaults to `"contr.treatment"` and R's `anova()` function; Default is True.
+            auto_ss_3 (bool): whether to automatically use balanced contrasts when calculating the result via `joint_tests()`. When False, will use the contrasts specified with `set_contrasts()` which defaults to `"contr.treatment"` and R's `anova()` function; Default is True. R's `anova()` tests the terms of `lm`, `glm` and `glmer` models in the order they are written (Type I) and those of `lmer` models with Type III tests by default. It gives no p-values for `glmer`
             jointtest_kwargs (dict): additional arguments to pass to `joint_tests()` Defaults to using Satterthwaite degrees of freedom
             anova_kwargs (dict): additional arguments to pass to `anova()`
 
@@ -328,7 +328,7 @@ class lmer(model):
             anova_kwargs=anova_kwargs,
         )
         if summary:
-            return self.summary_anova()
+            return self.summary_jointtest()
 
     @enable_logging
     @requires_fit

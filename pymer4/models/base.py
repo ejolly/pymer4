@@ -1,5 +1,5 @@
-from ..tidystats.broom import glance, augment
-from ..tidystats.stats import model_matrix, anova, dropped_rows
+from ..tidystats.broom import glance, augment, tidy_anova
+from ..tidystats.stats import model_matrix, dropped_rows
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import emmeans, emtrends, joint_tests, ref_grid
 from ..tidystats.easystats import (
@@ -148,9 +148,9 @@ def requires_result(attr_name):
         Callable: decorator that wraps a model method
 
     Example:
-        @requires_result('result_anova')
-        def summary_anova(self):
-            # This will raise an error if result_anova doesn't exist
+        @requires_result('result_jointtest')
+        def summary_jointtest(self):
+            # This will raise an error if result_jointtest doesn't exist
             return anova_table(self)
     """
 
@@ -237,11 +237,7 @@ class model(RConsole):
         self.r_model = None
         self.design_matrix = None
         self.params = None
-        self.data_augmented = None
         self.fitted = False
-        self.nboot = None
-        self.conf_method = None
-        self.conf_level = None
         self._init_kwargs = kwargs
         self._capture_r_output()
         self._configure_family_link()
@@ -626,7 +622,7 @@ class model(RConsole):
 
         Args:
             summary (bool): whether to return the ANOVA summary. Defaults to False
-            auto_ss_3 (bool): whether to automatically use balanced contrasts when calculating the result via `joint_tests()`. When False, will use the contrasts specified with `set_contrasts()` which defaults to `"contr.treatment"` and R's `anova()` function; Default is True.
+            auto_ss_3 (bool): whether to automatically use balanced contrasts when calculating the result via `joint_tests()`. When False, will use the contrasts specified with `set_contrasts()` which defaults to `"contr.treatment"` and R's `anova()` function; Default is True. R's `anova()` tests the terms of `lm`, `glm` and `glmer` models in the order they are written (Type I) and those of `lmer` models with Type III tests by default. It gives no p-values for `glmer`
             jointtest_kwargs (dict): additional arguments to pass to `joint_tests()`
             anova_kwargs (dict): additional arguments to pass to `anova()`
 
@@ -638,9 +634,9 @@ class model(RConsole):
         if auto_ss_3:
             self.result_anova = joint_tests(self.r_model, **jointtest_kwargs)
         else:
-            self.result_anova = anova(self.r_model, **anova_kwargs)
+            self.result_anova = tidy_anova(self.r_model, **anova_kwargs)
         if summary:
-            return self.summary_anova()
+            return self.summary_jointtest()
 
     def anova(self, *args, **kwargs):
         """Alias for ``.jointtest()``; takes the same arguments"""
@@ -834,9 +830,9 @@ class model(RConsole):
             return self._summary_func(self, decimals=decimals)
         print(get_summary(self.r_model))
 
-    @requires_result("result_anova")
-    def summary_anova(self, decimals=3):
-        """Print a nicely formatted summary table that contains ``.result_anova``
+    @requires_result("result_jointtest")
+    def summary_jointtest(self, decimals=3):
+        """Print a nicely formatted summary table that contains ``.result_jointtest``
         Uses the ``great_tables`` package, which can be `exported in a variety of formats <https://posit-dev.github.io/great-tables/reference/#export>`_
 
 
@@ -847,6 +843,10 @@ class model(RConsole):
             GT: ANOVA summary table
         """
         return anova_table(self, decimals=decimals)
+
+    def summary_anova(self, *args, **kwargs):
+        """Alias for ``.summary_jointtest()``; takes the same arguments"""
+        return self.summary_jointtest(*args, **kwargs)
 
     @requires_fit
     def vif(self):

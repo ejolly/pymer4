@@ -2,10 +2,11 @@ from rpy2.robjects.packages import importr
 from .bridge import ensure_py_output, to_dict, ensure_r_input
 import rpy2.robjects as ro
 
-__all__ = ["tidy", "glance", "augment"]
+__all__ = ["tidy", "tidy_anova", "glance", "augment"]
 
 lib_broom = importr("broom")
 lib_broom_mixed = importr("broom.mixed")
+lib_stats = importr("stats")
 
 
 @ensure_py_output
@@ -30,6 +31,21 @@ def tidy(model, **kwargs):
             func = lib_broom.tidy_lm
 
     return func(model, **kwargs)
+
+
+@ensure_py_output
+@ensure_r_input
+def tidy_anova(model, **kwargs):
+    """ANOVA table of one model from R's `anova() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_, tidied by `broom::tidy.anova() <https://broom.tidymodels.org/reference/tidy.anova.html>`_.
+
+    Args:
+        model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        **kwargs: passed to ``anova()``, e.g. ``test``
+
+    Returns:
+        DataFrame: one row per row of R's table, including ``Residuals`` for `lm` and ``NULL`` for `glm`, named in a ``term`` column; has a ``p_value`` column if R reports p-values, which it does not for `glmer`
+    """
+    return lib_broom.tidy_anova(lib_stats.anova(model, **kwargs))
 
 
 @ensure_py_output

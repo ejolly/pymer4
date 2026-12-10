@@ -1,8 +1,9 @@
 import numpy as np
-from pymer4.models import lm, glm, lmer, compare
+from pymer4.models import lm, glm, lmer, glmer, compare
 from great_tables import GT
 import polars as pl
 from polars import DataFrame, String, Float64, Int64, col, selectors as cs
+from polars.testing import assert_frame_equal
 import pytest
 from rpy2.rinterface_lib.embedded import RRuntimeError
 
@@ -31,7 +32,7 @@ def test_model_basics(credit):
     # Anova
     m.anova()
     assert isinstance(m.result_anova, DataFrame)
-    assert isinstance(m.summary_anova(), GT)
+    assert isinstance(m.summary_jointtest(), GT)
 
     # Bootstrapped CI summary
     prev_result_fit = m.result_fit
@@ -267,6 +268,37 @@ def test_factor_levels_and_planned_contrasts(poker, capsys):
     model.fit()
     assert np.allclose(model.params.select("estimate")[1, 0], good_mean - bad_mean)
     assert np.allclose(model.params.select("estimate")[2, 0], neutral_mean - bad_mean)
+
+
+@pytest.mark.parametrize(
+    "model_class, formula, family, r_model",
+    [
+        (lm, "Reaction ~ Days", None, "lm(Reaction ~ Days, d)"),
+        (glm, "slow ~ Days", "binomial", "glm(slow ~ Days, binomial, d)"),
+        (
+            lmer,
+            "Reaction ~ Days + (1 | Subject)",
+            None,
+            "lmerTest::lmer(Reaction ~ Days + (1 | Subject), d)",
+        ),
+        (
+            glmer,
+            "slow ~ Days + (1 | Subject)",
+            "binomial",
+            "lme4::glmer(slow ~ Days + (1 | Subject), d, binomial)",
+        ),
+    ],
+)
+def test_anova_summary_matches_r(r_table, sleep, model_class, formula, family, r_model):
+    data = sleep.with_columns(slow=(pl.col("Reaction") > 300).cast(pl.Int64))
+    family = {} if family is None else {"family": family}
+    m = model_class(formula, data=data, **family)
+
+    summary = m.jointtest(summary=True, auto_ss_3=False)
+
+    expected = r_table(f"as.data.frame(broom::tidy(anova({r_model})))", d=data)
+    assert_frame_equal(m.result_jointtest, expected)
+    assert isinstance(summary, GT)
 
 
 def test_unbalanced_anova(poker):

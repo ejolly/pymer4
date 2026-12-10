@@ -578,10 +578,16 @@ def anova_table(model, decimals=2):
     Returns:
         GT: great_tables ANOVA table
     """
-    stars = np.array(list(map(_sig_stars, model.result_anova["p_value"].to_numpy())))
-    sig_codes = md("Signif. codes: *0 \\*\\*\\* 0.001 \\*\\* 0.01 \\* 0.05 . 0.1*")
+    table = model.result_anova
+    # joint_tests() gives Type III tests. R's anova(), used with auto_ss_3=False,
+    # gives sequential tests except for lmer, and no p-values for glmer
+    is_type_3 = "model term" in table.columns
     pcol = "p_value"
-    table = model.result_anova.with_columns(
+    if pcol not in table.columns:
+        table = table.with_columns(pl.lit(None, pl.Float64).alias(pcol))
+    stars = [_sig_stars(p) for p in table[pcol].fill_null(np.nan)]
+    sig_codes = md("Signif. codes: *0 \\*\\*\\* 0.001 \\*\\* 0.01 \\* 0.05 . 0.1*")
+    table = table.with_columns(
         pl.when(col(pcol).lt(0.001).and_(col(pcol).gt(0.0)))
         .then(pl.lit("<.001"))
         .otherwise(
@@ -590,20 +596,21 @@ def anova_table(model, decimals=2):
             .otherwise(col(pcol).round_sig_figs(decimals + 1).cast(str))
         )
         .alias(pcol),
-        stars=stars,
+        stars=pl.Series(stars),
     )
     table = (
         GT(table)
         .opt_align_table_header("left")
         .opt_vertical_padding(1)
-        .tab_header(title="ANOVA (Type III tests)")
+        .tab_header(title="ANOVA (Type III tests)" if is_type_3 else "ANOVA")
         .fmt_number(
-            columns=cs.exclude(["model term", "stars", "p_value"]),
+            columns=cs.numeric(),
             decimals=decimals,
             drop_trailing_zeros=False,
             drop_trailing_dec_mark=True,
         )
         .cols_label(stars="")
+        .sub_missing(missing_text="")
         .tab_source_note(source_note=sig_codes)
         .tab_options(source_notes_font_size="small")
     )
