@@ -47,10 +47,21 @@ class lmer(model):
 
     Other keyword arguments go to ``lme4::lmer()``, e.g. ``REML=False``.
 
+    The formula can transform continuous predictors, in random slopes too: `center(x) <https://easystats.github.io/datawizard/reference/center.html>`_ subtracts the mean, `standardize(x) <https://easystats.github.io/datawizard/reference/standardize.html>`_ z-scores, `normalize(x) <https://easystats.github.io/datawizard/reference/normalize.html>`_ maps to 0-1 and `rescale(x, to = c(0, 10)) <https://easystats.github.io/datawizard/reference/rescale.html>`_ maps to a given range. R applies the mean, SD or range of the training data to new data, so ``.predict()``, ``.empredict()`` and ``.emmeans(at=...)`` take raw values.
+
+    Do not use `ranktransform() <https://easystats.github.io/datawizard/reference/ranktransform.html>`_ or center within groups in the formula: R recomputes both from the new data, so predictions are wrong but no error is raised. Add a column with ``pymer4.expressions`` instead, e.g. ``rank("x")`` or ``center("x").over("g")``, and pass new values on that column's scale.
+
+    Do not put ``center()``, ``standardize()``, ``normalize()`` or ``rescale()`` inside another call either, e.g. ``I(center(x)^2)``: R then recomputes the mean, SD or range from the new data, so predictions are wrong but no error is raised. Use ``poly(x, 2)`` for a quadratic. Another call inside them works, e.g. ``center(log(x))``.
+
     Args:
         formula (str): R-style formula specifying the model, including random effects
         data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
         **kwargs: passed to ``lme4::lmer()``. Use ``control`` (dict) for optimizer settings, either a dict passed to `lme4::lmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "Nelder_Mead", "optCtrl": {"FtolAbs": 1e-8}}``, or the output of ``tidystats.lmer_control()``. Set them here; ``.fit()`` does not accept ``control``
+
+    Examples:
+        >>> model = lmer("y ~ center(x) + (center(x) | g)", data=data)
+        >>> model.fit()
+        >>> model.empredict({"x": [1, 2]})  # raw values of x
     """
 
     _is_mixed = True
@@ -333,13 +344,13 @@ class lmer(model):
     @enable_logging
     @requires_fit
     def emmeans(self, marginal_var, by=None, p_adjust="auto", **kwargs):
-        """Compute marginal means and/or contrasts between factor levels. ``marginal_var`` is the predictor whose levels will have means or contrasts computed. ``by`` is an optional predictor to compute separate means or contrasts for. If ``contrasts`` is not specified, only marginal means are returned
+        """Compute marginal means/trends and/or contrasts between them, with `emmeans::emmeans() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emmeans>`_ and `emmeans::emtrends() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emtrends>`_. ``marginal_var`` is the predictor to compute them for. Use the column name, ``x``, for a term such as ``center(x)``. It gets means if it is a factor: a column set with ``.set_factors()``, a string or boolean column, or a column in a factor call in the formula, e.g. ``cyl`` in ``factor(cyl)``. Any other predictor gets trends (slopes), per raw unit of ``x`` for ``center(x)`` or ``standardize(x)`` in the formula. ``by`` is an optional predictor to compute separate means or trends for. If ``contrasts`` is not specified, only means or trends are returned
 
         Args:
             marginal_var (str): name of predictor to compute means or contrasts for
             by (str/list): predictor(s) to compute separate means or contrasts for
             p_adjust (str): p-value and confidence interval adjustment for multiple comparisons. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
-            **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to specify comparisons within `marginal_var`; Satterthwaite degrees of freedom are always used
+            **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to specify comparisons within `marginal_var`, or ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula; Satterthwaite degrees of freedom are always used
 
         Returns:
             DataFrame: Table of marginal means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()`` or ``.empredict()`` result

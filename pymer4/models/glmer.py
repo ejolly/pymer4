@@ -15,12 +15,23 @@ class glmer(lmer):
 
     The likelihood is approximated using the Laplace approximation by default. Pass ``nAGQ`` greater than 1 to use adaptive Gauss-Hermite quadrature instead, e.g. ``glmer(..., nAGQ=10)``. Like ``lme4``, this is only supported for models with a single scalar random effect (e.g. a single random intercept). Any additional keyword arguments are passed to ``lme4::glmer()``.
 
+    The formula can transform continuous predictors, in random slopes too: `center(x) <https://easystats.github.io/datawizard/reference/center.html>`_ subtracts the mean, `standardize(x) <https://easystats.github.io/datawizard/reference/standardize.html>`_ z-scores, `normalize(x) <https://easystats.github.io/datawizard/reference/normalize.html>`_ maps to 0-1 and `rescale(x, to = c(0, 10)) <https://easystats.github.io/datawizard/reference/rescale.html>`_ maps to a given range. R applies the mean, SD or range of the training data to new data, so ``.predict()``, ``.empredict()`` and ``.emmeans(at=...)`` take raw values.
+
+    Do not use `ranktransform() <https://easystats.github.io/datawizard/reference/ranktransform.html>`_ or center within groups in the formula: R recomputes both from the new data, so predictions are wrong but no error is raised. Add a column with ``pymer4.expressions`` instead, e.g. ``rank("x")`` or ``center("x").over("g")``, and pass new values on that column's scale.
+
+    Do not put ``center()``, ``standardize()``, ``normalize()`` or ``rescale()`` inside another call either, e.g. ``I(center(x)^2)``: R then recomputes the mean, SD or range from the new data, so predictions are wrong but no error is raised. Use ``poly(x, 2)`` for a quadratic. Another call inside them works, e.g. ``center(log(x))``.
+
     Args:
         formula (str): R-style formula specifying the model, including random effects
         data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
         family (str): Response distribution family (e.g. "gaussian", "binomial"). Defaults to "gaussian"
         link (str): Link function to use. Defaults to "default" which uses the canonical link for each family
         **kwargs: passed to ``lme4::glmer()``. Use ``control`` (dict) for optimizer settings, either a dict passed to `lme4::glmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "bobyqa", "optCtrl": {"maxfun": 1e5}}``, or the output of ``tidystats.glmer_control()``. Set them here; ``.fit()`` does not accept ``control``
+
+    Examples:
+        >>> model = glmer("y ~ center(x) + (center(x) | g)", data=data, family="binomial")
+        >>> model.fit()
+        >>> model.empredict({"x": [1, 2]})  # raw values of x
     """
 
     def __init__(self, formula, data, family="gaussian", link="default", **kwargs):

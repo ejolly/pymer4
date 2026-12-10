@@ -13,38 +13,37 @@ Pymer4 is *not* a reimplementation of R's models — it's a Python interface to 
 |------|------------|--------|
 | Linear models | `stats::lm()` | `pymer4.models.lm` |
 | Generalized linear models | `stats::glm()` | `pymer4.models.glm` |
-| Mixed models | `lme4::lmer()`, `lmerTest` | `pymer4.models.lmer` |
+| Mixed models | `lmerTest::lmer()` (extends `lme4::lmer()`) | `pymer4.models.lmer` |
 | Generalized mixed models | `lme4::glmer()` | `pymer4.models.glmer` |
-| Model summaries | `broom/broom.mixed::tidy()` | `.summary()` |
+| Model summaries | `parameters::model_parameters()`, `broom.mixed::tidy()` (random effects) | `.summary()`, `.result_fit` |
 | Model fit statistics | `broom/broom.mixed::glance()`, `performance::model_performance()` | `.diagnostics` (alias `.result_fit_stats`) |
 | Model predictions, residuals, etc | `broom/broom.mixed::augment()` | `.data` gains extra cols after using `.fit()` |
-| ANOVA (Type-III, Type-I) | `emmeans::joint_tests()`, `stats::anova()` | `.anova()`, `.anova(auto_ss_3=False)` |
-| Marginal effects estimation and comparison | `emmeans::emmeans()`, `emtrends()`, `contrasts()`, `ref_grid()` | `.emmeans()`, `.empredict()` |
+| ANOVA (Type-III) | `emmeans::joint_tests()` | `.jointtest()` (alias `.anova()`) |
+| ANOVA (Type-I for `lm`, `glm`, `glmer`) | `stats::anova()`, `broom::tidy()` | `.jointtest(auto_ss_3=False)` |
+| Marginal effects estimation and comparison | `emmeans::emmeans()`, `emtrends()`, `contrast()`, `ref_grid()` | `.emmeans()`, `.empredict()` |
 
 ## Side-by-Side Examples
 
 ### Factors, Contrasts, Transforms
 
-In R you convert variables to factors, adjust contrasts, or transform variables on the *dataframe.* In `pymer4` you use the `.set_*` methods on a *model*.
+In R you convert variables to factors, adjust contrasts, or transform variables on the *dataframe.* In `pymer4` you set factors and contrasts with the `.set_*` methods on a *model*, and transform variables in the *formula* with `center()`, `standardize()`, `normalize()` and `rescale()` from R's [`datawizard`](https://easystats.github.io/datawizard/reference/index.html) package. Other R calls in the formula, such as `factor(cyl)` or `scale(wt)`, also work as they do in R.
 
 ::::{tab-set}
 :::{tab-item} R
 ```r
 # Load data
+library(datawizard)
 data(mtcars)
 
 # Convert variables to factors
 mtcars$cyl <- as.factor(mtcars$cyl)
 
-# Center a predictor
-mtcars$wt_c <- scale(mtcars$wt, center = TRUE, scale = FALSE)
-
-# Fit model
-model <- lm(mpg ~ wt_c * cyl, data = mtcars)
+# Fit model with a centered predictor
+model <- lm(mpg ~ center(wt) * cyl, data = mtcars)
 
 # Change the default contrasts and refit
 contrasts(mtcars$cyl) <- contr.sum(3)
-model <- lm(mpg ~ wt_c * cyl, data = mtcars)
+model <- lm(mpg ~ center(wt) * cyl, data = mtcars)
 ```
 :::
 :::{tab-item} Python
@@ -54,14 +53,11 @@ from pymer4 import load_dataset
 from pymer4.models import lm
 mtcars = load_dataset('mtcars')
 
-# Create model
-model = lm("mpg ~ wt * cyl", data=mtcars)
+# Create model with a centered predictor
+model = lm("mpg ~ center(wt) * cyl", data=mtcars)
 
 # Convert variable to factor
 model.set_factors("cyl") 
-
-# Center a predictor
-model.set_transforms({"wt": "center"})
 
 # Fit model
 model.fit()
@@ -131,7 +127,7 @@ model.diagnostics
 
 ### Mixed-Effects Models
 
-For mixed-models in R you need `lmerTest` to get p-values, use functions to extract different model components and estimates (e.g. `fixef()`, `broom.mixed::tidy()`), and navigate a few different APIs to get bootstrapped parameter estimates (e.g. `bootMer()`, `performance::bootstrap_model()`). In `pymer4` this is all handled for you using methods and attributes of the *model*.
+For mixed-models in R you need `lmerTest` to get p-values, use functions to extract different model components and estimates (e.g. `fixef()`, `broom.mixed::tidy()`), and navigate a few different APIs to get bootstrapped parameter estimates (e.g. `bootMer()`, `parameters::bootstrap_model()`). In `pymer4` this is all handled for you using methods and attributes of the *model*.
 
 ::::{tab-set}
 :::{tab-item} R
@@ -141,6 +137,7 @@ library(lme4)
 library(lmerTest)  # for p-values
 library(broom.mixed)
 library(performance)
+library(parameters)
 
 # Load data
 data(sleepstudy)
@@ -233,7 +230,7 @@ summary(emm)
 # Pairwise comparisons
 pairs(emm)
 
-# Interaction contrasts
+# Pairwise comparisons at the mean of wt
 emmeans(model, pairwise ~ cyl | wt)
 ```
 :::
@@ -250,8 +247,8 @@ model.emmeans("cyl")
 # Pairwise comparisons
 model.emmeans("cyl", contrasts="pairwise")
 
-# Interaction contrasts
-model.emmeans(["cyl", "wt"], contrasts="pairwise")
+# Pairwise comparisons at the mean of wt
+model.emmeans("cyl", by="wt", contrasts="pairwise")
 ```
 :::
 ::::

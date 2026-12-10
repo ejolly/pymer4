@@ -25,6 +25,7 @@ Estimation methods comprise the most common method you will work with on a routi
 
 ```{eval-rst}
 .. autofunction:: pymer4.models.lm.lm.fit
+.. autofunction:: pymer4.models.base.model.jointtest
 .. autofunction:: pymer4.models.base.model.anova
 .. autofunction:: pymer4.models.base.model.emmeans
 .. autofunction:: pymer4.models.base.model.empredict
@@ -40,13 +41,14 @@ Summary methods return nicely formatted outputs of the `.result_*` attributes of
 
 ```{eval-rst}
 .. autofunction:: pymer4.models.base.model.summary
+.. autofunction:: pymer4.models.base.model.summary_jointtest
 .. autofunction:: pymer4.models.base.model.summary_anova
 
 ```
 
-## Transformation & Factor Methods
+## Factor & Contrast Methods
 
-These methods are essential for working *categorical predictors* (factors), customizing specific linear hypotheses, and transforming continous predictors (e.g. mean-centering).
+These methods are essential for working with *categorical predictors* (factors) and customizing specific linear hypotheses. To transform continuous predictors (e.g. mean-centering), use functions such as [`center()`](https://easystats.github.io/datawizard/reference/center.html) in the formula, as described for `lm` above.
 
 ```{eval-rst}
 
@@ -55,9 +57,6 @@ These methods are essential for working *categorical predictors* (factors), cust
 .. autofunction:: pymer4.models.base.model.show_factors
 .. autofunction:: pymer4.models.base.model.set_contrasts
 .. autofunction:: pymer4.models.base.model.show_contrasts
-.. autofunction:: pymer4.models.base.model.set_transforms
-.. autofunction:: pymer4.models.base.model.unset_transforms
-.. autofunction:: pymer4.models.base.model.show_transforms
 
 ```
 

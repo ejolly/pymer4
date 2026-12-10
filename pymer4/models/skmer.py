@@ -19,6 +19,15 @@ class skmer(RegressorMixin, BaseEstimator):
     statistical models, allowing them to be used in scikit-learn pipelines,
     cross-validation, and other workflows.
 
+    ``X`` needs one column for each fixed-effect term, in the order of the formula, and
+    the column gets the term's name. Predictors must therefore be plain column names:
+    ``center(x)`` or ``offset(o)`` fails with R's "object not found" error, so transform
+    the columns of ``X`` before calling ``.fit()``. ``offset=`` raises a ``ValueError``
+    too, so models with an offset are not supported. String columns work as factors.
+    Interactions work as ``a * b``, with three columns in ``X``: ``a``, ``b`` and
+    ``a:b`` (its values are ignored). For mixed models, the last column of ``X`` is the
+    group.
+
     Args:
         formula (str): R-style formula string (e.g., "y ~ x1 + x2")
         model_class (str, optional): pymer4 model class to use: "lm", "glm", "lmer", or "glmer". Defaults to "auto", which picks one based on whether the formula has random effects and whether ``family`` is set

@@ -19,6 +19,7 @@ parts:
     - file: tutorials/03_lmms.ipynb
     - file: tutorials/04_glmms.ipynb
     - file: tutorials/05_simulation.ipynb
+    - file: tutorials/06_factors_contrasts.ipynb
   
   - caption: API Reference
     maxdepth: 3

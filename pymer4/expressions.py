@@ -34,7 +34,7 @@ def center(expr: Expr | str) -> Expr:
 
 
 def scale(expr: Expr | str) -> Expr:
-    """Scale the values in the expression by their standard deviation
+    """Divide the values in the expression by their standard deviation, without centering them. R's ``scale(x)`` also centers; use :func:`zscore` for that
 
     Args:
         expr (Expr | str): The expression to scale

@@ -21,13 +21,22 @@ Sitting on-top of this "functional core" is the `pymer4.models` module which  se
 
 Calling `.fit()` on a model goes through the following sequence of steps with many pass-through key-word arguments going to the underlying R functions in `pymer4.tidystats`:
 
-1. `._initialize()` to create an R-model object with optional contrasts and weights
+1. `._initialize()` to create an R-model object from the formula as written and R's copy of the data, with optional weights. Factor levels and contrasts are set on that copy first (see below)
 2. `._get_design()` to save the model's design-matrix
 3. `._get_params()` to estimate fixed-effects terms using `parameters::model_parameters()` with satterthwaite degrees-of-freedom for `lmer()` models
 4. `._get_fit_stats()` to get quality-of-fit estimates using `broom/broom.mixed::glance()` 
-5. `._get_fits_resids()` to add columns to `.data` using `broom/broom.mixed::augment()`, as R returns them; `'.fitted'` is on the link scale for `glm()` and `glmer()` models
+5. `._get_fits_resids()` to add columns to `.data` using `broom/broom.mixed::augment()`, keeping only those R names with a leading dot (e.g. `'.resid'`); `'.fitted'` is on the link scale for `glm()` and `glmer()` models
 
 To create new model classes, it's preferable to inherit from one of the existing models and define a new `.fit()` method that calls `super().fit(*args, **kwargs)` plus extra code.
+
+### How factors and contrasts reach R
+
+`.set_factors()` and `.set_contrasts()` only store what was declared, as plain Python values, and set `.fitted = False`. The functions in `pymer4.tidystats.declarations` pass it to R:
+
+- `declare_columns()` converts `.data` to an R data frame and sets the levels with `factor()`, then the contrasts with `contrasts<-`. `.data` itself doesn't change, and every term that uses a column shares its levels and contrasts, including random effects
+- `check_declarations_kept()` raises an error if a call in the formula discards a declaration, e.g. `factor(g)` drops the contrasts set for `g`. R evaluates the call; `pymer4` doesn't parse or rewrite formulas
+- `prepare_new_data()` gives new data the levels used in training, for `.predict()` and `.simulate()`
+- `factors_in_use()` asks R which levels and contrasts a model uses, for `.show_factors()` and `.show_contrasts()`
 
 
 ## Development Tooling

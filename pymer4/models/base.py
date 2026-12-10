@@ -171,6 +171,12 @@ def requires_result(attr_name):
 class model(RConsole):
     """Base model class
 
+    The formula can transform continuous predictors: `center(x) <https://easystats.github.io/datawizard/reference/center.html>`_ subtracts the mean, `standardize(x) <https://easystats.github.io/datawizard/reference/standardize.html>`_ z-scores, `normalize(x) <https://easystats.github.io/datawizard/reference/normalize.html>`_ maps to 0-1 and `rescale(x, to = c(0, 10)) <https://easystats.github.io/datawizard/reference/rescale.html>`_ maps to a given range. R applies the mean, SD or range of the training data to new data, so ``.predict()``, ``.empredict()`` and ``.emmeans(at=...)`` take raw values.
+
+    Do not use `ranktransform() <https://easystats.github.io/datawizard/reference/ranktransform.html>`_ or center within groups in the formula: R recomputes both from the new data, so predictions are wrong but no error is raised. Add a column with ``pymer4.expressions`` instead, e.g. ``rank("x")`` or ``center("x").over("g")``, and pass new values on that column's scale.
+
+    Do not put ``center()``, ``standardize()``, ``normalize()`` or ``rescale()`` inside another call either, e.g. ``I(center(x)^2)``: R then recomputes the mean, SD or range from the new data, so predictions are wrong but no error is raised. Use ``poly(x, 2)`` for a quadratic. Another call inside them works, e.g. ``center(log(x))``.
+
     Args:
         formula (str): R-style model formula
         data (DataFrame): polars DataFrame; column names may not start with '.', which marks the columns ``fit()`` adds from R
@@ -443,7 +449,7 @@ class model(RConsole):
             **kwargs: passed to ``model_parameters()``
 
         Raises:
-            ValueError: if the model was saved by a version before 0.10.0
+            ValueError: if the model was saved by a version before 0.10.0, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
         """
 
         if "exponentiate" in kwargs:
@@ -475,9 +481,11 @@ class model(RConsole):
         self.fitted = True
 
     def set_factors(self, factors_and_levels: str | dict | list):
-        """Declare 1 or more variables as factors, or change the order of their levels. Provide either a list of column names or a dictionary where keys are column names and values are lists of levels in the requested order. ``.fit()`` sets the levels with R's `factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_ on the data it passes to R; ``.data`` is not changed.
+        """Declare 1 or more variables as factors, or change the order of their levels. Provide either a list of column names or a dictionary where keys are column names and values are lists of levels in the requested order. ``.fit()`` sets the levels with R's `factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_ on the data it passes to R, so every term that uses the column has them, random effects included; ``.data`` is not changed. Call ``.fit()`` again after changing them.
 
         Columns given without levels get R's default order. Factors use R's default coding unless ``.set_contrasts()`` sets another, which is kept when levels are set again. Other factors already set are left as they are and can be seen with ``.show_factors()``.
+
+        R evaluates calls in the formula as written. ``.fit()`` raises a ``ValueError`` if a call changes the order of the levels set here, e.g. ``relevel(g, ref = "b")``. Calls that make a new variable do not raise: ``as.character(g)`` loses the levels and coding without a warning, and ``factor(g, labels = ...)`` puts its labels on the levels in the order set here and loses the coding. ``center(g)`` does nothing to a column set here, which stays a factor.
 
         Args:
             factors_and_levels (str | dict | list): factors and their levels; levels can be strings or values of the column's type
@@ -499,7 +507,7 @@ class model(RConsole):
         self.fitted = False
 
     def unset_factors(self, factors: str | list | None = None):
-        """Remove the levels set with ``.set_factors()`` and the codings set with ``.set_contrasts()``
+        """Remove the levels set with ``.set_factors()`` and the codings set with ``.set_contrasts()``. The columns go back to what R does by default: numbers are continuous, and strings are factors with R's default order and coding. Call ``.fit()`` again afterwards.
 
         Args:
             factors (str | list | None, optional): column(s) to remove them for; if None, all columns. Defaults to None
@@ -551,16 +559,18 @@ class model(RConsole):
         return columns
 
     def show_factors(self):
-        """Print the factors the model uses and the levels R uses for them, in order. These are every factor in the fixed effects or on the left of a random-effect bar, whether or not it was set with ``.set_factors()``, e.g. string columns and ``factor(cyl)`` in the formula. Variables used only for grouping, e.g. ``Subject`` in ``(1 | Subject)``, are not listed because lme4 gives them no coding. The response is not listed, and neither are levels that are not in the rows R fits. A factor removed with ``-``, as in ``y ~ . - a``, is still listed, as in the ``xlevels`` of R's ``lm``. The order of factor levels determines what parameter estimates represent and how post-hoc contrasts are specified."""
+        """Print the factors the model uses and the `levels() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/levels>`_ R uses for them, in order. Works before fitting. It lists every factor in the fixed effects or on the left of a random-effect bar, whether or not it was set with ``.set_factors()``, e.g. string columns and ``factor(cyl)`` in the formula. Variables used only for grouping, e.g. ``Subject`` in ``(1 | Subject)``, are not listed because lme4 gives them no coding. The response is not listed, and neither are levels that are not in the rows R fits. A factor removed with ``-``, as in ``y ~ . - a``, is still listed, as in the ``xlevels`` of R's ``lm``. The order of factor levels determines what parameter estimates represent and how post-hoc contrasts are specified."""
         self._route_r_output()
         levels, _ = self._factors_in_use()
         print(levels if levels else "No factors set")
 
     def set_contrasts(self, contrasts: dict, normalize=False):
         """
-        Change the `default contrast coding scheme used by R <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrast>`_ for factors or specify a set of custom contrasts between factor levels. Unlike base R, custom contrasts should be provided in terms of a human-readable *contrast matrix* representing differences across factor levels. This is similar to the `make.contrasts <https://www.rdocumentation.org/packages/gmodels/versions/2.18.1.1/topics/make.contrasts>`_ function from the ``gmodels`` package. Custom contrast will be *automatically* converted to a *coding matrix* which is what R expects. This allows you specify fewer that *k-1* contrasts for a factor with *k* levels and we will solve for the remaining orthogonal contrasts just like R.
+        Change the `default contrast coding scheme used by R <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrast>`_ for factors or specify a set of custom contrasts between factor levels. Unlike base R, custom contrasts should be provided in terms of a human-readable *contrast matrix* representing differences across factor levels. This is similar to the `make.contrasts <https://www.rdocumentation.org/packages/gmodels/versions/2.18.1.1/topics/make.contrasts>`_ function from the ``gmodels`` package. Custom contrasts are *automatically* converted to a *coding matrix* which is what R expects. This allows you to specify fewer than *k-1* contrasts for a factor with *k* levels and we will solve for the remaining orthogonal contrasts just like R.
 
-        ``.fit()`` sets each coding on its column of the data it passes to R, as R's ``contrasts(d$g) <- contr.sum(3)`` does, so random-effect terms use it too; ``.data`` is not changed. Contrasts already set for other columns are left as they are.
+        ``.fit()`` sets each coding on its column of the data it passes to R, as R's `contrasts(d$g) <- contr.sum(3) <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_ does, so random-effect terms use it too; ``.data`` is not changed. Call ``.fit()`` again after changing contrasts. Contrasts already set for other columns are left as they are.
+
+        ``.fit()`` raises a ``ValueError`` if a call in the formula discards a coding set here, e.g. ``factor(g)`` or ``C(g, contr.helmert)``; use ``g`` in the formula instead.
 
         Note: setting contrasts will not affect the results of ``anova()`` when used with the default ``auto_ss_3=True``
 
@@ -599,13 +609,13 @@ class model(RConsole):
         self.fitted = False
 
     def show_contrasts(self):
-        """Print the coding R uses for each factor the model uses, the same factors as ``.show_factors()``. Variables used only for grouping are not listed because lme4 gives them no coding, and neither is the response. A coding set with ``.set_contrasts()`` is printed as it was given, one set in the formula, e.g. with ``C(g, contr.sum)``, as R's coding matrix, and any other as the name of R's default. R goes back to its default, with a warning, if a level of the factor is not in the rows it fits."""
+        """Print the `coding <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_ R uses for each factor the model uses, the same factors as ``.show_factors()``. Works before fitting. Variables used only for grouping are not listed because lme4 gives them no coding, and neither is the response. A coding set with ``.set_contrasts()`` is printed as it was given, one set in the formula, e.g. with ``C(g, contr.sum)``, as R's coding matrix, and any other as the name of R's default. R goes back to its default, with a warning, if a level of the factor is not in the rows it fits."""
         self._route_r_output()
         _, codings = self._factors_in_use()
         print(codings if codings else "No contrasts set")
 
     def set_transforms(self, *args, **kwargs):
-        """Removed in 0.10.0. To center or z-score a predictor, use `scale() <https://www.rdocumentation.org/packages/base/topics/scale>`_ in the formula: ``scale(x, scale = FALSE)`` centers and ``scale(x)`` z-scores. R then converts new data for ``predict()``, ``empredict()`` and ``emmeans()`` using the values from the training data. For any other transform, add a column to the data first, e.g. ``data.with_columns(x_rank=rank("x"))`` with ``pymer4.expressions``.
+        """Removed in 0.10.0. To center or z-score a predictor, use `center(x) <https://easystats.github.io/datawizard/reference/center.html>`_ or `standardize(x) <https://easystats.github.io/datawizard/reference/standardize.html>`_ in the formula. R then converts new data for ``predict()``, ``empredict()`` and ``emmeans()`` using the values from the training data. For ranks or transforms within groups, add a column to the data first, e.g. ``data.with_columns(x_rank=rank("x"))`` with ``pymer4.expressions``.
 
         Raises:
             ValueError: always
@@ -668,7 +678,7 @@ class model(RConsole):
         normalize=False,
         **kwargs,
     ):
-        """Compute marginal means/trends and optionally contrasts between those means/trends at different factor levels. ``marginal_var`` is the predictor whose levels will have means or trends. ``by`` is an optional factor predictor to calculate separate means or trends for. If ``contrasts`` is provided, they are computed with respect to the marginal means or trends calculated
+        """Compute marginal means/trends and optionally contrasts between those means/trends at different factor levels, with `emmeans::emmeans() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emmeans>`_ and `emmeans::emtrends() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emtrends>`_. ``marginal_var`` is the predictor to compute them for. Use the column name, ``x``, for a term such as ``center(x)``. It gets means if it is a factor: a column set with ``.set_factors()``, a string or boolean column, or a column in a factor call in the formula, e.g. ``cyl`` in ``factor(cyl)``. Any other predictor gets trends (slopes), per raw unit of ``x`` for ``center(x)`` or ``standardize(x)`` in the formula. ``by`` is an optional factor predictor to calculate separate means or trends for. If ``contrasts`` is provided, they are computed with respect to the marginal means or trends calculated
 
         Args:
             marginal_var (str | list): name of predictor to compute means or contrasts for
@@ -676,13 +686,14 @@ class model(RConsole):
             p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
             type (str): compute marginal means and contrasts on the 'response' or 'link' scale; Default 'response' (e.g. probabilities for logistic regression)
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more that 2 factor levels; Default False
-            **kwargs: passed to ``emmeans()`` or ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to specify comparison within `marginal_var`; ``interaction`` (str | dict) how to specify any contrasts between levels of `by`; ``at`` (dict) predictor values to compute means at
+            **kwargs: passed to ``emmeans()`` or ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to specify comparison within `marginal_var`; ``interaction`` (str | dict) how to specify any contrasts between levels of `by`; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula
 
         Returns:
             DataFrame: Table of marginal means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()`` or ``.empredict()`` result
 
         Raises:
             TypeError: if multiple ``marginal_var`` mix factors and continuous predictors
+            ValueError: if the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
         """
 
         contrasts = kwargs.get("contrasts", None)
@@ -751,7 +762,9 @@ class model(RConsole):
 
     @requires_fit
     def empredict(self, at: dict, type="response", **kwargs):
-        """Compute marginal predictions at arbitrary levels of predictors by passing in a dictionary of predictor names and values. If the string 'data' is used for predictor, then all observed values for that predictor will be used. If a predictor is ommitted, then it's marginal value will be used (e.g. mean for continuous predictors, grand-mean for factors).
+        """Compute marginal predictions at arbitrary levels of predictors by passing in a dictionary of predictor names and values, with `emmeans::ref_grid() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/ref_grid>`_. If the string 'data' is used for predictor, then all observed values for that predictor will be used. If a factor is omitted, the result has one row for each of its levels. If a continuous predictor is omitted, its mean is used, or both of its values if it has only two.
+
+        Pass values as they are in the data: raw values of ``x`` for ``center(x)`` in the formula, under the column name ``x``, not ``center(x)``. Columns given to ``.set_factors()`` or ``.set_contrasts()`` can have plain values, e.g. ``4`` or ``"4"``.
 
         Args:
             at (dict): Dictionary mapping predictor names to values at which to compute predictions. Use "data" as the value to use all observed values for that predictor.
@@ -761,8 +774,11 @@ class model(RConsole):
         Returns:
             predictions (DataFrame): A DataFrame containing the predicted values and their uncertainty; also stored in ``.effects``, replacing any earlier ``.emmeans()`` or ``.empredict()`` result
 
+        Raises:
+            ValueError: if the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
+
         Examples:
-            >>> # Assuming model is y ~ scale(x, scale = FALSE) * group; at values are on the original scale of x
+            >>> # Assuming model is y ~ center(x) * group; at values are on the original scale of x
             >>> model.empredict({'x': [1, 2, 3]})  # Predictions at x=1,2,3 for each level of group
             >>> model.empredict({'x': [1, 2, 3], 'group': 'data'})  # Predictions at x=1,2,3 using all group level assignment of each observation
         """
