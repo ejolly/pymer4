@@ -615,7 +615,7 @@ class model(RConsole):
             ValueError: always
         """
         raise ValueError(
-            'set_transforms() was removed in 0.10.0. To center or z-score a predictor, use scale(x, scale = FALSE) or scale(x) in the formula; R then converts new data for you. For anything else, add a column to your data first, e.g. data.with_columns(x_rank=rank("x")) with pymer4.expressions.'
+            'set_transforms() was removed in 0.10.0. To center or z-score a predictor, use center(x) or standardize(x) in the formula; R then converts new data for you. For ranks or transforms within groups, add a column to your data first, e.g. data.with_columns(x_rank=rank("x")) with pymer4.expressions.'
         )
 
     @enable_logging

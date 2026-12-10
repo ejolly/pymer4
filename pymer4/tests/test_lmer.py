@@ -498,6 +498,23 @@ def test_formula_call_discarding_declaration_raises(
             m.fit()
 
 
+def test_datawizard_transforms_random_slopes(r_table, sleep):
+    m = lmer("Reaction ~ center(Days) + (center(Days) | Subject)", data=sleep)
+    m.fit()
+    raw_model = "m <- lmerTest::lmer(Reaction ~ Days + (Days | Subject), d)"
+
+    # The two models are equivalent, but lme4's optimizer stops at slightly
+    # different estimates, hence the tolerance
+    expected = r_table(f"{{{raw_model}; predict(m, d[c(3, 50), ])}}", d=sleep)
+    np.testing.assert_allclose(m.predict(sleep[[2, 49]]), expected["value"], rtol=1e-4)
+
+    expected = r_table(
+        f"{{{raw_model}; predict(m, data.frame(Days = 4), re.form = NA)}}", d=sleep
+    )
+    prediction = m.empredict({"Days": [4]})["prediction"]
+    np.testing.assert_allclose(prediction, expected["value"], rtol=1e-4)
+
+
 def test_data_is_users_data(sleep_g):
     m = lmer("Reaction ~ scale(Days) + g + (1 | Subject)", data=sleep_g)
     m.set_factors({"g": ["c", "a", "b"]})

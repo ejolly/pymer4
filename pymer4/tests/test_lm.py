@@ -45,6 +45,29 @@ def test_model_basics(credit):
     assert m.result_boots.height == 1000
 
 
+@pytest.mark.parametrize("transform", ["center", "standardize", "normalize", "rescale"])
+def test_datawizard_transforms_take_raw_values(r_table, mtcars, transform):
+    m = lm(f"mpg ~ {transform}(wt) * cyl", data=mtcars)
+    m.set_factors("cyl")
+    m.fit()
+    raw_model = "m <- lm(mpg ~ wt * factor(cyl), d)"
+
+    expected = r_table(f"{{{raw_model}; predict(m, d[3, ])}}", d=mtcars)
+    np.testing.assert_allclose(m.predict(mtcars[[2]]), expected["value"])
+
+    expected = r_table(
+        f"{{{raw_model}; predict(m, data.frame(wt = 3, cyl = 4))}}", d=mtcars
+    )
+    prediction = m.empredict({"wt": [3], "cyl": "4"})["prediction"]
+    np.testing.assert_allclose(prediction, expected["value"])
+
+    expected = r_table(
+        f"{{{raw_model}; predict(m, data.frame(wt = 3, cyl = c(4, 6, 8)))}}", d=mtcars
+    )
+    means = m.emmeans("cyl", at={"wt": 3})["emmean"]
+    np.testing.assert_allclose(means, expected["value"])
+
+
 def test_methods_equal_formula_calls(r_table, mtcars, sample_data, capsys):
     m = lm("mpg ~ wt + cyl", data=mtcars)
     m.set_factors({"cyl": [8, 4, 6]})

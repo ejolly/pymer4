@@ -34,6 +34,7 @@ def check_rlibs():
         "parameters",
         "performance",
         "insight",
+        "datawizard",
         "report",
         "boot",
     )

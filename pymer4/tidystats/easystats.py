@@ -16,6 +16,9 @@ __all__ = [
     "check_collinearity",
     "get_predicted",
 ]
+# importr() attaches the package, so formulas can use its center(), standardize(),
+# normalize() and rescale(). R applies them to new data with the training values
+importr("datawizard")
 report_lib = importr("report")
 params = importr("parameters")
 performance = importr("performance")
