@@ -177,11 +177,11 @@ class model(RConsole):
         family (str, optional): name of an R family function (e.g. "binomial"); None for gaussian models. Defaults to None
         link (str, optional): link function for ``family``; "default" uses the family's default link. Defaults to "default"
         weights (str | list | ndarray, optional): column name, list or array of observation weights; None in a list is missing. Defaults to None
-        offset (str | list | ndarray, optional): column name, list or array added to the linear predictor with coefficient 1, as R's ``offset`` does; None in a list is missing. Defaults to None
         **kwargs: passed to the R model-fitting function when the model is fit
 
     Raises:
         ValueError: if ``contrasts`` is given; use ``.set_contrasts()`` or ``C()`` in the formula
+        ValueError: if ``offset`` is given; use `offset() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/offset>`_ in the formula, which ``.predict()`` applies to new data
     """
 
     # The formula as the user wrote it, which is what R fits. None for models
@@ -204,13 +204,17 @@ class model(RConsole):
         family=None,
         link="default",
         weights=None,
-        offset=None,
         **kwargs,
     ):
         if "contrasts" in kwargs:
             raise ValueError(
                 "contrasts= is not an argument for creating a model; use "
                 ".set_contrasts() or C() in the formula, e.g. C(g, contr.sum)"
+            )
+        if "offset" in kwargs:
+            raise ValueError(
+                "offset= is not an argument for creating a model; use offset() "
+                "in the formula with a column of the data, e.g. y ~ x + offset(o)"
             )
         self._r_func: callable = lambda _: None
         self._summary_func: callable = lambda _: None
@@ -241,8 +245,7 @@ class model(RConsole):
         self._init_kwargs = kwargs
         self._capture_r_output()
         self._configure_family_link()
-        self.weights = self._column_values(weights, "weights")
-        self.offset = self._column_values(offset, "offset")
+        self._handle_weights(weights)
 
     def __repr__(self):
         """Return a string representation of the model.
@@ -277,17 +280,21 @@ class model(RConsole):
             # The link R uses, e.g. "logit" for binomial() when none is named
             self.link = self._r_family_link.rx2("link")[0]
 
-    def _column_values(self, values, name):
-        """Values of ``weights`` or ``offset`` given as a column name, list or array; None stays None, and a None in a list is missing, like a null in a column."""
-        if values is None:
-            return None
-        if isinstance(values, str):
-            return self.data[values].to_numpy()
-        if isinstance(values, list):
-            return np.array([np.nan if value is None else value for value in values])
-        if isinstance(values, np.ndarray):
-            return values
-        raise ValueError(f"{name} must be a string (column name), list, or numpy array")
+    def _handle_weights(self, weights):
+        """Set ``.weights`` from a column name, list or array. A None in a list is missing, like a null in a column."""
+        if weights is None:
+            return
+
+        if isinstance(weights, str):
+            self.weights = self.data[weights].to_numpy()
+        elif isinstance(weights, list):
+            self.weights = np.array([np.nan if w is None else w for w in weights])
+        elif isinstance(weights, np.ndarray):
+            self.weights = weights
+        else:
+            raise ValueError(
+                "weights must be a string (column name), list, or numpy array"
+            )
 
     def _initialize(self):
         """Set up the R model with the declared factor levels and codings, family, and link.
@@ -298,8 +305,6 @@ class model(RConsole):
         formula, data = self._r_formula_and_data()
         if self.weights is not None:
             self._init_kwargs["weights"] = self.weights
-        if self.offset is not None:
-            self._init_kwargs["offset"] = self.offset
         if self.family is not None:
             self._init_kwargs["family"] = self._r_family_link
 
@@ -527,7 +532,6 @@ class model(RConsole):
             self._contrasts,
             self._is_mixed,
             weights=self.weights,
-            offset=self.offset,
         )
 
     def _factor_columns(self):
@@ -611,7 +615,7 @@ class model(RConsole):
             ValueError: always
         """
         raise ValueError(
-            "set_transforms() was removed in 0.10.0. To center or z-score a predictor, use scale(x, scale = FALSE) or scale(x) in the formula; R then converts new data for you. For anything else, add a column to your data first, e.g. data.with_columns(x_rank=rank(\"x\")) with pymer4.expressions."
+            'set_transforms() was removed in 0.10.0. To center or z-score a predictor, use scale(x, scale = FALSE) or scale(x) in the formula; R then converts new data for you. For anything else, add a column to your data first, e.g. data.with_columns(x_rank=rank("x")) with pymer4.expressions.'
         )
 
     @enable_logging

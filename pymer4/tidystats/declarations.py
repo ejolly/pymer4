@@ -316,7 +316,7 @@ def prepare_new_data(data, training_data, levels):
     return r_data
 
 
-def factors_in_use(formula, r_data, contrasts, is_mixed, weights=None, offset=None):
+def factors_in_use(formula, r_data, contrasts, is_mixed, weights=None):
     """The factors a model uses, with the levels and codings R uses for them.
 
     These are the factor, character and logical predictors in the fixed effects
@@ -325,8 +325,8 @@ def factors_in_use(formula, r_data, contrasts, is_mixed, weights=None, offset=No
     no coding, and neither is the response.
 
     Levels and codings come from the `model.frame() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.frame>`_
-    that R's model functions build, without rows that have missing values, weights
-    or offsets and without unused levels. R drops the coding of a factor that loses a level.
+    that R's model functions build, without rows that have missing values or weights
+    and without unused levels. R drops the coding of a factor that loses a level.
 
     Args:
         formula (str): model formula
@@ -334,7 +334,6 @@ def factors_in_use(formula, r_data, contrasts, is_mixed, weights=None, offset=No
         contrasts (dict | None): column name to coding
         is_mixed (bool): whether the formula is for ``lmer`` or ``glmer``, where ``|`` marks random effects
         weights (ndarray, optional): observation weights. Defaults to None
-        offset (ndarray, optional): offset of the linear predictor. Defaults to None
 
     Returns:
         tuple[dict, dict]: each variable, under R's name for it (``"Student"``, ``"factor(cyl)"``), mapped to its levels, and to its coding: the declared one if R uses it, the matrix from `contrasts() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_ (ndarray, one row per level) if the formula sets one, otherwise the name of R's default in ``getOption("contrasts")``
@@ -342,16 +341,15 @@ def factors_in_use(formula, r_data, contrasts, is_mixed, weights=None, offset=No
     contrasts = contrasts or {}
     whole, coded = _formula_terms(formula, r_data, is_mixed)
     coded_predictors = _formula_variables(lib_stats.delete_response(coded))
-    row_values = convert_argkwarg_dict({"weights": weights, "offset": offset})
+    row_values = convert_argkwarg_dict({"weights": weights})
     frame = lib_stats.model_frame_default(
         whole, r_data, drop_unused_levels=True, **row_values
     )
     unordered_default, ordered_default = lib_base.getOption("contrasts")
 
     levels, codings = {}, {}
-    # The frame has one column per variable, in the same order, then the weights and
-    # offset, which zip() leaves out. Its names have no backticks, so they match
-    # column names
+    # The frame has one column per variable, in the same order, then the weights,
+    # which zip() leaves out. Its names have no backticks, so they match column names
     for variable, name, values in zip(_formula_variables(whole), frame.names, frame):
         is_categorical = (
             lib_base.is_factor(values)[0]

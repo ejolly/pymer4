@@ -798,26 +798,26 @@ def test_design_matrix_matches_r(r_table, sleep_missing):
 
 
 @pytest.mark.parametrize(
-    "model_class, formula, r_estimates",
+    "model_class, formula, r_predictions",
     [
-        (lm, "Reaction ~ Days", "coef(lm(Reaction ~ Days, d, offset = o))"),
+        (
+            lm,
+            "Reaction ~ Days + offset(o)",
+            "predict(lm(Reaction ~ Days + offset(o), d), d[c(2, 5), ])",
+        ),
         (
             lmer,
-            "Reaction ~ Days + (1 | Subject)",
-            "lme4::fixef(lmerTest::lmer(Reaction ~ Days + (1 | Subject), d, offset = o))",
+            "Reaction ~ Days + offset(o) + (1 | Subject)",
+            "predict(lmerTest::lmer(Reaction ~ Days + offset(o) + (1 | Subject), d), d[c(2, 5), ])",
         ),
     ],
 )
-def test_offset_column_matches_r(
-    r_table, sleep_missing, model_class, formula, r_estimates
-):
+def test_offset_matches_r(r_table, sleep_missing, model_class, formula, r_predictions):
     data = sleep_missing.with_columns(o=(pl.int_range(pl.len()) % 4 + 1).log())
-    m = model_class(formula, data=data, offset="o")
+    m = model_class(formula, data=data)
     m.fit()
-    expected = r_table(r_estimates, d=data)
-    assert m.result_fit["estimate"].to_list() == pytest.approx(
-        expected["value"].to_list()
-    )
+    expected = r_table(r_predictions, d=data)
+    np.testing.assert_allclose(m.predict(data[[1, 4]]), expected["value"])
 
 
 @pytest.mark.slow
