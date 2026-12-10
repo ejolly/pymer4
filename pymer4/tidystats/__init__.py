@@ -12,9 +12,6 @@ from .tables import *
 # e.g. predict() working differently for lm vs lmer models
 from .multimodel import *
 
-# Formula transforms defined in R (center)
-from . import transforms
-
 # Base R functionality
 from .base import *
 from .stats import *

@@ -286,21 +286,6 @@ def test_R2polars_keeps_missing_values():
     assert out["lgl"].to_list() == [None, True]
 
 
-def test_center_matches_scale(r_table, mtcars):
-    # coefficients and predictions on new rows reuse the training mean
-    out = r_table(
-        """
-        a <- lm(mpg ~ center(wt), d); b <- lm(mpg ~ scale(wt, scale = FALSE), d)
-        nd <- data.frame(wt = c(2, 3))
-        data.frame(coef_a = coef(a), coef_b = coef(b),
-                   pred_a = predict(a, nd), pred_b = predict(b, nd))
-        """,
-        d=mtcars,
-    )
-    assert out["coef_a"].to_list() == pytest.approx(out["coef_b"].to_list())
-    assert out["pred_a"].to_list() == pytest.approx(out["pred_b"].to_list())
-
-
 def test_varcorr_matches_r(r_table, sleep):
     model = ts.lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     expected = r_table(

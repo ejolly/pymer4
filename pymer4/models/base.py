@@ -23,7 +23,6 @@ from ..rfuncs import get_summary
 from polars import DataFrame, Series, col
 from .rconsole import RConsole
 from rpy2.robjects.packages import importr
-from ..expressions import center, scale, zscore, rank
 import inspect
 import numpy as np
 from functools import wraps
@@ -224,7 +223,6 @@ class model(RConsole):
         self.weights = None
         self._factors = None
         self._contrasts = None
-        self.transformed = None
         _check_column_names(data)
         self.data = data
         self._data_cols = data.columns
@@ -426,24 +424,6 @@ class model(RConsole):
         """Sets `.design_matrix` using `stats` `model_matrix` function: one row per observation used in the fit."""
         self.design_matrix = model_matrix(self.r_model, unique=False)
 
-    # TODO: Update to handle .over() transforms
-    def _apply_transforms(self, v, k: str):
-        """Apply transform to array based on internally stored transforms. Used by empredict and emmeans"""
-
-        if not isinstance(v, (list, np.ndarray)):
-            v = [v]
-        # .transformed is None until set_transforms() is called
-        transform = self.transformed.get(k, None) if self.transformed else None
-        if transform == "center":
-            v = np.array(v) - self.data[f"{k}_orig"].mean()
-        elif transform == "scale":
-            v = np.array(v) / self.data[f"{k}_orig"].std()
-        elif transform == "zscore":
-            v = (np.array(v) - self.data[f"{k}_orig"].mean()) / self.data[
-                f"{k}_orig"
-            ].std()
-        return v
-
     @enable_logging
     def fit(
         self,
@@ -620,74 +600,15 @@ class model(RConsole):
         _, codings = self._factors_in_use()
         print(codings if codings else "No contrasts set")
 
-    def set_transforms(self, cols_and_transforms: dict, group=None):
-        """Scale numeric columns by centering and/or scaling
-
-        Args:
-            cols_and_transforms (dict): a dictionary where keys are column names and values are transform functions as strings, e.g. "center", "scale", "zscore", "rank"
-            group (str; optional): column name to group by before scaling
+    def set_transforms(self, *args, **kwargs):
+        """Removed in 0.10.0. To center or z-score a predictor, use `scale() <https://www.rdocumentation.org/packages/base/topics/scale>`_ in the formula: ``scale(x, scale = FALSE)`` centers and ``scale(x)`` z-scores. R then converts new data for ``predict()``, ``empredict()`` and ``emmeans()`` using the values from the training data. For any other transform, add a column to the data first, e.g. ``data.with_columns(x_rank=rank("x"))`` with ``pymer4.expressions``.
 
         Raises:
-            ValueError: if a transform is not one of the supported names
+            ValueError: always
         """
-
-        supported_transforms = dict(
-            center=center, scale=scale, zscore=zscore, rank=rank
+        raise ValueError(
+            "set_transforms() was removed in 0.10.0. To center or z-score a predictor, use scale(x, scale = FALSE) or scale(x) in the formula; R then converts new data for you. For anything else, add a column to your data first, e.g. data.with_columns(x_rank=rank(\"x\")) with pymer4.expressions."
         )
-
-        compound_expression = []
-        applied_transforms = dict()
-        for column, transform in cols_and_transforms.items():
-            func = supported_transforms.get(transform, None)
-            if func is None:
-                raise ValueError(
-                    f"transform must be one of {supported_transforms.keys()}"
-                )
-            if self.transformed is not None and column in self.transformed.keys():
-                self.unset_transforms(column)
-
-            backup_expr = col(column).alias(f"{column}_orig")
-            if group is None:
-                new_expr = func(col(column)).alias(column)
-            else:
-                new_expr = func(col(column)).over(group).alias(column)
-            compound_expression.append(backup_expr)
-            compound_expression.append(new_expr)
-
-            transform = transform if group is None else f"{transform}_by_{group}"
-            applied_transforms[column] = transform
-
-        self.data = self.data.with_columns(compound_expression)
-        self.transformed = applied_transforms
-        self.fitted = False
-
-    def unset_transforms(self, cols=None):
-        """Undo the effect of calling `.set_transforms()`
-
-        Args:
-            cols (str | list; optional): column name(s) to unscale; if None, all scaled columns will be unscaled
-        """
-        if self.transformed is not None:
-            if cols is None:
-                cols = self.transformed.keys()
-            cols = [cols] if isinstance(cols, str) else cols
-
-            originals = [f"{column}_orig" for column in cols]
-            compound_expression = []
-            for original, transformed in zip(originals, cols):
-                compound_expression.append(col(original).alias(transformed))
-            self.data = self.data.with_columns(compound_expression).drop(originals)
-            self.transformed = {
-                k: v for k, v in self.transformed.items() if k not in cols
-            }
-            self.fitted = False
-
-    def show_transforms(self):
-        """Show the columns that have been scaled"""
-        if self.transformed is None:
-            print("No transformed columns")
-        else:
-            print(self.transformed)
 
     @enable_logging
     def jointtest(
@@ -741,7 +662,6 @@ class model(RConsole):
         p_adjust="auto",
         type="response",
         normalize=False,
-        apply_transforms=True,
         **kwargs,
     ):
         """Compute marginal means/trends and optionally contrasts between those means/trends at different factor levels. ``marginal_var`` is the predictor whose levels will have means or trends. ``by`` is an optional factor predictor to calculate separate means or trends for. If ``contrasts`` is provided, they are computed with respect to the marginal means or trends calculated
@@ -752,7 +672,6 @@ class model(RConsole):
             p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
             type (str): compute marginal means and contrasts on the 'response' or 'link' scale; Default 'response' (e.g. probabilities for logistic regression)
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more that 2 factor levels; Default False
-            apply_transforms (bool): apply transforms set with ``set_transforms()`` to the values in an ``at`` kwarg; Default True
             **kwargs: passed to ``emmeans()`` or ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to specify comparison within `marginal_var`; ``interaction`` (str | dict) how to specify any contrasts between levels of `by`; ``at`` (dict) predictor values to compute means at
 
         Returns:
@@ -775,8 +694,9 @@ class model(RConsole):
             for k, v in at.items():
                 if self._is_declared(k):
                     v = _level_labels(v)
-                elif apply_transforms:
-                    v = self._apply_transforms(v, k)
+                elif not isinstance(v, (list, np.ndarray)):
+                    # The bridge converts a list of numpy scalars but not a bare one
+                    v = [v]
                 _at[k] = v
             kwargs["at"] = _at
 
@@ -826,12 +746,11 @@ class model(RConsole):
         return self.result_emmeans
 
     @requires_fit
-    def empredict(self, at: dict, apply_transforms=True, type="response", **kwargs):
+    def empredict(self, at: dict, type="response", **kwargs):
         """Compute marginal predictions at arbitrary levels of predictors by passing in a dictionary of predictor names and values. If the string 'data' is used for predictor, then all observed values for that predictor will be used. If a predictor is ommitted, then it's marginal value will be used (e.g. mean for continuous predictors, grand-mean for factors).
 
         Args:
             at (dict): Dictionary mapping predictor names to values at which to compute predictions. Use "data" as the value to use all observed values for that predictor.
-            apply_transforms (bool, optional): Whether to apply any transformations (center/scale/zscore) that were applied to predictors. Doesn't currently handle `.over()` transforms. Defaults to True.
             type (str, optional): compute predictions on the 'response' or 'link' scale. Defaults to "response".
             **kwargs: passed to ``ref_grid()`` in R
 
@@ -839,10 +758,9 @@ class model(RConsole):
             predictions (DataFrame): A DataFrame containing the predicted values and their uncertainty; also stored in ``.effects``, replacing any earlier ``.emmeans()`` or ``.empredict()`` result
 
         Examples:
-            >>> # Assuming model is y ~ x * group and x has been mean-centered
+            >>> # Assuming model is y ~ scale(x, scale = FALSE) * group; at values are on the original scale of x
             >>> model.empredict({'x': [1, 2, 3]})  # Predictions at x=1,2,3 for each level of group
             >>> model.empredict({'x': [1, 2, 3], 'group': 'data'})  # Predictions at x=1,2,3 using all group level assignment of each observation
-            >>> model.empredict({'x': [-1, 0, 1]}, apply_transforms=False)  # Pass-in values on the mean-centered scale
         """
         self._route_r_output()
         _at = dict()
@@ -853,8 +771,6 @@ class model(RConsole):
             elif is_data:
                 _at[k] = self.data[k].to_numpy()
             else:
-                if apply_transforms and self.transformed:
-                    v = self._apply_transforms(v, k)
                 _at[k] = v
         self.result_emmeans = ref_grid(
             self.r_model, at=_at, type=type, infer=np.array([True, False]), **kwargs

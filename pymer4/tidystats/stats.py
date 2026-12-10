@@ -150,7 +150,7 @@ def boot_lm(
     conf_level=0.95,
     conf_method="perc",
 ):
-    """Case-resampling bootstrap of an `lm` or `glm` model with `boot::boot <https://www.rdocumentation.org/packages/boot/topics/boot>`_, summarized with `boot::boot.ci <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_ and `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_. Resamples the rows R used in the fit, recovered with `insight::get_data <https://easystats.github.io/insight/reference/get_data.html>`_. Each resample is refit with the model's `terms() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/terms>`_, so formula transforms that depend on the data, such as ``center(x)``, ``scale(x)`` and ``poly(x, 2)``, keep the values they took on the original data, as in ``predict()``. Use R's ``set.seed()`` for reproducible results.
+    """Case-resampling bootstrap of an `lm` or `glm` model with `boot::boot <https://www.rdocumentation.org/packages/boot/topics/boot>`_, summarized with `boot::boot.ci <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_ and `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_. Resamples the rows R used in the fit, recovered with `insight::get_data <https://easystats.github.io/insight/reference/get_data.html>`_. Each resample is refit with the model's `terms() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/terms>`_, so formula transforms that depend on the data, such as ``scale(x)`` and ``poly(x, 2)``, keep the values they took on the original data, as in ``predict()``. Use R's ``set.seed()`` for reproducible results.
 
     Args:
         model (R model): `lm` or `glm` model
@@ -170,7 +170,7 @@ def boot_lm(
     # Statistic for boot::boot(): given a fitted lm or glm, returns function(d, i) that
     # refits the model to rows i of d with update() and returns the coefficients. The
     # refit's formula is terms(model), whose predvars hold the values data-dependent
-    # transforms took on the original data (center(x, mean = ...), scale(), poly()),
+    # transforms took on the original data (scale(x), poly(x, 2)),
     # as predict() uses them; the formula itself would recompute them on each
     # resample. The model's weights (one per fitted row)
     # are resampled with their rows. A refit that fails, or that cannot estimate the

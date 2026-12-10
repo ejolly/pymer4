@@ -6,6 +6,7 @@ from pymer4.models import lmer, lm, compare
 from great_tables import GT
 from polars import col
 from pymer4 import load_dataset
+from pymer4.expressions import center
 from scipy.stats import pearsonr
 import pytest
 
@@ -172,10 +173,12 @@ def test_categorical_lmm(penguins):
 
     # 2 factors and 1 continuous
     df = load_dataset("sample_data")
-    model = lmer("DV ~ IV1*IV3*DV_l + (IV1|Group)", data=df)
+    model = lmer(
+        "DV ~ IV1*IV3*DV_l + (IV1|Group)",
+        data=df.with_columns(center("IV1")),
+    )
     model.set_factors({"IV3": ["0.5", "1.0", "1.5"], "DV_l": ["0", "1"]})
     model.set_contrasts({"IV3": "contr.sum", "DV_l": "contr.sum"})
-    model.set_transforms({"IV1": "center"})
     model.fit()
 
     # 3 means
@@ -201,8 +204,10 @@ def test_categorical_lmm(penguins):
     assert out.shape == (1, 8)
 
     # 2 continuous and 1 factor
-    model = lmer("DV ~ IV1*IV3*DV_l + (IV1|Group)", data=df)
-    model.set_transforms({"IV1": "center", "IV3": "center"})
+    model = lmer(
+        "DV ~ IV1*IV3*DV_l + (IV1|Group)",
+        data=df.with_columns(center("IV1"), center("IV3")),
+    )
     model.set_factors({"DV_l": ["0", "1"]})
     model.set_contrasts({"DV_l": "contr.sum"})
     model.fit()

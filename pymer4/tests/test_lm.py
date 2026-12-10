@@ -44,66 +44,29 @@ def test_model_basics(credit):
     m.fit(conf_method="boot", save_boots=True)
     assert m.result_boots.height == 1000
 
-    # We can mean-center the data
-    unscaled_params = m.params
-    m.set_transforms({"Income": "center"})
-    assert "Income_orig" in m.data.columns
-    assert m.transformed == {"Income": "center"}
+
+def test_methods_equal_formula_calls(r_table, mtcars, sample_data, capsys):
+    m = lm("mpg ~ wt + cyl", data=mtcars)
+    m.set_factors({"cyl": [8, 4, 6]})
+    m.set_contrasts({"cyl": "contr.sum"})
     m.fit()
-    scaled_params = m.params
-    # Intercepts should change
-    assert not np.allclose(
-        scaled_params.select("estimate")[0, 0],
-        unscaled_params.select("estimate")[0, 0],
-    )
-    # But slope wont
-    assert np.allclose(
-        scaled_params.select("estimate")[1, 0],
-        unscaled_params.select("estimate")[1, 0],
-    )
+    expected = r_table(
+        """coef(lm(mpg ~ wt + C(factor(cyl, levels = c(8, 4, 6)), contr.sum), d))""",
+        d=mtcars,
+    )["value"]
+    np.testing.assert_allclose(m.params["estimate"], expected)
 
-    # And unscale it
-    m.unset_transforms("Income")
-    assert "Income_orig" not in m.data.columns
+    m.show_factors()
+    assert capsys.readouterr().out == "{'cyl': ['8', '4', '6']}\n"
+
+    with pytest.raises(ValueError):
+        m.set_factors({"nope": [1]})
+
+    # Levels given as strings are cast to the float column's type, so every row is used
+    m = lm("DV ~ IV3", data=sample_data)
+    m.set_factors({"IV3": ["0.5", "1.0", "1.5"]})
     m.fit()
-    new_params = m.params
-    # Check the values are restored after unscaling
-    assert np.allclose(
-        new_params.get_column("estimate").to_list(),
-        unscaled_params.get_column("estimate").to_list(),
-    )
-
-    # Scale multiple columns
-    m.set_transforms({"Income": "center", "Limit": "zscore"})
-    assert "Income_orig" in m.data.columns
-    assert "Limit_orig" in m.data.columns
-
-    income_orig = m.data.select("Income_orig").to_numpy().squeeze()
-    income_center = m.data.select("Income").to_numpy().squeeze()
-    limit_orig = m.data.select("Limit_orig").to_numpy().squeeze()
-    limit_zscore = m.data.select("Limit").to_numpy().squeeze()
-
-    assert not np.allclose(income_orig, income_center)
-    assert not np.allclose(limit_orig, limit_zscore)
-
-    # Selectively unscale
-    m.unset_transforms("Income")
-    assert m.transformed == {"Limit": "zscore"}
-
-    current_income = m.data.select("Income").to_numpy().squeeze()
-    assert np.allclose(current_income, income_orig)
-    assert "Income_orig" not in m.data.columns
-    assert "Limit_orig" in m.data.columns
-
-    # Rescale an existing transform which undoes it first
-    m.set_transforms({"Limit": "rank"})
-    limit_rank = m.data.select("Limit").to_numpy().squeeze()
-    current_limit_orig = m.data.select("Limit_orig").to_numpy().squeeze()
-
-    assert not np.allclose(limit_zscore, limit_rank)
-    assert not np.allclose(limit_orig, limit_rank)
-    assert not np.allclose(limit_orig, limit_zscore)
-    assert np.allclose(limit_orig, current_limit_orig)
+    assert m.result_fit_stats["nobs"].item() == sample_data.height
 
 
 def test_model_comparison(credit):
@@ -426,7 +389,8 @@ def test_mixed_emmeans(credit):
     assert np.allclose(model.params.select("estimate")[3, 0], yes_slope_minus_no_slope)
 
     # If we mean center then our categorical parameters match
-    model.set_transforms({"Income": "center"})
+    model = lm("Balance ~ scale(Income, scale = FALSE) * Student", data=credit)
+    model.set_factors("Student")
     model.fit()
     assert np.allclose(model.params.select("estimate")[0, 0], no_mean)
     assert np.allclose(model.params.select("estimate")[2, 0], yes_minus_no)
@@ -496,7 +460,8 @@ def test_mixed_emmeans(credit):
     # We can also generate more specific marginal predictions
     # using emmeans reference grid
     # Uncenter, reset to treatment contrasts, and re-fit model
-    model.unset_transforms()
+    model = lm("Balance ~ Income*Student", data=credit)
+    model.set_factors("Student")
     model.set_contrasts({"Student": "contr.treatment"})
     model.fit()
     # Grab the mean
@@ -572,8 +537,7 @@ def test_wls(credit):
     assert not ols.params.equals(wls.params)
 
 
-def test_emmeans_at_without_transforms(credit):
-    """emmeans(at=...) works on models that never had transforms set"""
+def test_emmeans_at(credit):
     model = lm("Balance ~ Student * Income", data=credit)
     model.set_factors("Student")
     model.fit()
