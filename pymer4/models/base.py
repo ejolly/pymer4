@@ -4,6 +4,7 @@ from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import (
     emmeans,
     emtrends,
+    grid_levels,
     has_transformation,
     joint_tests,
     ref_grid,
@@ -26,6 +27,7 @@ from ..tidystats.declarations import (
     prepare_new_data,
 )
 from ..tidystats.bridge import con2R
+from ..explore import explore_mem, parse_explore
 from ..rfuncs import get_summary
 from polars import DataFrame, Series, col
 from .rconsole import RConsole
@@ -210,6 +212,9 @@ class model(RConsole):
 
     # Whether ``|`` in the formula marks random effects; True for lmer and glmer
     _is_mixed = False
+
+    # Arguments passed to every emmeans call; lmer and glmer set degrees of freedom
+    _emmeans_options = {}
 
     def __init__(
         self,
@@ -734,7 +739,7 @@ class model(RConsole):
     ):
         """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over and other continuous predictors are held at their means.
 
-        A continuous predictor also gets a mean, not a slope: the estimated outcome at that predictor's mean (or at both of its values, if it has only two), or at the values given in ``at``. Use ``.emtrends()`` for slopes.
+        A continuous predictor also gets a mean, not a slope: the estimated outcome at that predictor's mean (or at both of its values, if it has only two), or at the values given in ``at``. Use ``.emtrends()`` for slopes, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
 
         Use the column name, ``x``, for a term such as ``center(x)`` or ``factor(x)``.
 
@@ -748,7 +753,7 @@ class model(RConsole):
             **kwargs: passed to ``emmeans()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare the levels of ``marginal_var``; ``interaction`` (str | dict) how to compare those contrasts between levels of ``by``; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula
 
         Returns:
-            DataFrame: Table of means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` result
+            DataFrame: Table of means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
 
         Raises:
             ValueError: if the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
@@ -780,7 +785,7 @@ class model(RConsole):
         infer: bool | list | None = None,
         **kwargs,
     ):
-        """Estimate the slope of a continuous predictor, overall or at each level of a factor, and optionally contrasts between those slopes, with `emmeans::emtrends() <https://rvlenth.github.io/emmeans/reference/emtrends.html>`_. Use ``.emmeans()`` for means.
+        """Estimate the slope of a continuous predictor, overall or at each level of a factor, and optionally contrasts between those slopes, with `emmeans::emtrends() <https://rvlenth.github.io/emmeans/reference/emtrends.html>`_. Use ``.emmeans()`` for means, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
 
         Use the column name, ``x``, for a term such as ``center(x)`` or ``standardize(x)``; slopes are per raw unit of ``x``.
 
@@ -798,7 +803,7 @@ class model(RConsole):
             **kwargs: passed to ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare slopes between the levels of ``by``; ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula
 
         Returns:
-            DataFrame: Table of slopes or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` result
+            DataFrame: Table of slopes or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
 
         Raises:
             ValueError: if ``type`` is not 'response' or 'link', the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
@@ -839,7 +844,7 @@ class model(RConsole):
             **kwargs: passed to ``ref_grid()`` in R
 
         Returns:
-            predictions (DataFrame): A DataFrame containing the predicted values and their uncertainty; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` result
+            predictions (DataFrame): A DataFrame containing the predicted values and their uncertainty; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
 
         Raises:
             ValueError: if the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
@@ -861,6 +866,82 @@ class model(RConsole):
                 _at[k] = v
         self.result_emmeans = ref_grid(
             self.r_model, at=_at, type=type, infer=np.array([True, False]), **kwargs
+        )
+        return self.result_emmeans
+
+    @enable_logging
+    @requires_fit
+    def explore(self, formula: str, how="auto", type="response", p_adjust="auto"):
+        """Ask the model a question with a short formula. Gives means, slopes and differences between them from R's `emmeans <https://rvlenth.github.io/emmeans/>`_, choosing between ``.emmeans()`` and ``.emtrends()`` for you.
+
+        Left of ``~`` goes what to estimate. Right of it go conditions, joined with ``+``. Here ``x`` and ``z`` are continuous predictors, and ``g`` and ``h`` are factors:
+
+        ================================  ==============================================
+        Formula                           Gives
+        ================================  ==============================================
+        ``"x"``                           slope of ``x``
+        ``"x[20, 50]"``                   means at those values of ``x``
+        ``"x ~ x[20, 50]"``               slope of ``x`` at those values of ``x``, for models where it changes, e.g. logistic or ``poly(x, 2)``
+        ``"g"``                           mean of each group
+        ``"g[A, B]"``                     means of those groups
+        ``"g[A - B]"``                    difference between two groups
+        ``"g[A - (B + C)/2]"``            difference between one group and two others
+        ``"pairwise(g)"``                 every difference between two groups, or another of emmeans' `contrast methods <https://rvlenth.github.io/emmeans/reference/contrast-methods.html>`_, e.g. ``consec(g)`` or ``poly(g)``
+        ``"... ~ h"``                     any of these within each level of ``h``
+        ``"... ~ z[20, 50]"``             any of these at those values of ``z``
+        ``"... ~ h[C - D]"``              how any of these but ``pairwise(g)`` differ between ``C`` and ``D``
+        ================================  ==============================================
+
+        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word or that start with a number, e.g. ``cyl["6" - "4"]``.
+
+        Estimates are for one typical case (marginal effects at the mean): other continuous predictors are held at their means, and levels of other factors count equally.
+
+        Contrasts between means are ratios when the model has a link such as logit or log, or ``log(y)`` in its formula, because emmeans subtracts on the model's scale and converts the result. For a logistic model, ``"sex[male - female]"`` gives an odds ratio, in a row R names ``male / female``. ``type="link"`` gives the difference in log-odds. For the difference in probability, use ``.emmeans("sex", contrasts={"male - female": [-1, 1]}, regrid="response")``, with one weight per level in the order ``.show_factors()`` lists them.
+
+        Args:
+            formula (str): what to estimate, e.g. ``"x ~ g"``
+            how (str): 'mem' for a typical case. Default 'auto' uses 'mem' for ``lm`` and ``lmer``; ``glm`` and ``glmer`` need ``how="mem"`` for now
+            type (str): 'response' or 'link' scale, as in ``.emmeans()`` for means and contrasts between them and ``.emtrends()`` for slopes; Default 'response'
+            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, as in ``.emmeans()``. Default 'auto' uses emmeans' default for the request, e.g. Tukey for ``pairwise(g)`` and none for ``g[A - B]``
+
+        Returns:
+            DataFrame: Table with intervals, and tests for slopes and contrasts; also stored in ``.effects``, replacing any earlier result
+
+        Raises:
+            ValueError: if the formula cannot be read or names a predictor or level the model does not have, an argument has an unknown value, the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
+
+        Examples:
+            >>> # Model is Balance ~ Income * Student + Ethnicity
+            >>> model.explore("Income")  # slope of Income
+            >>> model.explore("Income ~ Student")  # slope of Income for each group
+            >>> model.explore("Income[20, 50, 80]")  # mean Balance at three incomes
+            >>> model.explore("Student[Yes - No] ~ Income[20, 80]")  # difference at two incomes
+            >>> model.explore('Ethnicity["African American" - Asian]')  # quoted level
+            >>> # Model is mass ~ sex * species
+            >>> model.explore("sex[male - female]")  # you choose the direction
+            >>> model.explore("pairwise(sex)")  # R's order: female - male
+            >>> # Does the sex difference differ between species? (difference of differences)
+            >>> model.explore("sex[male - female] ~ species[Gentoo - Adelie]")
+        """
+        if how not in ("auto", "mem"):
+            raise ValueError(f"how must be 'auto' or 'mem', not {how!r}")
+        if type not in ("response", "link"):
+            raise ValueError(f"type must be 'response' or 'link', not {type!r}")
+        if how == "auto" and self.family is not None:
+            raise ValueError('explore() needs how="mem" for glm and glmer models')
+
+        levels = grid_levels(self.r_model)
+        factors = self._factor_columns()
+        target, conditions = parse_explore(formula, levels, factors)
+        self.result_emmeans = explore_mem(
+            self.r_model,
+            target,
+            conditions,
+            levels,
+            factors,
+            type,
+            p_adjust,
+            **self._emmeans_options,
         )
         return self.result_emmeans
 

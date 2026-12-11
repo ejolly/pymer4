@@ -3,7 +3,14 @@ import rpy2.robjects as ro
 from .tibble import as_tibble
 from .bridge import ensure_r_input, ensure_py_output
 
-__all__ = ["joint_tests", "emmeans", "emtrends", "has_transformation", "ref_grid"]
+__all__ = [
+    "joint_tests",
+    "emmeans",
+    "emtrends",
+    "grid_levels",
+    "has_transformation",
+    "ref_grid",
+]
 
 lib_emmeans = importr("emmeans")
 
@@ -123,3 +130,19 @@ def has_transformation(model):
     # Only the scale is read, so skip R's slow degrees of freedom for mixed models
     grid = lib_emmeans.ref_grid(model, **{"lmer.df": "asymptotic"})
     return "tran" in grid.slots["misc"].names
+
+
+@ensure_r_input
+def grid_levels(model):
+    """The values each predictor takes in the grid `emmeans::ref_grid() <https://rvlenth.github.io/emmeans/reference/ref_grid.html>`_ makes: every level of a factor, and the mean of a continuous predictor (or both of its values, if it has only two). Predictors are named as in the data, e.g. ``cyl`` for ``factor(cyl)``.
+
+    Args:
+        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+
+    Returns:
+        dict: predictor names and their lists of values
+    """
+    # Only the values are read, so skip R's slow degrees of freedom for mixed models
+    grid = lib_emmeans.ref_grid(model, **{"lmer.df": "asymptotic"})
+    levels = grid.slots["levels"]
+    return {name: list(values) for name, values in zip(levels.names, levels)}

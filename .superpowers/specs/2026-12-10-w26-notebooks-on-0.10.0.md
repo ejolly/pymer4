@@ -82,6 +82,7 @@ Left of `~` is what to estimate. Right of it are conditions, joined with `+`.
 |---|---|
 | `"x"` | slope of `x` |
 | `"x[20, 50]"` | means at those values of `x` |
+| `"x ~ x[20, 50]"` | slope of `x` at those values of `x` |
 | `"g"` | mean of each group |
 | `"g[A, B]"` | means of those groups |
 | `"g[A - B]"`, `"g[A - (B + C)/2]"` | that contrast |

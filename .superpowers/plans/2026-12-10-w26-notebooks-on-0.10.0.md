@@ -236,7 +236,7 @@ def parse_explore(formula: str, levels: dict[str, list], factors: set[str]) -> t
 
 - `parse_explore` raises `ValueError` for everything invalid, so later code never checks again.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 def test_explore_formula_errors(credit, mtcars):
@@ -255,8 +255,8 @@ def test_explore_formula_errors(credit, mtcars):
     assert m.explore("Income[-1, 0, 1.5]")["Income"].to_list() == [-1, 0, 1.5]
 ```
 
-- [ ] **Step 2:** Run `pixi run pytest pymer4/tests/test_explore.py`. Expected: FAIL (no `explore`). It passes after Task 5.
-- [ ] **Step 3:** Implement `grid_levels` and `parse_explore`. Rules:
+- [x] **Step 2:** Run `pixi run pytest pymer4/tests/test_explore.py`. Expected: FAIL (no `explore`). It passes after Task 5.
+- [x] **Step 3:** Implement `grid_levels` and `parse_explore`. Rules:
   - Split once at `~`; parse each side with `ast.parse(side, mode="eval")`; a `SyntaxError` becomes a `ValueError` quoting the formula.
   - Split the right side at top-level `+`.
   - Inside `[...]`: an `ast.BinOp` is a contrast. Anything else is a list of values, read with `ast.literal_eval`, where a bare name is its own text.
@@ -277,7 +277,7 @@ def test_explore_formula_errors(credit, mtcars):
 - Produces: `explore_mem(model, target: Term, conditions: list[Term], levels, factors, type, p_adjust, **kwargs) -> DataFrame`. `model` is the R model, `kwargs` carry the Satterthwaite arguments.
 - Produces: `model.explore(formula: str, how="auto", type="response", p_adjust="auto") -> DataFrame`, decorated `@enable_logging @requires_fit`; stores `.result_emmeans`. An unknown `how` or `type` raises `ValueError`. `"auto"` is `"ame"` when the model has a `family` (`glm`, `glmer`) and `"mem"` otherwise. Until Phase 4, anything that resolves to `"ame"` raises `ValueError`, so a `glm` needs `how="mem"` in Phase 3.
 
-- [ ] **Step 1: Write the failing tests.** Each case is `(formula, estimate column, R expression)`. The expression is evaluated after the model is fitted as `m`, and `[c(<estimate>, "SE")]` is taken from its data frame.
+- [x] **Step 1: Write the failing tests.** Each case is `(formula, estimate column, R expression)`. The expression is evaluated after the model is fitted as `m`, and `[c(<estimate>, "SE")]` is taken from its data frame.
 
 ```python
 CREDIT = "Balance ~ Income * Student"
@@ -328,8 +328,8 @@ def test_explore_mem_satterthwaite(...):
 
 Penguins drop rows with `sex == "NA"` and nulls first; titanic keeps `survived, age, sex` and drops missing ages.
 
-- [ ] **Step 2:** Run `pixi run pytest pymer4/tests/test_explore.py`. Expected: FAIL.
-- [ ] **Step 3:** Implement `explore_mem`. The request maps to one emmeans call:
+- [x] **Step 2:** Run `pixi run pytest pymer4/tests/test_explore.py`. Expected: FAIL.
+- [x] **Step 3:** Implement `explore_mem`. The request maps to one emmeans call:
   - The target is a slope when it is continuous and has no values; otherwise it is a mean.
   - Values from any term go to `at`.
   - Terms with a contrast form `specs`; the rest form `by`. With no contrast, `specs` is the target (or `~1` for an overall slope) and `by` is the conditions.
@@ -337,8 +337,8 @@ Penguins drop rows with `sex == "NA"` and nulls first; titanic keeps `survived, 
   - A named method passes its name, so emmeans' default adjustment applies.
   - Means and contrasts between means pass `type`, so a logistic contrast is an odds ratio, as in `.emmeans()`. Slopes, and contrasts between slopes, follow the `.emtrends()` rule: `regrid="response"` when `type="response"` and `has_transformation()` is true.
   - Intervals always; tests for contrasts and slopes.
-- [ ] **Step 4:** Run the same command. Expected: PASS. Then `pixi run ok`.
-- [ ] **Step 5:** Docstring: the spec's formula table, and examples for a slope, means at values, a difference, a difference of differences, `cyl["6" - "4"]`, `Ethnicity["African American" - Asian]`, and `pairwise(sex)` (female minus male) against `sex[male - female]`. Say that logistic and `log(y)` contrasts between means are ratios, and show the `.emmeans(..., regrid="response")` call for a difference. Add pointers to `.explore()` in the `.emmeans()` and `.emtrends()` docstrings. Release note under New.
+- [x] **Step 4:** Run the same command. Expected: PASS. Then `pixi run ok`.
+- [x] **Step 5:** Docstring: the spec's formula table, and examples for a slope, means at values, a difference, a difference of differences, `cyl["6" - "4"]`, `Ethnicity["African American" - Asian]`, and `pairwise(sex)` (female minus male) against `sex[male - female]`. Say that logistic and `log(y)` contrasts between means are ratios, and show the `.emmeans(..., regrid="response")` call for a difference. Add pointers to `.explore()` in the `.emmeans()` and `.emtrends()` docstrings. Release note under New.
 
 **STOP: Phase 3 review.** Show the table each notebook 02 formula returns. Suggested commit: `Add explore(): formulas for marginal means, slopes and contrasts`
 

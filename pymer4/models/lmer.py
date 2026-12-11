@@ -67,6 +67,9 @@ class lmer(model):
 
     _is_mixed = True
 
+    # Dotted names: these travel through R's ``...``, where rpy2 does not translate ``_``
+    _emmeans_options = {"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")}
+
     def __init__(self, formula, data, **kwargs):
         """Initialize the linear mixed effects model.
 
@@ -351,7 +354,7 @@ class lmer(model):
         Returns:
             DataFrame | GT: the ANOVA table, also stored in ``.result_anova`` and ``.result_jointtest``, or the formatted summary table if ``summary=True``
         """
-        defaults = {"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")}
+        defaults = dict(self._emmeans_options)
         # mode is emmeans' other name for lmer.df, which wins if R gets both
         if "mode" in jointtest_kwargs:
             del defaults["lmer.df"]
@@ -367,7 +370,7 @@ class lmer(model):
     def emmeans(self, marginal_var, by=None, p_adjust="auto", infer=None, **kwargs):
         """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over and other continuous predictors are held at their means.
 
-        A continuous predictor also gets a mean, not a slope: the estimated outcome at that predictor's mean (or at both of its values, if it has only two), or at the values given in ``at``. Use ``.emtrends()`` for slopes.
+        A continuous predictor also gets a mean, not a slope: the estimated outcome at that predictor's mean (or at both of its values, if it has only two), or at the values given in ``at``. Use ``.emtrends()`` for slopes, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
 
         Use the column name, ``x``, for a term such as ``center(x)`` or ``factor(x)``.
 
@@ -379,7 +382,7 @@ class lmer(model):
             **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to compare the levels of ``marginal_var``, or ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula; Satterthwaite degrees of freedom are always used
 
         Returns:
-            DataFrame: Table of means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` result
+            DataFrame: Table of means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
         """
 
         return super().emmeans(
@@ -387,8 +390,7 @@ class lmer(model):
             by,
             p_adjust=p_adjust,
             infer=infer,
-            # Dotted names: these travel through R's ``...``, where rpy2 does not translate ``_``
-            **{"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")},
+            **self._emmeans_options,
             **kwargs,
         )
 
@@ -397,7 +399,7 @@ class lmer(model):
     def emtrends(
         self, var, by=None, p_adjust="auto", type="response", infer=None, **kwargs
     ):
-        """Estimate the slope of a continuous predictor, overall or at each level of a factor, and optionally contrasts between those slopes, with `emmeans::emtrends() <https://rvlenth.github.io/emmeans/reference/emtrends.html>`_. Use ``.emmeans()`` for means.
+        """Estimate the slope of a continuous predictor, overall or at each level of a factor, and optionally contrasts between those slopes, with `emmeans::emtrends() <https://rvlenth.github.io/emmeans/reference/emtrends.html>`_. Use ``.emmeans()`` for means, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
 
         Use the column name, ``x``, for a term such as ``center(x)`` or ``standardize(x)``; slopes are per raw unit of ``x``.
 
@@ -414,7 +416,7 @@ class lmer(model):
             **kwargs: passed to ``model.emtrends()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to compare slopes between the levels of ``by``, or ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula; Satterthwaite degrees of freedom are always used
 
         Returns:
-            DataFrame: Table of slopes or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` result
+            DataFrame: Table of slopes or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
         """
 
         return super().emtrends(
@@ -423,8 +425,7 @@ class lmer(model):
             p_adjust=p_adjust,
             type=type,
             infer=infer,
-            # Dotted names: these travel through R's ``...``, where rpy2 does not translate ``_``
-            **{"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")},
+            **self._emmeans_options,
             **kwargs,
         )
 
