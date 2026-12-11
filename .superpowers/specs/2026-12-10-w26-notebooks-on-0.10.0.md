@@ -143,6 +143,8 @@ marginaleffects' other columns (`s.value`, `term`, ...) are dropped, as are its 
 
 **Inference.** Means have intervals; slopes and contrasts have intervals and tests. Under `"ame"`, marginaleffects uses z rather than t and does not adjust p-values.
 
+**Intervals of `"ame"` means (chosen by Eshin).** For `glm` and `glmer` they are computed on the link scale and converted, with marginaleffects' `hypothesis` and `transform` arguments, as emmeans does. marginaleffects' default, the mean ± 1.96 SE, can leave 0–1: in notebook 03 it does for 5 of 10 intervals. The means, standard errors, slopes and differences are unchanged.
+
 **`p_adjust`.** Under `"mem"` it works as in `.emmeans()`. Under `"ame"`:
 - `"auto"` and `"none"` leave p-values as marginaleffects gives them. So by default `pairwise(g)` is Tukey-adjusted for `lm` and `lmer` and unadjusted for `glm` and `glmer`.
 - `"holm"`, `"bonf"` and `"fdr"` use R's `p.adjust()`, separately within each combination of the conditions right of `~`, as emmeans does. Only p-values change, not intervals.
@@ -193,6 +195,7 @@ Each compares with the direct R call. Existing tests that get slopes from `.emme
 | `test_explore_ame_matches_marginaleffects` (glm, two continuous predictors; means, means at values, contrast, slope, slope by group; plus `sex` on a glmer, `survived ~ age*sex + (1 \| pclass)`) | the `avg_predictions()` or `avg_slopes()` call for that case |
 | `test_explore_ame_differs_from_mem` (glm, `survived ~ age*sex`, 714 rows; `sex`, `age`) | `how="mem"` and the default against their emmeans and marginaleffects calls; also that the two differ and have the same columns. In R: `sex` 0.765, 0.204 (MEM), 0.761, 0.209 (AME); `age` slope 0.00003 (MEM), -0.00087 (AME) |
 | `test_explore_ame_p_adjust` (glm, `survived ~ sex * pclass + age`; `"pairwise(pclass) ~ sex"`, `p_adjust="holm"`) | `p.adjust(p, "holm")` within each sex, on the p-values of the `avg_predictions()` contrasts |
+| `test_explore_ame_intervals` (glm, `survived ~ age * sex`; `"sex ~ age[5, 80]"`) | `avg_predictions()` with `hypothesis =` the averages in log-odds and `transform = plogis` |
 | `test_explore_formula_errors` (lm) | unknown level and `age[40 - 20]` raise; no R call |
 | `test_set_factors_and_contrasts_return_model` (lm) | the returned object is the model; no R call |
 

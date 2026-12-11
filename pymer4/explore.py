@@ -272,6 +272,8 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
         return avg_slopes(model, target.name, **options, **kwargs)
 
     if contrasts is None:
+        if not slope and options["type"] == "response" and has_link:
+            options["link_intervals"] = True
         estimates = average()
         estimates = estimates[_emmeans_row_order(estimates, values)]
         labels, n_groups = estimates.select(list(values)), 1

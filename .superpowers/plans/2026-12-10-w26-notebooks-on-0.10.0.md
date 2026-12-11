@@ -493,7 +493,7 @@ Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0
 - [ ] Replace "Income", "Rating" and "being a student" with age, sex and survival.
 - [ ] `m_log.exponentiate()` becomes `m_log.summary(exponentiate=True)`.
 - [ ] `sex[male-female]` across ages uses the default, which gives the differences in probability its text describes; add the `how="mem"` call beside it for odds ratios. See the spec's "Odds ratios in notebook 03". Add two or three sentences on why AMEs are differences and not odds ratios, with the two-passenger example (0.50/0.10 and 0.90/0.50: both odds ratios 0.11, odds ratio of the averages 0.18).
-- [ ] Check every probability interval in the notebook stays between 0 and 1. Under AME with R's default intervals, 5 of the 10 in `sex ~ age[5, 10, 20, 40, 80]` do not (182 rows), right beside the text showing that OLS predicts above 1 (decision on intervals: Phase 4 review).
+- [ ] Check every probability interval in the notebook stays between 0 and 1, beside the text showing that OLS predicts above 1.
 - [ ] `.plot_explore()` cells: seaborn line plots of `.explore("age[...] ~ sex")` with its interval.
 - [ ] Common steps 1-6.
 

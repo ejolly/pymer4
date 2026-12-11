@@ -340,3 +340,25 @@ def test_explore_ame_p_adjust(titanic, r_table):
         d=data,
     )
     np.testing.assert_allclose(table["p_value"], expected["value"])
+
+
+def test_explore_ame_intervals(survival, r_table):
+    # Intervals are computed in log-odds and converted, so they stay between 0 and 1
+    model = "survived ~ age * sex"
+    m = glm(model, data=survival, family="binomial").fit(verbose=False)
+    table = m.explore("sex ~ age[5, 80]")
+    expected = r_table(
+        f"""
+        library(marginaleffects)
+        m <- glm({model}, data = d, family = binomial)
+        # by = age, then sex gives explore()'s row order
+        as.data.frame(avg_predictions(
+            m, variables = list(age = c(5, 80), sex = c("female", "male")),
+            by = c("age", "sex"),
+            hypothesis = function(x) data.frame(term = 1:4, estimate = qlogis(x$estimate)),
+            transform = plogis
+        ))[c("estimate", "conf.low", "conf.high")]
+        """,
+        d=survival,
+    )
+    np.testing.assert_allclose(table.select("prob", "asymp_LCL", "asymp_UCL"), expected)
