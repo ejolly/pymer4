@@ -4,7 +4,7 @@ import re
 
 import numpy as np
 import pytest
-from polars import col
+from polars import Series, col, when
 from polars.testing import assert_frame_equal
 from pymer4.models import glm, glmer, lm, lmer
 
@@ -179,6 +179,40 @@ def test_explore_mem_response_scale(survival, r_table, formula, type, estimate, 
     )
 
 
+def test_slopes_at_levels_of_factor_call(mtcars, r_table):
+    # emtrends(at = list(cyl = c(6, 4))) gives -494 in R, so compare with its rows
+    # for those levels
+    model = "mpg ~ wt * factor(cyl)"
+    m = lm(model, data=mtcars).fit(verbose=False)
+    call = 'emtrends(m, ~cyl, var = "wt")[c(2, 1)]'
+    expected = r_table(fit_in_r(f"lm({model}, data = d)", call), d=mtcars)
+    for table in [
+        m.explore("wt ~ cyl[6, 4]"),
+        m.emtrends("wt", by="cyl", at={"cyl": [6, 4]}, infer=True),
+    ]:
+        assert table["cyl"].cast(str).to_list() == ["6", "4"]
+        columns = ["wt_trend", "SE", "lower_CL", "upper_CL", "p_value"]
+        assert_frame_equal(table.select(columns), expected.select(columns))
+
+
+def test_empredict_at_levels_of_factor_call(mtcars, r_table):
+    # ref_grid(at = list(dose = c(2.5, 0.5))) labels the levels 2 and 0 in R, so
+    # compare with the rows of the full grid for those levels
+    model = "mpg ~ wt + factor(dose)"
+    data = mtcars.with_columns(dose=Series([0.5, 1, 2.5, 1000] * 8))
+    m = lm(model, data=data).fit(verbose=False)
+    table = m.empredict({"dose": [2.5, 0.5]})
+    expected = r_table(
+        f"""
+        m <- lm({model}, data = d)
+        as.data.frame(summary(emmeans::ref_grid(m)[c(3, 1)], infer = c(TRUE, FALSE)))
+        """,
+        d=data,
+    )
+    columns = ["dose", "prediction", "SE", "lower_CL", "upper_CL"]
+    assert_frame_equal(table.select(columns), expected.select(columns))
+
+
 def test_explore_mem_satterthwaite(cake, r_table):
     model = "angle ~ recipe * temperature + (1 | recipe:replicate)"
     table = lmer(model, data=cake).fit(verbose=False).explore("temperature ~ recipe")
@@ -313,6 +347,37 @@ def test_explore_ame_differs_from_mem(
         np.testing.assert_allclose(table.select(estimate), expected)
     assert mem.columns == ame.columns
     assert not np.allclose(mem[estimate], ame[estimate], rtol=1e-3)
+
+
+def test_explore_ame_skips_rows_without_weights(mtcars, r_table):
+    model = "mpg ~ wt + hp * gear_f"
+    data = mtcars.with_columns(
+        gear_f=col("gear").cast(str),
+        w=when(col("qsec") > 17).then(col("qsec")),  # missing in the other rows
+    )
+    m = lm(model, data=data, weights="w").fit(verbose=False)
+    for formula, estimate, call in [
+        ("gear_f", "emmean", 'avg_predictions(m, variables = "gear_f", by = "gear_f")'),
+        ("hp", "hp_trend", 'avg_slopes(m, variables = "hp")'),
+    ]:
+        expected = r_table(
+            f"""
+            library(marginaleffects)
+            m <- lm({model}, data = d, weights = w)
+            as.data.frame({call})[c("estimate", "std.error")]
+            """,
+            d=data,
+        )
+        table = m.explore(formula, how="ame")
+        np.testing.assert_allclose(table.select(estimate, "SE"), expected)
+
+
+def test_explore_ame_predictor_named_model(mtcars):
+    # marginaleffects mistakes the column for an argument and gives wrong means
+    data = mtcars.with_columns(model=col("cyl").cast(str))
+    m = glm("am ~ wt + model", data=data, family="binomial").fit(verbose=False)
+    with pytest.raises(ValueError, match="Rename"):
+        m.explore("model")
 
 
 def test_explore_ame_p_adjust(titanic, r_table):

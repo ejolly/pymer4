@@ -737,7 +737,7 @@ class model(RConsole):
         infer: bool | list | None = None,
         **kwargs,
     ):
-        """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over and other continuous predictors are held at their means.
+        """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over and other continuous predictors are held at their means. A numeric predictor with only two values, such as 0 and 1, is averaged over like a factor, counting both values equally.
 
         A continuous predictor also gets a mean, not a slope: the estimated outcome at that predictor's mean (or at both of its values, if it has only two), or at the values given in ``at``. Use ``.emtrends()`` for slopes, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
 
@@ -748,7 +748,7 @@ class model(RConsole):
             by (str | list | None, optional): predictor(s) to compute separate means for
             p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for means, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
             type (str): compute means and contrasts on the 'response' or 'link' scale; Default 'response' (e.g. probabilities for logistic regression)
-            normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more that 2 factor levels; Default False
+            normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for means, and both for contrasts
             **kwargs: passed to ``emmeans()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare the levels of ``marginal_var``; ``interaction`` (str | dict) how to compare those contrasts between levels of ``by``; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula
 
@@ -798,7 +798,7 @@ class model(RConsole):
             by (str | list | None, optional): predictor(s) to compute separate slopes for. Defaults to None, which gives one slope averaged over the levels of every factor
             p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for slopes, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
             type (str): 'response' for slopes in the units of ``y`` or 'link' for the scale the model was fit on; Default 'response'
-            normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more that 2 factor levels; Default False
+            normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for slopes, and both for contrasts
             **kwargs: passed to ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare slopes between the levels of ``by``; ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula
 
@@ -874,7 +874,7 @@ class model(RConsole):
     def explore(self, formula: str, how="auto", type="response", p_adjust="auto"):
         """Ask the model a question with a short formula. Gives means, slopes and differences between them, from R's `emmeans <https://rvlenth.github.io/emmeans/>`_ or `marginaleffects <https://marginaleffects.com>`_.
 
-        Left of ``~`` goes what to estimate. Right of it go conditions, joined with ``+``. Here ``x`` and ``z`` are continuous predictors, and ``g`` and ``h`` are factors:
+        Write what to estimate left of ``~`` and conditions right of it, joined with ``+``. Here ``x`` and ``z`` are continuous predictors, and ``g`` and ``h`` are factors:
 
         ================================  ==============================================
         Formula                           Gives
@@ -889,23 +889,23 @@ class model(RConsole):
         ``"pairwise(g)"``                 every difference between two groups, or another of emmeans' `contrast methods <https://rvlenth.github.io/emmeans/reference/contrast-methods.html>`_, e.g. ``consec(g)`` or ``poly(g)``
         ``"... ~ h"``                     any of these within each level of ``h``
         ``"... ~ z[20, 50]"``             any of these at those values of ``z``
-        ``"... ~ h[C - D]"``              how any of these but ``pairwise(g)`` differ between ``C`` and ``D``
+        ``"... ~ h[C - D]"``              how any of these, except ``pairwise(g)``, differ between ``C`` and ``D``
         ================================  ==============================================
 
-        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word or that start with a number, e.g. ``cyl["6" - "4"]``.
+        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word or that start with a number, e.g. ``cyl["6" - "4"]``. Columns have to be renamed first if their names contain dots or spaces, or are Python keywords, e.g. ``class``. With ``"ame"``, R also does not accept data with columns named ``group``, ``term``, ``contrast``, ``estimate`` or ``by``, even if the model does not use them, and a predictor named ``model`` raises an error because R would give wrong means for it.
 
         ``how`` chooses whom the estimates describe:
 
-        - ``"mem"``, marginal effects at the mean: **one typical case**. Average the predictors, then predict: other continuous predictors are held at their means and levels of other factors count equally. This is what ``.emmeans()`` and ``.emtrends()`` do.
+        - ``"mem"``, marginal effects at the mean: **one typical case**. Average the predictors, then predict: other continuous predictors are held at their means, and levels of other factors count equally, as do the two values of a numeric predictor that has only two, such as 0 and 1. This is what ``.emmeans()`` and ``.emtrends()`` do.
         - ``"ame"``, average marginal effects: **everyone in the data**. Predict for every row, with its own values of the other predictors, then average. Uses `marginaleffects::avg_predictions() <https://marginaleffects.com/man/r/predictions.html>`_ and `marginaleffects::avg_slopes() <https://marginaleffects.com/man/r/slopes.html>`_.
 
         The default, ``"auto"``, is ``"mem"`` for ``lm`` and ``lmer``, and ``"ame"`` for ``glm`` and ``glmer``, where an effect differs from person to person. Adding 1 to the log-odds changes a probability of 0.5 by much more than a probability of 0.95, so no single case stands for everyone. This means ``.explore()`` and ``.emmeans()`` give different numbers for ``glm`` and ``glmer`` unless you pass ``how="mem"``.
 
-        **Differences and ratios.** For a logistic model, ``"sex[male - female]"`` is a difference in probability with ``"ame"`` and an odds ratio, in a row R names ``male / female``, with ``"mem"``. Differences can be averaged over people: the average difference is the difference between the averages. Odds ratios cannot: the odds ratio of the averages is not the average odds ratio. With ``"mem"``, contrasts between means are ratios for any model with a link such as logit or log, or with ``log(y)`` in its formula. ``type="link"`` gives differences on the model's scale instead, e.g. log-odds. For a typical case's difference in probability, use ``.emmeans("sex", contrasts={"male - female": [-1, 1]}, regrid="response")``, with one weight per level in the order ``.show_factors()`` lists them.
+        **Differences and ratios.** For a logistic model, ``"sex[male - female]"`` is a difference in probability with ``"ame"`` and an odds ratio, in a row R names ``male / female``, with ``"mem"``. Differences can be averaged over people, because the average difference is the difference between the averages. Odds ratios cannot, because the odds ratio of the averages is not the average odds ratio. With ``"mem"``, contrasts between means are ratios for models with a logit or log link, or with ``log(y)`` in the formula. R has no such ratio for other links or outcomes, e.g. probit or ``sqrt(y)``, and leaves those contrasts on the model's scale. ``type="link"`` always gives differences on the model's scale, e.g. log-odds. For a typical case's difference in probability, use ``.emmeans("sex", contrasts={"male - female": [-1, 1]}, regrid="response")``, with one weight per level in the order ``.show_factors()`` lists them.
 
         **Inference with** ``"ame"``. Tests are z tests. Intervals of means are computed on the link scale, e.g. in log-odds, and then converted, as emmeans does, so intervals of probabilities stay between 0 and 1. R's ``avg_predictions()`` gives the same means, but its default intervals are the mean plus or minus 1.96 standard errors, which can go below 0 or above 1. ``"ame"`` leaves a ``log(y)`` outcome in log units.
 
-        **Mixed models.** For a ``glmer``, the two differ for two reasons: people and clusters. ``"mem"`` describes a typical person in a typical cluster, with random effects at zero. ``"ame"`` predicts each row in its own cluster and averages, so it describes the clusters in the data, not new ones. Its standard errors leave out uncertainty in the random effects, and R warns about this. For example, these are probabilities for the two levels of ``c`` in a simulated ``y ~ x + c + (1 | g)``:
+        **Mixed models.** For a ``glmer``, ``"mem"`` and ``"ame"`` treat both people and clusters differently. ``"mem"`` describes a typical person in a typical cluster, with random effects at zero. ``"ame"`` predicts each row in its own cluster and averages, so it describes the clusters in the data, not new ones. Its standard errors leave out uncertainty in the random effects, and R warns about this. For example, these are probabilities for the two levels of ``c`` in a simulated ``y ~ x + c + (1 | g)``:
 
         ==============================  =======================  ============================
         Other predictors                Random effects at zero   Averaged over the clusters
@@ -918,7 +918,7 @@ class model(RConsole):
             formula (str): what to estimate, e.g. ``"x ~ g"``
             how (str): 'mem' for one typical case or 'ame' for the average over everyone in the data. Default 'auto' uses 'mem' for ``lm`` and ``lmer``, and 'ame' for ``glm`` and ``glmer``
             type (str): 'response' for the units of ``y``, e.g. probabilities, or 'link' for the scale the model was fit on, e.g. log-odds; Default 'response'
-            p_adjust (str): adjustment for multiple comparisons. With 'mem' it works as in ``.emmeans()``, and the default 'auto' is emmeans' own, e.g. Tukey for ``pairwise(g)`` and none for ``g[A - B]``. With 'ame', 'auto' is **no adjustment**, also for ``pairwise(g)``; 'holm', 'bonf' and 'fdr' adjust the p-values, but not the intervals, with `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/p.adjust>`_, separately for each combination of conditions
+            p_adjust (str): adjustment for multiple comparisons. With 'mem' it works as in ``.emmeans()``, and the default 'auto' is emmeans' own, e.g. Tukey for ``pairwise(g)`` and none for ``g[A - B]``. With 'ame', 'auto' is **no adjustment**, even for ``pairwise(g)``; 'holm', 'bonf' and 'fdr' adjust the p-values, but not the intervals, with `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/p.adjust>`_. Contrasts are adjusted separately for each combination of conditions; slopes in several groups, ``"x ~ g"``, are adjusted together
 
         Returns:
             DataFrame: Table with intervals, and tests for slopes and contrasts; also stored in ``.effects``, replacing any earlier result

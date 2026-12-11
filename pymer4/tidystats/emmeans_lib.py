@@ -1,3 +1,4 @@
+import numpy as np
 from rpy2.robjects.packages import importr
 import rpy2.robjects as ro
 from .tibble import as_tibble
@@ -14,6 +15,70 @@ __all__ = [
 ]
 
 lib_emmeans = importr("emmeans")
+lib_base = importr("base")
+lib_stats = importr("stats")
+
+# Arguments ref_grid() has used by the time emmeans() gets its grid; emtrends() drops
+# the same ones
+_GRID_ARGUMENTS = ("cov.reduce", "mult.levs", "vcov.", "data", "regrid", "tran")
+
+
+def _split_at(model, at):
+    """Split ``at`` into values ``ref_grid()`` can take and levels of factors made in the formula, e.g. ``cyl`` in ``factor(cyl)``.
+
+    For those factors ``ref_grid(at=)`` reorders and rounds the levels, after which ``emtrends()`` returns wrong slopes and ``emmeans()`` can lose or mislabel levels.
+
+    Returns:
+        tuple: two dicts of predictor names and their values
+    """
+    if at is None or at is ro.NULL or len(at) == 0:
+        return {}, {}
+    frame = lib_stats.model_frame(model)
+    made_in_formula = set()
+    for variable, values in zip(frame.names, frame):
+        if lib_base.is_factor(values)[0]:
+            columns = set(lib_base.all_vars(lib_base.parse(text=variable)))
+            made_in_formula |= columns - {variable}
+    at = dict(zip(at.names, at))
+    levels = {name: at.pop(name) for name in list(at) if name in made_in_formula}
+    return at, levels
+
+
+def _without_grid_arguments(kwargs):
+    """The arguments that still apply once the grid is made"""
+    used = {"at", *_GRID_ARGUMENTS}
+    return {name: value for name, value in kwargs.items() if name not in used}
+
+
+def _keep_levels(grid, levels):
+    """Only the rows of an emmeans grid with these ``levels`` (dict), in their order, with the first variable fastest as R lists them"""
+    names = grid.slots["levels"].names
+    kept = dict(zip(names, grid.slots["levels"]))
+    # A grid has one row per combination of levels, so its row numbers fill an array
+    # with one dimension per variable
+    sizes = [len(values) for values in kept.values()]
+    row_numbers = lib_base.array(
+        lib_base.seq_len(int(np.prod(sizes))), dim=ro.IntVector(sizes)
+    )
+    positions = [ro.IntVector(range(1, size + 1)) for size in sizes]
+    for i, name in enumerate(names):
+        if name in levels:
+            # Match to the grid's own values, so "6" finds 6; unknown levels are left out
+            positions[i] = lib_stats.na_omit(lib_base.match(levels[name], kept[name]))
+            kept[name] = kept[name].rx(positions[i])
+    rows = lib_base.as_vector(row_numbers.rx(*positions))
+    grid = ro.baseenv["["](grid, rows)
+
+    # emmeans() reads the order of text levels from the column, as R's at= sets it
+    table = grid.slots["grid"]
+    for name in levels.keys() & kept.keys():
+        if lib_base.is_factor(table.rx2(name))[0]:
+            table.rx2[name] = lib_base.factor(
+                table.rx2(name), levels=lib_base.unique(kept[name])
+            )
+    grid.slots["grid"] = table
+    grid.slots["levels"] = ro.ListVector(kept)
+    return grid
 
 
 @ensure_py_output
@@ -46,7 +111,15 @@ def emmeans(model, specs, contrasts: str | dict | None = None, **kwargs):
         DataFrame: Table of marginal effects and/or means
     """
 
-    emm_grid = lib_emmeans.emmeans(model, spec=specs, **kwargs)
+    at, levels = _split_at(model, kwargs.get("at"))
+    if levels:
+        kwargs["at"] = ro.ListVector(at)
+        by = kwargs.pop("by", ro.NULL)
+        grid = _keep_levels(lib_emmeans.ref_grid(model, **kwargs), levels)
+        kwargs = _without_grid_arguments(kwargs)
+        emm_grid = lib_emmeans.emmeans(grid, specs, by=by, **kwargs)
+    else:
+        emm_grid = lib_emmeans.emmeans(model, spec=specs, **kwargs)
 
     if contrasts is None:
         return as_tibble(emm_grid)
@@ -80,7 +153,17 @@ def emtrends(model, contrasts: str | dict | None = None, **kwargs):
         DataFrame: Table of marginal effects and/or means
     """
 
-    emm_grid = lib_emmeans.emtrends(model, **kwargs)
+    at, levels = _split_at(model, kwargs.get("at"))
+    if levels:
+        kwargs["at"] = ro.ListVector(at)
+        specs, by = kwargs.pop("specs"), kwargs.pop("by", ro.NULL)
+        # Without specs, emtrends() gives the slope at every point of the grid
+        grid = _keep_levels(lib_emmeans.emtrends(model, **kwargs), levels)
+        kwargs = _without_grid_arguments(kwargs)
+        del kwargs["var"]
+        emm_grid = lib_emmeans.emmeans(grid, specs, by=by, **kwargs)
+    else:
+        emm_grid = lib_emmeans.emtrends(model, **kwargs)
 
     if contrasts is None:
         return as_tibble(emm_grid)
@@ -113,14 +196,19 @@ def ref_grid(model, *args, **kwargs):
     Returns:
         DataFrame: predictions at each combination of predictor values in the grid
     """
+    at, levels = _split_at(model, kwargs.get("at"))
+    if levels:
+        kwargs["at"] = ro.ListVector(at)
     ref = lib_emmeans.ref_grid(model, *args, **kwargs)
+    if levels:
+        ref = _keep_levels(ref, levels)
     grid_summary = lib_emmeans.summary_emmGrid(ref)
     return grid_summary
 
 
 @ensure_r_input
 def has_transformation(model):
-    """Whether a model's predictions can be converted to the units of ``y``: it has a link function, such as logit, or a transformed outcome in its formula, such as ``log(y)``. Read from the grid `emmeans::ref_grid() <https://rvlenth.github.io/emmeans/reference/ref_grid.html>`_ makes, which is what ``type="response"`` acts on.
+    """Whether a model's predictions can be converted to the units of ``y``: it has a link function, such as logit, or a transformed outcome in its formula, such as ``log(y)``. The answer comes from the grid that `emmeans::ref_grid() <https://rvlenth.github.io/emmeans/reference/ref_grid.html>`_ makes, which is what ``type="response"`` converts.
 
     Args:
         model (R model): `lm`, `glm`, `lmer`, or `glmer` model
@@ -150,7 +238,7 @@ def grid_levels(model):
 
 
 def contrast_coefs(method: str, levels: list):
-    """The weights one of emmeans' `contrast methods <https://rvlenth.github.io/emmeans/reference/contrast-methods.html>`_ gives each level of a factor, e.g. from ``pairwise.emmc()``.
+    """The weight of each factor level in the contrasts made by one of emmeans' `contrast methods <https://rvlenth.github.io/emmeans/reference/contrast-methods.html>`_, e.g. from ``pairwise.emmc()``.
 
     Args:
         method (str): name of the contrast method, e.g. "pairwise", "consec" or "poly"

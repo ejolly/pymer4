@@ -259,6 +259,13 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
         term.name: levels[term.name] if term.values is None else term.values
         for term in [*specs, *by]
     }
+    if "model" in values:
+        # marginaleffects takes the column for its own argument "model" and gives
+        # wrong means without an error
+        raise ValueError(
+            "marginaleffects cannot average over a predictor named 'model'. Rename the "
+            'column, or use how="mem"'
+        )
     # marginaleffects calls the only scale of a model without a link "response"
     options = {"type": type if has_link else "response"}
     if values:
