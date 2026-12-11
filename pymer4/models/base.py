@@ -8,6 +8,7 @@ from ..tidystats.easystats import (
     model_performance,
     check_collinearity,
 )
+from ..tidystats.plutils import join_on_common_cols
 from ..tidystats.tables import anova_table
 from ..tidystats.declarations import (
     _formula_variables,
@@ -72,6 +73,7 @@ def requires_fit(func):
     @wraps(func)
     def wrapper(self, *args, **kwargs):
         if not self.fitted:
+            self._check_version()
             raise ValueError(
                 f"You must .fit() the model before calling .{func.__name__}()"
             )
@@ -323,14 +325,18 @@ class model(RConsole):
         Raises:
             ValueError: if the model was saved by a version before 0.10.0
         """
-        if self._user_formula is None:
-            raise ValueError(
-                "This model was saved by a version of pymer4 before 0.10.0. To fit it or use methods such as .summary() and .predict(), create the model again from the original data."
-            )
+        self._check_version()
         # Columns added by a previous fit are not predictors, e.g. in mpg ~ .
         data = self.data.drop(self._augmented_cols or [], strict=False)
         data = declare_columns(data, self._factors, self._contrasts)
         return self._user_formula, data
+
+    def _check_version(self):
+        """Raise if the model was saved by a version before 0.10.0, which did not store ``_user_formula``"""
+        if self._user_formula is None:
+            raise ValueError(
+                "This model was saved by a version of pymer4 before 0.10.0. To fit it or use methods such as .summary() and .predict(), create the model again from the original data."
+            )
 
     def _training_levels(self):
         """Levels of the columns given to ``set_factors()`` or ``set_contrasts()``, as a dict of column name to levels"""
@@ -395,16 +401,14 @@ class model(RConsole):
         return odds
 
     def _get_fit_stats(self):
-        """Sets `.result_fit_stats` (also available as `.diagnostics`) using broom's `glance` function."""
-        self.result_fit_stats = glance(self.r_model)
-        self.result_fit_stats = self.result_fit_stats.join(
+        """Sets `.result_fit_stats` (also available as `.diagnostics`) to broom's `glance` and performance's `model_performance` side by side. Where both give a statistic, e.g. AIC, `glance`'s is kept."""
+        self.result_fit_stats = join_on_common_cols(
+            glance(self.r_model),
             # performance takes "REML" or "ML"; it reads any other value as "ML"
             model_performance(
                 self.r_model,
                 estimator="REML" if self._init_kwargs.get("REML", True) else "ML",
             ),
-            how="left",
-            on=["AIC", "BIC"],
         )
         self.result_fit_stats = self.result_fit_stats.select(
             sorted(self.result_fit_stats.columns)
@@ -456,6 +460,7 @@ class model(RConsole):
             raise ValueError(
                 "fit() no longer takes exponentiate; use .summary(exponentiate=True) instead"
             )
+        self.fitted = False  # until every step below finishes
         self._fit_kwargs = dict(
             conf_method=conf_method,
             nboot=nboot,
@@ -709,9 +714,6 @@ class model(RConsole):
             for k, v in at.items():
                 if self._is_declared(k):
                     v = _level_labels(v)
-                elif not isinstance(v, (list, np.ndarray)):
-                    # The bridge converts a list of numpy scalars but not a bare one
-                    v = [v]
                 _at[k] = v
             kwargs["at"] = _at
 
@@ -892,10 +894,7 @@ class model(RConsole):
         """Generate a natural language report of the model results.
 
         Uses R's report package to generate a text description of the model,
-        its parameters, and fit statistics.
-
-        Returns:
-            str: A natural language description of the model results
+        its parameters, and fit statistics, and prints it.
         """
         self._route_r_output()
         self._report = str(report_(self.r_model))

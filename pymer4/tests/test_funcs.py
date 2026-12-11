@@ -112,8 +112,7 @@ def test_model_contrast_setting(poker):
     # Poly
     poly_code = ts.lm("balance ~ hand", data=poker, contrasts={"hand": "contr.poly"})
     mat_poly = ts.model_matrix(poly_code).unique()
-    # Note: our decorators auto-convert names with "." to "_"
-    assert "hand_L" in mat_poly.columns and "hand_Q" in mat_poly.columns
+    assert "hand.L" in mat_poly.columns and "hand.Q" in mat_poly.columns
     assert not mat_treat.equals(mat_poly) and not mat_sum.equals(mat_poly)
 
 

@@ -224,9 +224,8 @@ def test_categorical_lmm(penguins):
     assert np.allclose(slope_diffs, interaction_beta)
     # Stratify continuous by other continuous at it's mean which is what
     # the marginal slope is since we mean-centered
-    model.emmeans("IV1", by="IV3", at={"IV3": model.data["IV3"].mean()}).drop(
-        "IV3"
-    ).equals(model.emmeans("IV1"))
+    at_mean = model.emmeans("IV1", by="IV3", at={"IV3": model.data["IV3"].mean()})
+    assert_frame_equal(at_mean.drop("IV3"), model.emmeans("IV1"))
 
 
 def test_model_comparison(sleep):
@@ -384,6 +383,40 @@ def test_anova_keeps_satterthwaite_df_above_3000_rows(sleep):
     assert m.result_anova["df2"].is_finite().all()
     means = m.emmeans("Days", at={"Days": [0, 5]})
     assert means["df"].is_finite().all()
+
+
+def test_jointtest_kwargs_keep_satterthwaite(r_table, sleep_g):
+    big = pl.concat([sleep_g] * 20)
+    assert big.height > 3000
+    m = lmer("Reaction ~ Days * g + (1 | Subject)", data=big)
+    m.fit(verbose=False)
+    m.jointtest(jointtest_kwargs={"by": "g"})
+
+    expected = r_table(
+        """
+        m <- lmerTest::lmer(Reaction ~ Days * g + (1 | Subject), d)
+        as.data.frame(emmeans::joint_tests(
+            m, by = "g", lmer.df = "satterthwaite", lmerTest.limit = Inf
+        ))
+        """,
+        d=big,
+    )
+    assert_frame_equal(m.result_jointtest, expected, check_dtypes=False)
+
+
+def test_diag_random_effects_match_r(r_table, sleep):
+    m = lmer("Reaction ~ Days + diag(Days | Subject)", data=sleep)
+    m.fit(verbose=False)
+
+    expected = r_table(
+        """
+        m <- lmerTest::lmer(Reaction ~ Days + diag(Days | Subject), d)
+        as.data.frame(broom.mixed::tidy(m, effects = "ran_pars"))
+        """,
+        d=sleep,
+    )
+    columns = ["group", "term", "estimate"]
+    assert_frame_equal(m.varying_spread_corr.select(columns), expected.select(columns))
 
 
 def test_anova_accepts_verbose(sleep, capsys):

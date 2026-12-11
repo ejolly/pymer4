@@ -111,6 +111,7 @@ def convert_argkwarg_list(arg):
         R StrVector, FloatVector or IntVector if ``arg`` is a list, otherwise ``arg`` unchanged
     """
     if isinstance(arg, list):
+        arg = [elem.item() if isinstance(elem, np.generic) else elem for elem in arg]
         # Check bools before numbers: Python bools are also ints
         if any(isinstance(elem, str) for elem in arg):
             arg = ro.StrVector(arg)
@@ -124,16 +125,18 @@ def convert_argkwarg_list(arg):
 
 
 def convert_argkwarg_numpy(arg):
-    """Convert args/kwargs that are numpy arrays to proper R type(s)
+    """Convert args/kwargs that are numpy arrays or numbers to proper R type(s)
 
     Args:
         arg (Any): value to convert
 
     Returns:
-        R vector or matrix if ``arg`` is a numpy array, otherwise ``arg`` unchanged
+        R vector or matrix if ``arg`` is a numpy array, a Python number if it is a numpy number, otherwise ``arg`` unchanged
     """
     if isinstance(arg, np.ndarray):
         return numpy2R(arg)
+    if isinstance(arg, np.generic):
+        return arg.item()
     return arg
 
 
@@ -155,7 +158,7 @@ def convert_argkwarg_none(arg):
 def convert_argkwarg_dict(arg):
     """Convert args/kwargs that are Python dicts to proper R type(s)
 
-    Converts each value that is a DataFrame, list, numpy array or None; nested dicts become R ListVectors.
+    Converts each value that is a DataFrame, list, numpy array, numpy number or None; nested dicts become R ListVectors.
 
     Args:
         arg (Any): value to convert
@@ -170,7 +173,7 @@ def convert_argkwarg_dict(arg):
                 out[key] = convert_argkwarg_dataframe(value)
             elif isinstance(value, list):
                 out[key] = convert_argkwarg_list(value)
-            elif isinstance(value, np.ndarray):
+            elif isinstance(value, (np.ndarray, np.generic)):
                 out[key] = convert_argkwarg_numpy(value)
             elif value is None:
                 out[key] = convert_argkwarg_none(value)
@@ -385,7 +388,7 @@ def ensure_py_output(func):
     - R FloatVector -> numpy array
     - R StrVector -> list
     - R dataframe/tibble -> polars dataframe
-    - R ListVector of Dataframes -> list of polars dataframes, each with a ``level`` column from the R row names
+    - R ListVector of Dataframes -> list of polars dataframes, each with a ``level`` column from the R row names and its other columns named as in R
 
     A list with a single element is returned as that element.
 
@@ -423,12 +426,13 @@ def ensure_py_output(func):
                 out = []
                 for df in result:
                     row_names = list(lib_base.row_names(df))
-                    df = (
-                        R2polars(df)
-                        .with_columns(level=np.array(row_names))
-                        .select("level", cs.exclude("level"))
+                    table = R2polars(df)
+                    # The columns are model terms: keep R's names, as in .result_fit
+                    table.columns = list(df.names)
+                    table = table.with_columns(level=np.array(row_names)).select(
+                        "level", cs.exclude("level")
                     )
-                    out.append(df)
+                    out.append(table)
                 result = out
             if len(result) == 1:
                 result = result[0]

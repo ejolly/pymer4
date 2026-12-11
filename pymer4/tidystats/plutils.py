@@ -1,4 +1,4 @@
-from polars import col, Enum, String, concat, Float64, Int64, DataFrame
+from polars import col, Enum, String, concat, DataFrame
 import polars as pl
 import numpy as np
 from string import ascii_uppercase
@@ -8,7 +8,6 @@ __all__ = [
     "expand_grid",
     "join_on_common_cols",
     "make_factors",
-    "unmake_factors",
     "RandomExpr",
 ]
 
@@ -29,29 +28,6 @@ def expand_grid(*args, column_names=None):
     if column_names is None:
         raise ValueError("column_names must be provided")
     return DataFrame(list(product(*args)), schema=column_names)
-
-
-def get_str_numeric_type(x):
-    """Get the type of a string that represents a number
-
-    Args:
-        x (str): The string to check
-
-    Returns:
-        type: The type of the string
-    """
-    if "." in x:
-        try:
-            float(x)
-            return float
-        except ValueError:
-            return str
-    else:
-        try:
-            int(x)
-            return int
-        except ValueError:
-            return str
 
 
 def join_on_common_cols(df1, df2):
@@ -107,33 +83,6 @@ def make_factors(
         return df.with_columns(*compound_expression), factors_and_levels
     else:
         return df.with_columns(*compound_expression)
-
-
-def unmake_factors(df, factors: dict | None):
-    """Convert specified polars columns from categorical types 'enums' back to float, integer, or string types, inferred from their levels
-
-    Args:
-        df (DataFrame): The DataFrame to convert
-        factors (dict | None): The factor dictionary to use for conversion; if None, ``df`` is returned unchanged
-
-    Returns:
-        DataFrame: The DataFrame with the specified columns converted from factors to their original types
-    """
-    if factors is None:
-        return df
-
-    # Infer original types from factor dict. Enums must be cast to strings before
-    # numbers because polars doesn't allow casting Enums directly to numeric types
-    compound_expression = []
-    for factor, levels in factors.items():
-        as_string = col(factor).cast(String)
-        if get_str_numeric_type(levels[0]) is float:
-            compound_expression.append(as_string.cast(Float64))
-        elif get_str_numeric_type(levels[0]) is int:
-            compound_expression.append(as_string.cast(Int64))
-        else:
-            compound_expression.append(as_string)
-    return df.with_columns(*compound_expression)
 
 
 @pl.api.register_expr_namespace("random")

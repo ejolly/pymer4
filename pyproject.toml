@@ -43,7 +43,7 @@ exclude = ["*.ipynb"]
 [tool.ruff.lint]
 ignore = ["W292","E501", "E731", "E741"]
 
-[tool.pixi.project]
+[tool.pixi.workspace]
 channels = ["conda-forge"]
 platforms = ["osx-arm64", "linux-64"]
 

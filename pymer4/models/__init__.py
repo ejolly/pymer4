@@ -2,8 +2,7 @@
 Pymer4 model types.
 """
 
-import numpy as np
-from polars import col, when
+from polars import Float64, Series, col, when
 from polars import selectors as cs
 from rpy2.robjects.packages import importr
 
@@ -50,6 +49,8 @@ def _reml_fits_of_same_fixed_effects(models):
 
 def compare(*models, pretty=False, test="auto", refit="auto"):
     """Compare 2 or more models using an F-test or Likelihood-Ratio-Test. Uses the `anova <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_ function in R, `lme4::anova.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/anova.merMod>`_ for mixed models.
+
+    Mixed models must have the same levels and contrasts set with ``.set_factors()`` and ``.set_contrasts()``: lme4 compares models only if they were fit to the same data, and raises an error otherwise.
 
     Args:
         *models (pymer4.models): models to compare; unfitted or bootstrapped models are refit first
@@ -100,9 +101,9 @@ def compare(*models, pretty=False, test="auto", refit="auto"):
     else:
         out = anova(*models, test=test)
         out = out.with_columns(
-            AIC=np.array([m.diagnostics["AIC"].item() for m in models]),
-            BIC=np.array([m.diagnostics["BIC"].item() for m in models]),
-            logLik=np.array([m.diagnostics["logLik"].item() for m in models]),
+            # Float64 keeps these numeric for quasi families, which have none of them
+            Series(stat, [m.diagnostics[stat].item() for m in models], Float64)
+            for stat in ("AIC", "BIC", "logLik")
         )
     out = out.select(col("AIC", "BIC", "logLik"), cs.exclude(["AIC", "BIC", "logLik"]))
 

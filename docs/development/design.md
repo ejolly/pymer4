@@ -117,7 +117,7 @@ Automated package testing and deployment are handled by a single `pixi.yml` Gith
 
 - Setup up Pixi
 - Configure an environment and install runtime & development depenencies
-- Runs tests using `pixi run tests`
+- Runs tests using `pixi run tests-all`
 - Build and deploys docs using `pixi run docs-build`
 - Build and deploys the package to the `pre-release` or `main` labels on the `ejolly` channel at Anaconda.org using `conda-build` and `anaconda-client`
 

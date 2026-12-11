@@ -36,12 +36,6 @@ class lm(model):
             formula (str): R-style formula specifying the model.
             data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
             **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``lm()`` in R.
-
-        Attributes:
-            conf_method (str, optional): Method used for confidence interval calculation.
-            boot_type (str, optional): Type of bootstrap method used when conf_method is "boot".
-            nboot (int, optional): Number of bootstrap samples.
-            conf_level (float, optional): Confidence level for intervals.
         """
         super().__init__(formula, data, **kwargs)
         self._r_func = lm_
@@ -116,6 +110,7 @@ class lm(model):
             **kwargs,
         )
         if conf_method == "boot":
+            self.fitted = False  # until the bootstrap finishes
             if seed is not None:
                 set_seed(seed)
             self._bootstrap(
@@ -125,5 +120,6 @@ class lm(model):
                 ncpus=ncpus,
                 conf_type=conf_type,
             )
+            self.fitted = True
         if summary:
             return self.summary()

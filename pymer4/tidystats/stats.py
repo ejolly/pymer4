@@ -98,14 +98,12 @@ def model_matrix(model, unique=True):
         unique (bool; optional): drop duplicate rows; if False, return one row per observation used in the fit; default True
 
     Returns:
-        DataFrame: design matrix
+        DataFrame: design matrix; its columns are named as in R, e.g. ``hand.L``
     """
-
-    @ensure_py_output
-    def return_tibble(model):
-        return as_tibble(lib_stats.model_matrix(model))
-
-    out = return_tibble(model)
+    r_matrix = lib_stats.model_matrix(model)
+    out = as_tibble(r_matrix)
+    if out.width:  # R has no column names for a model without fixed effects
+        out.columns = list(lib_base.colnames(r_matrix))
     out = out.unique(maintain_order=True) if unique else out
     return out
 
@@ -248,18 +246,13 @@ def set_codings(r_data, codings):
 
     Args:
         r_data (R data.frame): the data
-        codings (dict): column name to one of: a ``Coding`` (``function``:
-            ``"contr.treatment"``, ``"contr.sum"``, ``"contr.helmert"`` or
-            ``"contr.poly"``; ``ref``: the reference level for treatment coding,
-            or None for the first level); the name of an R ``stats`` coding
-            function, as a ``Coding`` without ``ref``; or a coding matrix
-            (ndarray, one row per level), set as it is
+        codings (dict): column name to either the name of an R ``stats`` coding
+            function (``"contr.treatment"``, ``"contr.sum"``, ``"contr.helmert"``
+            or ``"contr.poly"``) or a coding matrix (ndarray, one row per level),
+            set as it is
 
     Returns:
         R data.frame: the data with the coded columns
-
-    Raises:
-        ValueError: if ``ref`` is not a level of its column
     """
     set_contrasts = getattr(lib_stats, "contrasts<-")
     set_column = getattr(lib_base, "[[<-")
@@ -271,17 +264,8 @@ def set_codings(r_data, codings):
         if isinstance(coding, np.ndarray):
             matrix = numpy2R(coding)
         else:
-            function, ref = (coding, None) if isinstance(coding, str) else coding
-            kwargs = {}
-            if ref is not None:
-                if ref not in list(levels):
-                    raise ValueError(
-                        f"ref='{ref}' is not a level of '{column}'; "
-                        f"levels are {list(levels)}"
-                    )
-                kwargs["base"] = list(levels).index(ref) + 1
-            coding_function = getattr(lib_stats, function.replace(".", "_"))
-            matrix = coding_function(levels, **kwargs)
+            coding_function = getattr(lib_stats, coding.replace(".", "_"))
+            matrix = coding_function(levels)
         values = set_contrasts(values, value=matrix)
         r_data = set_column(r_data, column, value=values)
     return r_data

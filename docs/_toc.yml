@@ -36,7 +36,7 @@ parts:
       - file: api/expressions.ipynb
       - file: api/io.md
       - file: api/simulation.md
-      - file: api/rfuncs.ipynb
+      - file: api/rfuncs.md
 
   - caption: Developer Guide
     maxdepth: 1

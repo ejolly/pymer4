@@ -241,7 +241,7 @@ def test_factor_levels_and_planned_contrasts(poker, capsys):
     # Check against the linear combination of means
     # One row per level: the distinct rows of the design matrix
     contrast_weights = (
-        model.design_matrix.select("hand_L")
+        model.design_matrix.select("hand.L")
         .unique(maintain_order=True)
         .to_numpy()
         .squeeze()
@@ -299,6 +299,41 @@ def test_anova_summary_matches_r(r_table, sleep, model_class, formula, family, r
     expected = r_table(f"as.data.frame(broom::tidy(anova({r_model})))", d=data)
     assert_frame_equal(m.result_jointtest, expected)
     assert isinstance(summary, GT)
+
+
+@pytest.mark.parametrize(
+    "model_class, formula, kwargs, r_model",
+    [
+        (
+            lm,
+            "Balance ~ Income",
+            {"weights": "Education"},
+            "lm(Balance ~ Income, d, weights = Education)",
+        ),
+        (
+            glm,
+            "Cards ~ Income",
+            {"family": "quasipoisson"},
+            "glm(Cards ~ Income, quasipoisson, d)",
+        ),
+    ],
+)
+def test_diagnostics_match_r(r_table, credit, model_class, formula, kwargs, r_model):
+    m = model_class(formula, data=credit, **kwargs)
+    m.fit()
+
+    glance = r_table(f"as.data.frame(broom::glance({r_model}))", d=credit)
+    performance = r_table(
+        f"as.data.frame(performance::model_performance({r_model}))", d=credit
+    )
+    expected = glance.hstack(performance.drop("AIC", "BIC", strict=False))
+    assert_frame_equal(m.diagnostics, expected, check_column_order=False)
+
+
+def test_summary_of_saturated_lm():
+    m = lm("y ~ x", data=DataFrame({"x": [1.0, 2.0], "y": [1.0, 3.0]}))
+    m.fit()
+    assert isinstance(m.summary(), GT)
 
 
 def test_unbalanced_anova(poker):
@@ -388,7 +423,7 @@ def test_categorical_emmeans(poker, sleep):
     contrast = model.emmeans(
         "Days", contrasts={"first_vs_second": [-1, 1, 0, 0, 0, 0, 0, 0, 0, 0]}
     )
-    np.allclose(model.result_fit[1, "estimate"], contrast["estimate"].item())
+    assert np.allclose(model.result_fit[1, "estimate"], contrast["estimate"].item())
 
 
 def test_mixed_emmeans(credit):

@@ -36,6 +36,16 @@ Wraps functionality from the [`broom`](https://broom.tidymodels.org/) and [`broo
   :member-order: alphabetical
 ```
 
+## `declarations`
+
+Applies the factor levels and contrasts set with `.set_factors()` and `.set_contrasts()` to R's copy of the data
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.declarations
+  :members:
+  :member-order: alphabetical
+```
+
 ## `easystats`
 
 Wraps functionality from various sub-libraries in the [`easystats`](https://easystats.github.io/easystats/) ecoysystem

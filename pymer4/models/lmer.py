@@ -13,6 +13,7 @@ from ..tidystats.base import set_seed
 from ..tidystats.easystats import get_param_names, is_converged
 from ..tidystats.tables import summary_lmm_table
 from polars import DataFrame, Float64, col, concat, lit
+from rpy2.rinterface_lib.embedded import RRuntimeError
 from rpy2.robjects import NULL, NA_Real
 
 # conf_method values parameters::model_parameters() supports for each model type,
@@ -55,7 +56,7 @@ class lmer(model):
 
     Args:
         formula (str): R-style formula specifying the model, including random effects
-        data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
+        data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R. Store group IDs as whole numbers or text: R can label a float such as 100000.0 ``1e+05``
         **kwargs: passed to ``lme4::lmer()``. Use ``control`` (dict) for optimizer settings, either a dict passed to `lme4::lmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "Nelder_Mead", "optCtrl": {"FtolAbs": 1e-8}}``, or the output of ``tidystats.lmer_control()``. Set them here; ``.fit()`` does not accept ``control``
 
     Examples:
@@ -120,25 +121,39 @@ class lmer(model):
         # (Wald gives NA and lme4 can't profile them), so skip CIs and add the
         # residual SD from sigma() if it's missing.
         has_dispersion = self.family not in (None, "binomial", "poisson")
-        self.ranef_var = tidy(
-            self.r_model, effects="ran_pars", conf_int=not has_dispersion, **kwargs
-        ).drop("effect", strict=False)
-        if has_dispersion:
+        has_cis = not has_dispersion
+        n_messages = len(self.r_console)
+        try:
+            self.ranef_var = tidy(
+                self.r_model, effects="ran_pars", conf_int=has_cis, **kwargs
+            )
+        except RRuntimeError:
+            # broom.mixed fails on CIs for structures such as diag(x | g), which have
+            # fewer parameters than rows in its table
+            has_cis = False
+            n_with_error = len(self.r_console)
+            self.ranef_var = tidy(self.r_model, effects="ran_pars", **kwargs)
+            self.r_console[n_messages:n_with_error] = [
+                "pymer4: broom.mixed cannot calculate confidence intervals for these "
+                "random effects; only .fit(conf_method='boot') gives them\n"
+            ]
+        self.ranef_var = self.ranef_var.drop("effect", strict=False)
+        if not has_cis:
             self.ranef_var = self.ranef_var.with_columns(
                 conf_low=lit(None, Float64), conf_high=lit(None, Float64)
             )
-            if "Residual" not in self.ranef_var["group"].to_list():
-                residual = DataFrame(
-                    {
-                        "group": ["Residual"],
-                        "term": ["sd__Observation"],
-                        "estimate": [sigma(self.r_model)],
-                        "conf_low": [None],
-                        "conf_high": [None],
-                    },
-                    schema=self.ranef_var.schema,
-                )
-                self.ranef_var = concat([self.ranef_var, residual])
+        if has_dispersion and "Residual" not in self.ranef_var["group"].to_list():
+            residual = DataFrame(
+                {
+                    "group": ["Residual"],
+                    "term": ["sd__Observation"],
+                    "estimate": [sigma(self.r_model)],
+                    "conf_low": [None],
+                    "conf_high": [None],
+                },
+                schema=self.ranef_var.schema,
+            )
+            self.ranef_var = concat([self.ranef_var, residual])
         self.ranef = ranef(self.r_model)
         self.fixef = coef(self.r_model)
 
@@ -285,6 +300,7 @@ class lmer(model):
             ci_random=False,
             **kwargs,
         )
+        self.fitted = False  # until the steps below finish
 
         # Store the conf_method in the fit_kwargs since we overwrite it in the super call
         self._fit_kwargs["conf_method"] = conf_method
@@ -311,6 +327,7 @@ class lmer(model):
         if not did_converge:
             self.r_console.append(message)
 
+        self.fitted = True
         if summary:
             return self.summary()
 
@@ -319,7 +336,7 @@ class lmer(model):
         self,
         summary=False,
         auto_ss_3=True,
-        jointtest_kwargs={"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")},
+        jointtest_kwargs={},
         anova_kwargs={},
     ):
         """Calculate a Type-III ANOVA table for the model using ``joint_tests()`` in R.
@@ -327,15 +344,19 @@ class lmer(model):
         Args:
             summary (bool): whether to return the ANOVA summary. Defaults to False
             auto_ss_3 (bool): whether to automatically use balanced contrasts when calculating the result via `joint_tests()`. When False, will use the contrasts specified with `set_contrasts()` which defaults to `"contr.treatment"` and R's `anova()` function; Default is True. R's `anova()` tests the terms of `lm`, `glm` and `glmer` models in the order they are written (Type I) and those of `lmer` models with Type III tests by default. It gives no p-values for `glmer`
-            jointtest_kwargs (dict): additional arguments to pass to `joint_tests()` Defaults to using Satterthwaite degrees of freedom
+            jointtest_kwargs (dict): additional arguments to pass to `joint_tests()`, e.g. ``{"by": "g"}``; Satterthwaite degrees of freedom are used unless ``lmer.df`` or ``mode`` is given
             anova_kwargs (dict): additional arguments to pass to `anova()`
 
         Returns:
             GT | None: summary table if ``summary=True``; otherwise results are stored in ``.result_anova`` (also available as ``.result_jointtest``)
         """
+        defaults = {"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")}
+        # mode is emmeans' other name for lmer.df, which wins if R gets both
+        if "mode" in jointtest_kwargs:
+            del defaults["lmer.df"]
         super().jointtest(
             auto_ss_3=auto_ss_3,
-            jointtest_kwargs=jointtest_kwargs,
+            jointtest_kwargs={**defaults, **jointtest_kwargs},
             anova_kwargs=anova_kwargs,
         )
         if summary:

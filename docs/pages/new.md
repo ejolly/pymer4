@@ -43,15 +43,17 @@
 - `.emmeans()` and `.empredict()` no longer have an `apply_transforms` argument. It is silently ignored if passed by name. In `.empredict(at, False)`, the `False` is now read as `type`
 - `.data` keeps your columns and their types. `.set_factors()` no longer converts columns, there are no `_orig` columns, and `.fit()` adds only R's dotted columns, not formula terms such as `factor(cyl)`
 - the attributes `.factors`, `.contrasts` and `.transformed` are removed; use `.show_factors()` and `.show_contrasts()`. `.conf_method`, `.conf_level`, `.nboot` and `.data_augmented`, which were always `None`, are removed too
+- `tidystats.plutils.unmake_factors()` is removed; nothing in pymer4 used it
 - `.emmeans()` defaults to `p_adjust='auto'`, which leaves the adjustment to `emmeans`: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons. In 0.9.3 everything used Sidak, so marginal-mean intervals are now narrower and pairwise p-values slightly smaller
 - `.vif()` uses R's `performance::check_collinearity()`. A factor gets one row with its generalized VIF (as `car::vif()` reports) instead of one row per level. A model with one term raises a `ValueError`
 - `lmer.fit()` no longer accepts `conf_method="kenward"` or `"kr"`; mixed models use Satterthwaite degrees of freedom throughout
 - columns `.fit()` adds to `.data` keep R's leading dot (`.fitted`, `.resid`, `.hat`, `.cooksd`, `.std_resid`, ...), so they never overwrite data columns. They were previously named `fitted`, `resid`, etc.: `fitted` replaced any data column with that name, and the others were skipped when a data column already had their name. All `tidystats` functions keep a leading dot in R column names
 - `lm` and `glm` percentile bootstrap intervals shift slightly because `boot::boot.ci()` interpolates between order statistics
-- the `.fitted` column `.fit()` adds to `.data` is now R's `augment()` value for every model. For `glm` and `glmer` that is the link scale (e.g. log-odds), not the response scale. `glm.fit()` and `glmer.fit()` no longer accept `type_predict`; use `.predict(data, type_predict="response")` for response-scale predictions
+- the `.fitted` column `.fit()` adds to `.data` is now R's `augment()` value for every model. For `glm` and `glmer` that is the link scale (e.g. log-odds), not the response scale. `glm.fit()` and `glmer.fit()` ignore `type_predict`; use `.predict(data, type_predict="response")` for response-scale predictions
 - data with column names starting with `.` raises a `ValueError` naming those columns, because the columns `.fit()` adds from R start with `.`
 - `save_model()` raises a `ValueError` for an unfitted model before writing any file
 - `.design_matrix` has one row per observation used in the fit; it previously kept only distinct rows
+- `.design_matrix`, `.varying_params` and `.varying_offsets` name their columns as R does, e.g. `cyl.L` instead of `cyl_L` and `C(g, contr.sum)1` instead of `C(g, contr_sum)1`, matching the terms in `.result_fit`
 - `compare()` returns a polars DataFrame. `compare(..., pretty=True)` returns the great_tables table it returned before. `as_dataframe` is gone
 - `compare()` of mixed models takes `refit="auto"`. When every model is fit by REML and all share the same `model.matrix()`, as when comparing random-effect structures, it compares the REML fits with `anova(refit = FALSE)`. Otherwise lme4 refits them with ML first, as before. `refit=True` or `False` overrides this. When it compares the REML fits, a note says so in the first model's log and in the table's subtitle
 - bootstrapping an `lm` or `glm` refits each resample with the model's `terms()`. Data-dependent formula transforms such as `scale(x)` and `poly(x, 2)` keep the values they took on the original data, the same values `predict()` uses. Previously each resample recomputed them, so those coefficients meant something different in every resample. `tidystats.boot_lm()` also returns each coefficient's bootstrap standard error as `std_error`, from `broom::tidy()`
@@ -88,6 +90,13 @@
 - R messages go to the `r_console` of the model whose method is running, instead of the most recently created model; `anova(verbose=False)` no longer raises
 - docstrings across the package list every argument and return value and correct several wrong defaults and types
 - `.jointtest(summary=True, auto_ss_3=False)` no longer fails
+- `.diagnostics` always has the statistics from `performance::model_performance()`. Some `lm` and `glm` models, often weighted ones, lost `AICc`, `R2`, `RMSE` and `Sigma`, and models without an AIC, such as `quasipoisson`, failed at `.fit()`
+- `lmer.jointtest(jointtest_kwargs=...)` keeps Satterthwaite degrees of freedom
+- summary tables show a p-value of exactly 0 as `<.001` instead of leaving it blank
+- `.empredict()` and `.emmeans()` accept numpy integers, floats and booleans in `at`, alone or in a list, e.g. `{"x": np.mean(x)}`. So does `.simulate()` for the number of simulations
+- `lmer()` and `glmer()` fit formulas such as `diag(x | g)`, for which `broom.mixed` cannot calculate confidence intervals of the random effects; `.varying_spread_corr` leaves those blank
+- a model counts as fitted only if `.fit()` finishes, instead of also when it fails partway
+- `.summary()` works for an `lm` with as many parameters as rows, whose AIC is infinite, and shows missing standard errors as blanks instead of "None". A statistic of exactly 0 in a summary header shows as 0 instead of "null"
 
 ### Development
 

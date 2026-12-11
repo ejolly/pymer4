@@ -28,6 +28,27 @@ def _sig_stars(val):
     return star
 
 
+def _format_p_values(column, decimals):
+    """Expression that formats a p-value column as text: "<.001" for small values, blank for missing ones."""
+    return (
+        pl.when(col(column).lt(0.001))
+        .then(pl.lit("<.001"))
+        .otherwise(col(column).round_sig_figs(decimals + 1).cast(str))
+        .fill_null("")
+        .alias(column)
+    )
+
+
+def _format_stat(value, decimals=None):
+    """Format a statistic for a summary header: whole numbers unless ``decimals`` is given, and "null" if R reports none."""
+    if value is None:
+        return "null"
+    # e.g. the AIC of a model with as many parameters as rows
+    if not np.isfinite(value):
+        return value
+    return int(value) if decimals is None else np.round(value, decimals)
+
+
 def _ci_label(model):
     """Describe how a model's confidence intervals were calculated, for summary table subtitles."""
     conf_method = model._fit_kwargs["conf_method"]
@@ -52,38 +73,38 @@ def summary_lm_table(model, decimals=2):
     """
 
     df_model = model.diagnostics["df"].item()
-    df_model = int(df_model) if df_model else "null"
+    df_model = _format_stat(df_model)
 
     nobs = model.diagnostics["nobs"].item()
-    nobs = int(nobs) if nobs else "null"
+    nobs = _format_stat(nobs)
 
     df_resid = model.diagnostics["df_residual"].item()
-    df_resid = int(df_resid) if df_resid else "null"
+    df_resid = _format_stat(df_resid)
 
     fstat = model.diagnostics["statistic"].item()
-    fstat = np.round(fstat, decimals) if fstat else "null"
+    fstat = _format_stat(fstat, decimals)
 
     fstat_p = model.diagnostics["p_value"].item()
-    fstat_p = np.round(fstat_p, decimals + 1) if fstat_p else "null"
+    fstat_p = _format_stat(fstat_p, decimals + 1)
     fstat_p = "<.001" if not isinstance(fstat_p, str) and fstat_p < 0.001 else fstat_p
 
     resid_error = model.diagnostics["sigma"].item()
-    resid_error = np.round(resid_error, decimals) if resid_error else "null"
+    resid_error = _format_stat(resid_error, decimals)
 
     r_squared = model.diagnostics["r_squared"].item()
-    r_squared = np.round(r_squared, decimals + 1) if r_squared else "null"
+    r_squared = _format_stat(r_squared, decimals + 1)
 
     adj_r_squared = model.diagnostics["adj_r_squared"].item()
-    adj_r_squared = np.round(adj_r_squared, decimals + 1) if adj_r_squared else "null"
+    adj_r_squared = _format_stat(adj_r_squared, decimals + 1)
 
     log_likelihood = model.diagnostics["logLik"].item()
-    log_likelihood = int(log_likelihood) if log_likelihood else "null"
+    log_likelihood = _format_stat(log_likelihood)
 
     aic = model.diagnostics["AIC"].item()
-    aic = int(aic) if aic else "null"
+    aic = _format_stat(aic)
 
     bic = model.diagnostics["BIC"].item()
-    bic = int(bic) if bic else "null"
+    bic = _format_stat(bic)
 
     table = model.result_fit
     stars = np.array(list(map(_sig_stars, model.result_fit["p_value"].to_numpy())))
@@ -91,14 +112,7 @@ def summary_lm_table(model, decimals=2):
     non_numeric = ["term", "stars", "p_value"]
     pcol = "p_value"
     table = table.with_columns(
-        pl.when(col(pcol).lt(0.001).and_(col(pcol).gt(0.0)))
-        .then(pl.lit("<.001"))
-        .otherwise(
-            pl.when(col(pcol).eq(0.0))
-            .then(col(pcol).cast(str).replace_strict(old="0.0", new="", default=""))
-            .otherwise(col(pcol).round_sig_figs(decimals + 1).cast(str))
-        )
-        .alias(pcol),
+        _format_p_values(pcol, decimals),
         stars=stars,
     )
 
@@ -156,6 +170,7 @@ def summary_lm_table(model, decimals=2):
             t_stat="T-stat",
             p_value="p",
         )
+        .sub_missing(missing_text="")
         .tab_source_note(source_note=sig_codes)
         .tab_options(source_notes_font_size="small")
     )
@@ -182,25 +197,25 @@ def summary_glm_table(model, exponentiate=False, decimals=2):
         GT: great_tables summary table
     """
     df_null = model.diagnostics["df_null"].item()
-    df_null = int(df_null) if df_null else "null"
+    df_null = _format_stat(df_null)
 
     df_resid = model.diagnostics["df_residual"].item()
-    df_resid = int(df_resid) if df_resid else "null"
+    df_resid = _format_stat(df_resid)
 
     null_deviance = model.diagnostics["null_deviance"].item()
-    null_deviance = int(null_deviance) if null_deviance else "null"
+    null_deviance = _format_stat(null_deviance)
 
     resid_deviance = model.diagnostics["deviance"].item()
-    resid_deviance = int(resid_deviance) if resid_deviance else "null"
+    resid_deviance = _format_stat(resid_deviance)
 
     log_likelihood = model.diagnostics["logLik"].item()
-    log_likelihood = int(log_likelihood) if log_likelihood else "null"
+    log_likelihood = _format_stat(log_likelihood)
 
     aic = model.diagnostics["AIC"].item()
-    aic = int(aic) if aic else "null"
+    aic = _format_stat(aic)
 
     bic = model.diagnostics["BIC"].item()
-    bic = int(bic) if bic else "null"
+    bic = _format_stat(bic)
 
     if exponentiate:
         table = model._result_fit_odds()
@@ -211,14 +226,7 @@ def summary_glm_table(model, exponentiate=False, decimals=2):
     non_numeric = ["term", "stars", "p_value"]
     pcol = "p_value"
     table = table.with_columns(
-        pl.when(col(pcol).lt(0.001).and_(col(pcol).gt(0.0)))
-        .then(pl.lit("<.001"))
-        .otherwise(
-            pl.when(col(pcol).eq(0.0))
-            .then(col(pcol).cast(str).replace_strict(old="0.0", new="", default=""))
-            .otherwise(col(pcol).round_sig_figs(decimals + 1).cast(str))
-        )
-        .alias(pcol),
+        _format_p_values(pcol, decimals),
         stars=stars,
     )
 
@@ -272,6 +280,7 @@ def summary_glm_table(model, exponentiate=False, decimals=2):
             p_value="p",
             **_statistic_label(model.result_fit),
         )
+        .sub_missing(missing_text="")
         .tab_source_note(source_note=sig_codes)
         .tab_options(source_notes_font_size="small")
     )
@@ -291,41 +300,34 @@ def summary_lmm_table(model, decimals=2):
     """
 
     df_resid = model.diagnostics["df_residual"].item()
-    df_resid = int(df_resid) if df_resid else "null"
+    df_resid = _format_stat(df_resid)
 
     nobs = model.diagnostics["nobs"].item()
 
     log_likelihood = model.diagnostics["logLik"].item()
-    log_likelihood = int(log_likelihood) if log_likelihood else "null"
+    log_likelihood = _format_stat(log_likelihood)
 
     aic = model.diagnostics["AIC"].item()
-    aic = int(aic) if aic else "null"
+    aic = _format_stat(aic)
 
     bic = model.diagnostics["BIC"].item()
-    bic = int(bic) if bic else "null"
+    bic = _format_stat(bic)
 
     if "REMLcrit" in model.diagnostics.columns:
         reml = model.diagnostics["REMLcrit"].item()
-        reml = np.round(reml, decimals) if reml else "null"
+        reml = _format_stat(reml, decimals)
     else:
         reml = "null"
 
     resid_error = model.diagnostics["sigma"].item()
-    resid_error = np.round(resid_error, decimals) if resid_error else "null"
+    resid_error = _format_stat(resid_error, decimals)
 
     # Fixed effects
     table = model.result_fit
     stars = np.array(list(map(_sig_stars, model.result_fit["p_value"].to_numpy())))
     pcol = "p_value"
     table = table.with_columns(
-        pl.when(col(pcol).lt(0.001).and_(col(pcol).gt(0.0)))
-        .then(pl.lit("<.001"))
-        .otherwise(
-            pl.when(col(pcol).eq(0.0))
-            .then(col(pcol).cast(str).replace_strict(old="0.0", new="", default=""))
-            .otherwise(col(pcol).round_sig_figs(decimals + 1).cast(str))
-        )
-        .alias(pcol),
+        _format_p_values(pcol, decimals),
         stars=stars,
     )
 
@@ -434,27 +436,27 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
     """
 
     df_resid = model.diagnostics["df_residual"].item()
-    df_resid = int(df_resid) if df_resid else "null"
+    df_resid = _format_stat(df_resid)
 
     nobs = model.diagnostics["nobs"].item()
 
     log_likelihood = model.diagnostics["logLik"].item()
-    log_likelihood = int(log_likelihood) if log_likelihood else "null"
+    log_likelihood = _format_stat(log_likelihood)
 
     aic = model.diagnostics["AIC"].item()
-    aic = int(aic) if aic else "null"
+    aic = _format_stat(aic)
 
     bic = model.diagnostics["BIC"].item()
-    bic = int(bic) if bic else "null"
+    bic = _format_stat(bic)
 
     if "REMLcrit" in model.diagnostics.columns:
         reml = model.diagnostics["REMLcrit"].item()
-        reml = np.round(reml, decimals) if reml else "null"
+        reml = _format_stat(reml, decimals)
     else:
         reml = "null"
 
     resid_error = model.diagnostics["sigma"].item()
-    resid_error = np.round(resid_error, decimals) if resid_error else "null"
+    resid_error = _format_stat(resid_error, decimals)
 
     # Fixed effects
     if exponentiate:
@@ -464,14 +466,7 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
     stars = np.array(list(map(_sig_stars, model.result_fit["p_value"].to_numpy())))
     pcol = "p_value"
     table = table.with_columns(
-        pl.when(col(pcol).lt(0.001).and_(col(pcol).gt(0.0)))
-        .then(pl.lit("<.001"))
-        .otherwise(
-            pl.when(col(pcol).eq(0.0))
-            .then(col(pcol).cast(str).replace_strict(old="0.0", new="", default=""))
-            .otherwise(col(pcol).round_sig_figs(decimals + 1).cast(str))
-        )
-        .alias(pcol),
+        _format_p_values(pcol, decimals),
         stars=stars,
     )
 
@@ -588,14 +583,7 @@ def anova_table(model, decimals=2):
     stars = [_sig_stars(p) for p in table[pcol].fill_null(np.nan)]
     sig_codes = md("Signif. codes: *0 \\*\\*\\* 0.001 \\*\\* 0.01 \\* 0.05 . 0.1*")
     table = table.with_columns(
-        pl.when(col(pcol).lt(0.001).and_(col(pcol).gt(0.0)))
-        .then(pl.lit("<.001"))
-        .otherwise(
-            pl.when(col(pcol).eq(0.0))
-            .then(col(pcol).cast(str).replace_strict(old="0.0", new="", default=""))
-            .otherwise(col(pcol).round_sig_figs(decimals + 1).cast(str))
-        )
-        .alias(pcol),
+        _format_p_values(pcol, decimals),
         stars=pl.Series(stars),
     )
     table = (
@@ -651,18 +639,12 @@ def compare_anova_table(result, *models, decimals=2, note=None):
     ids = np.array(range(len(models))) + 1
 
     pcol = result.columns[-1]
-    table = result.fill_null(0.0).with_columns(
-        pl.when(col(pcol).lt(0.001).and_(col(pcol).gt(0.0)))
-        .then(pl.lit("<.001"))
-        .otherwise(
-            pl.when(col(pcol).eq(0.0))
-            .then(col(pcol).cast(str).replace_strict(old="0.0", new="", default=""))
-            .otherwise(col(pcol).round_sig_figs(decimals + 1).cast(str))
-        )
-        .alias(pcol),
+    # Missing numbers become 0, which sub_zero() below leaves blank
+    table = result.with_columns(
+        _format_p_values(pcol, decimals),
         stars=stars,
         ids=ids,
-    )
+    ).with_columns(cs.numeric().fill_null(0.0))
 
     if "npar" in table.columns:
         table = table.with_columns(col("npar").cast(int))

@@ -1,6 +1,7 @@
 # Learn more at https://jupyterbook.org/customize/config.html
 title: Pymer4
 author: Eshin Jolly
+copyright: "2026"
 logo: 'logo-bold.png'
 
 # See https://jupyterbook.org/content/execute.html
