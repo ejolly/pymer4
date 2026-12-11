@@ -66,6 +66,16 @@ Wraps functionality from the [`emmeans`](https://rvlenth.github.io/emmeans/index
   :member-order: alphabetical
 ```
 
+## `marginaleffects`
+
+Wraps functionality from the [`marginaleffects`](https://marginaleffects.com) library
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.marginaleffects
+  :members:
+  :member-order: alphabetical
+```
+
 ## `lmerTest`
 
 Wraps functionality from the [`lme4`](https://cran.r-project.org/web/packages/lme4/index.html) and [`lmerTest`](https://rdrr.io/cran/lmerTest/man/lmerTest-package.html) libraries

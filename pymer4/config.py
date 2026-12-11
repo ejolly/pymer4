@@ -28,6 +28,7 @@ def check_rlibs():
         "lmerTest",
         "reformulas",
         "emmeans",
+        "marginaleffects",
         "tidyverse",
         "broom",
         "broom.mixed",

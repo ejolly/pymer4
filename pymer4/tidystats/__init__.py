@@ -28,4 +28,5 @@ from .lmerTest import *
 # Additional tidyverse compatible libs
 from .broom import *
 from .emmeans_lib import *
+from .marginaleffects import *
 from .easystats import *

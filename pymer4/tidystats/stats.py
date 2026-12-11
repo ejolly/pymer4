@@ -17,6 +17,7 @@ __all__ = [
     "boot_lm",
     "set_codings",
     "matrix_rank",
+    "p_adjust",
 ]
 
 lib_stats = importr("stats")
@@ -282,3 +283,18 @@ def matrix_rank(X):
         int: ``qr(X)$rank``
     """
     return int(lib_base.qr(lib_base.as_matrix(X)).rx2("rank")[0])
+
+
+@ensure_py_output
+@ensure_r_input
+def p_adjust(p, method: str):
+    """Adjust p-values for multiple comparisons with `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/p.adjust>`_.
+
+    Args:
+        p (list | ndarray): p-values of one set of comparisons
+        method (str): 'holm', 'bonf', 'fdr', or another method ``p.adjust()`` accepts
+
+    Returns:
+        ndarray: adjusted p-values
+    """
+    return lib_stats.p_adjust(p, method=method)

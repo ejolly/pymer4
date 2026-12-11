@@ -83,6 +83,7 @@ pandas = ">=2.2.3,<4"
 scikit-learn = ">=1.6.1,<2"
 formulae = ">=0.5.4,<0.10"
 r-boot = ">=1.3_32,<2"
+r-marginaleffects = ">=1.0.0,<2"
 
 [tool.pixi.feature.dev.dependencies]
 ruff = "==0.11.0"

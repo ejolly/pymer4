@@ -2,10 +2,11 @@
 
 import re
 
+import numpy as np
 import pytest
 from polars import col
 from polars.testing import assert_frame_equal
-from pymer4.models import glm, lm, lmer
+from pymer4.models import glm, glmer, lm, lmer
 
 CREDIT = "Balance ~ Income * Student"
 PENGUIN = "body_mass_g ~ sex * species * flipper_length_mm"
@@ -185,3 +186,157 @@ def test_explore_mem_satterthwaite(cake, r_table):
     expected = r_table(fit_in_r(f"lmerTest::lmer({model}, data = d)", call), d=cake)
     columns = ["temperature_trend", "SE", "df"]
     assert_frame_equal(table.select(columns), expected.select(columns))
+
+
+LOGIT = "survived ~ age * sex + fare + pclass"
+CARS_LM = "mpg ~ center(wt) + factor(cyl)"
+LOGIT_GLMER = "survived ~ age * sex + (1 | pclass)"
+
+
+@pytest.mark.parametrize(
+    "model, how, formula, estimate, call",
+    [
+        (
+            LOGIT,
+            "auto",
+            "sex",
+            "prob",
+            'avg_predictions(m, variables = "sex", by = "sex")',
+        ),
+        (
+            LOGIT,
+            "auto",
+            "age[20, 40]",
+            "prob",
+            'avg_predictions(m, variables = list(age = c(20, 40)), by = "age")',
+        ),
+        (
+            LOGIT,
+            "auto",
+            "sex[male - female]",
+            "estimate",
+            """avg_predictions(m, variables = "sex", by = "sex",
+                hypothesis = matrix(c(-1, 1)))""",
+        ),
+        (LOGIT, "auto", "age", "age_trend", 'avg_slopes(m, variables = "age")'),
+        (
+            LOGIT,
+            "auto",
+            "age ~ sex",
+            "age_trend",
+            """avg_slopes(m, variables = "age", by = "sex", newdata = datagrid(
+                model = m, sex = c("female", "male"), grid_type = "counterfactual"))""",
+        ),
+        (
+            CARS_LM,
+            "ame",
+            'cyl["6" - "4"]',
+            "estimate",
+            """avg_predictions(m, variables = list(cyl = c(4, 6, 8)), by = "cyl",
+                hypothesis = matrix(c(-1, 1, 0)))""",
+        ),
+        (
+            CARS_LM,
+            "ame",
+            "wt[2, 3]",
+            "emmean",
+            'avg_predictions(m, variables = list(wt = c(2, 3)), by = "wt")',
+        ),
+        (
+            LOGIT_GLMER,
+            "auto",
+            "sex",
+            "prob",
+            'avg_predictions(m, variables = "sex", by = "sex")',
+        ),
+    ],
+)
+def test_explore_ame_matches_marginaleffects(
+    titanic, mtcars, r_table, model, how, formula, estimate, call
+):
+    if model == CARS_LM:
+        data, m, fit_call = mtcars, lm(model, data=mtcars), f"lm({model}, data = d)"
+    else:
+        # Missing ages are kept, so R drops those rows
+        data = titanic.select("survived", "age", "sex", "fare", "pclass")
+        model_class, r_name = (
+            (glmer, "lme4::glmer") if model == LOGIT_GLMER else (glm, "glm")
+        )
+        m = model_class(model, data=data, family="binomial")
+        fit_call = f"{r_name}({model}, data = d, family = binomial)"
+    table = m.fit(verbose=False).explore(formula, how=how)
+    expected = r_table(
+        f"""
+        library(marginaleffects); library(datawizard)
+        m <- {fit_call}
+        as.data.frame({call})[c("estimate", "std.error")]
+        """,
+        d=data,
+    )
+    assert_frame_equal(
+        table.select(estimate, "SE"),
+        expected.rename({"estimate": estimate, "std_error": "SE"}),
+    )
+
+
+@pytest.mark.parametrize(
+    "formula, estimate, mem_call, ame_call",
+    [
+        (
+            "sex",
+            "prob",
+            'emmeans::emmeans(m, ~sex, type = "response")',
+            'marginaleffects::avg_predictions(m, variables = "sex", by = "sex")',
+        ),
+        (
+            "age",
+            "age_trend",
+            'emmeans::emtrends(m, ~1, var = "age", regrid = "response")',
+            'marginaleffects::avg_slopes(m, variables = "age")',
+        ),
+    ],
+)
+def test_explore_ame_differs_from_mem(
+    survival, r_table, formula, estimate, mem_call, ame_call
+):
+    m = glm("survived ~ age * sex", data=survival, family="binomial")
+    m.fit(verbose=False)
+    mem, ame = m.explore(formula, how="mem"), m.explore(formula)
+    for table, call, column in [(mem, mem_call, estimate), (ame, ame_call, "estimate")]:
+        expected = r_table(
+            f"""
+            m <- glm(survived ~ age * sex, data = d, family = binomial)
+            as.data.frame({call})["{column.replace("age_trend", "age.trend")}"]
+            """,
+            d=survival,
+        )
+        np.testing.assert_allclose(table.select(estimate), expected)
+    assert mem.columns == ame.columns
+    assert not np.allclose(mem[estimate], ame[estimate], rtol=1e-3)
+
+
+def test_explore_ame_p_adjust(titanic, r_table):
+    model = "survived ~ sex * pclass + age"
+    data = (
+        titanic.select("survived", "sex", "pclass", "age")
+        .drop_nulls()
+        .with_columns(col("pclass").cast(str))
+    )
+    m = glm(model, data=data, family="binomial").fit(verbose=False)
+    table = m.explore("pairwise(pclass) ~ sex", p_adjust="holm")
+    expected = r_table(
+        f"""
+        library(marginaleffects)
+        m <- glm({model}, data = d, family = binomial)
+        # Rows are female 1, 2, 3 then male 1, 2, 3
+        pairs <- cbind(c(1, -1, 0), c(1, 0, -1), c(0, 1, -1))
+        contrasts <- avg_predictions(
+            m, variables = c("sex", "pclass"), by = c("sex", "pclass"),
+            hypothesis = cbind(rbind(pairs, 0 * pairs), rbind(0 * pairs, pairs))
+        )
+        p <- contrasts$p.value
+        c(p.adjust(p[1:3], "holm"), p.adjust(p[4:6], "holm"))
+        """,
+        d=data,
+    )
+    np.testing.assert_allclose(table["p_value"], expected["value"])

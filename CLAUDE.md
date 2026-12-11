@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`pymer4` wraps R's modeling stack (`lme4`/`lmerTest`, `stats`, `emmeans`, `broom`/`broom.mixed`, easystats `parameters`/`performance`/`report`/`datawizard`) behind a Python API via `rpy2`. DataFrames are **polars**, not pandas (pandas/pyarrow are only used inside the R↔Python conversion). A working R install with those packages is required for anything to import, so always run code through the pixi environment.
+`pymer4` wraps R's modeling stack (`lme4`/`lmerTest`, `stats`, `emmeans`, `marginaleffects`, `broom`/`broom.mixed`, easystats `parameters`/`performance`/`report`/`datawizard`) behind a Python API via `rpy2`. DataFrames are **polars**, not pandas (pandas/pyarrow are only used inside the R↔Python conversion). A working R install with those packages is required for anything to import, so always run code through the pixi environment.
 
 ## Design rule: R decides, pymer4 translates
 
@@ -16,7 +16,7 @@ pymer4 is a wrapper. Python turns a request into arguments for an R function and
 - **Don't rebuild or double-check R.** No Python copies of R computations, and no checks that R's output matches what pymer4 expected.
 - **Tests compare with R.** A result is tested against the direct R call, not a hand calculation. Removed code is deleted with its tests; no tests that something is absent.
 - **Exceptions are Eshin's, and listed here:**
-  - Mixed-model df are always Satterthwaite at any sample size (`lmer.df = "satterthwaite"`, `lmerTest.limit = Inf`).
+  - Mixed-model df are always Satterthwaite at any sample size (`lmer.df = "satterthwaite"`, `lmerTest.limit = Inf`). `explore(how="ame")` uses marginaleffects' z tests.
   - `compare()` of mixed models defaults to `refit="auto"`: it compares the REML fits (`anova(refit = FALSE)`) when every model is a REML fit with the same `model.matrix()`, as when comparing random-effect structures, and otherwise lets lme4 refit with ML. R's default is always `refit = TRUE`.
 
 What pymer4 owns is the Python surface: method names, polars conversion and column naming.

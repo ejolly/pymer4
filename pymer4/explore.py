@@ -1,4 +1,4 @@
-"""Reads the formulas of ``model.explore()`` and turns them into calls to R's emmeans.
+"""Reads the formulas of ``model.explore()`` and turns them into calls to R's emmeans and marginaleffects.
 
 Every formula is valid Python on each side of ``~``, so Python's own ``ast`` module
 does the parsing.
@@ -7,10 +7,20 @@ does the parsing.
 import ast
 import copy
 from dataclasses import dataclass
+from itertools import product
 
 import numpy as np
+from polars import DataFrame, lit
 
-from .tidystats.emmeans_lib import emmeans, emtrends, has_transformation
+from .tidystats.emmeans_lib import (
+    contrast_coefs,
+    emmeans,
+    emtrends,
+    has_transformation,
+    ref_grid,
+)
+from .tidystats.marginaleffects import avg_predictions, avg_slopes
+from .tidystats.stats import p_adjust as adjust_p_values
 
 
 @dataclass(frozen=True)
@@ -141,6 +151,33 @@ def is_slope(target: Term, factors: set[str]) -> bool:
     return target.name not in factors and target.values is None
 
 
+def _arrange(target, conditions, levels, factors):
+    """Split a formula's variables into those to compare and those to repeat the comparison within, as in emmeans' ``~ specs | by``.
+
+    Returns:
+        tuple: the terms in ``specs``, the terms in ``by``, and the contrasts between the combinations of ``specs``: None, the name of an R method, or a dict of one label and its weights
+    """
+    # A slope is estimated within its conditions, so its own variable is in neither list
+    terms = conditions if is_slope(target, factors) else [target, *conditions]
+    compared = [term for term in terms if term.contrast]
+
+    if target.method:
+        specs, contrasts = [target], target.method
+    elif compared:
+        specs = compared
+        # One weight per combination of levels; R varies the first variable fastest
+        weights = np.ones(1)
+        for term in compared:
+            weights = np.kron(term.weights(levels[term.name]), weights)
+        contrasts = {", ".join(term.label for term in compared): weights}
+    elif is_slope(target, factors):
+        specs, contrasts = conditions, None
+    else:
+        specs, contrasts = [target], None
+
+    return specs, [term for term in terms if term not in specs], contrasts
+
+
 def explore_mem(model, target, conditions, levels, factors, type, p_adjust, **kwargs):
     """Answer a formula with estimates for a typical case, from ``tidystats.emmeans()`` or ``tidystats.emtrends()``.
 
@@ -158,32 +195,15 @@ def explore_mem(model, target, conditions, levels, factors, type, p_adjust, **kw
         DataFrame: table of means, slopes or contrasts
     """
     slope = is_slope(target, factors)
-    # emtrends() takes the predictor whose slope it estimates separately
-    grouping = conditions if slope else [target, *conditions]
-    compared = [term for term in grouping if term.contrast]
-
-    if target.method:
-        specs, contrasts = [target.name], target.method
-    elif compared:
-        specs = [term.name for term in compared]
-        # One weight per combination of levels; R varies the first variable fastest
-        weights = np.ones(1)
-        for term in compared:
-            weights = np.kron(term.weights(levels[term.name]), weights)
-        contrasts = {", ".join(term.label for term in compared): weights}
-    elif slope:
-        specs, contrasts = [term.name for term in conditions], None
-    else:
-        specs, contrasts = [target.name], None
-
-    by = [term.name for term in grouping if term.name not in specs]
+    specs, by, contrasts = _arrange(target, conditions, levels, factors)
+    specs = [term.name for term in specs]
     at = {
         term.name: term.values
         for term in [target, *conditions]
         if term.values is not None
     }
     if by:
-        kwargs["by"] = by
+        kwargs["by"] = [term.name for term in by]
     if contrasts is not None:
         kwargs["contrasts"] = contrasts
     if at:
@@ -201,6 +221,127 @@ def explore_mem(model, target, conditions, levels, factors, type, p_adjust, **kw
     # "1" is R's ~1: one row, with a constant column named 1
     slopes = emtrends(model, var=target.name, specs=specs or "1", **kwargs)
     return slopes if specs else slopes.drop("1")
+
+
+# explore()'s p_adjust names that R's p.adjust() can apply to finished p-values
+AME_ADJUSTMENTS = ("holm", "bonf", "fdr")
+
+
+def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_link):
+    """Answer a formula with estimates averaged over the rows of the data, from ``tidystats.avg_predictions()`` or ``tidystats.avg_slopes()``.
+
+    Args:
+        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        target (Term): what to estimate
+        conditions (list): terms right of ``~``
+        levels (dict): each predictor's values in R's reference grid, from ``grid_levels()``
+        factors (set): names of the predictors that are factors
+        type (str): 'response' or 'link'; the same for models without a link
+        p_adjust (str): 'auto' or 'none' for no adjustment, or 'holm', 'bonf' or 'fdr'
+        has_link (bool): whether the model is a ``glm`` or ``glmer``
+
+    Returns:
+        DataFrame: table of means, slopes or contrasts, with the column names emmeans uses
+    """
+    if p_adjust not in ("auto", "none", *AME_ADJUSTMENTS):
+        raise ValueError(
+            f"p_adjust={p_adjust!r} is not available with average marginal effects; use "
+            f'one of {", ".join(AME_ADJUSTMENTS)}, or how="mem"'
+        )
+    slope = is_slope(target, factors)
+    specs, by, contrasts = _arrange(target, conditions, levels, factors)
+    if isinstance(contrasts, str):
+        level_names = [_level_text(level) for level in levels[target.name]]
+        contrasts = contrast_coefs(contrasts, level_names)
+
+    # Every variable gets explicit values: the ones asked for, or those in R's grid
+    values = {
+        term.name: levels[term.name] if term.values is None else term.values
+        for term in [*specs, *by]
+    }
+    # marginaleffects calls the only scale of a model without a link "response"
+    options = {"type": type if has_link else "response"}
+    if values:
+        options["by"] = list(values)
+
+    def average(**kwargs):
+        if not slope:
+            return avg_predictions(model, variables=values, **options, **kwargs)
+        if values:
+            kwargs["counterfactual"] = values
+        return avg_slopes(model, target.name, **options, **kwargs)
+
+    if contrasts is None:
+        estimates = average()
+        estimates = estimates[_emmeans_row_order(estimates, values)]
+        labels, n_groups = estimates.select(list(values)), 1
+    else:
+        # The weights have to follow marginaleffects' row order, so get the rows first
+        rows = average(vcov=False)
+        order = _emmeans_row_order(rows, values)
+        weights = np.column_stack(list(contrasts.values()))
+        n_combinations, n_contrasts = weights.shape
+        n_groups = len(order) // n_combinations
+        hypothesis = np.zeros((len(order), n_contrasts * n_groups))
+        # The same contrasts within each group
+        hypothesis[order] = np.kron(np.eye(n_groups), weights)
+        estimates = average(hypothesis=hypothesis)
+        labels = DataFrame({"contrast": list(contrasts) * n_groups})
+        if by:
+            groups = rows[order][::n_combinations].select(term.name for term in by)
+            repeats = np.repeat(np.arange(n_groups), n_contrasts)
+            labels = labels.hstack(groups[repeats])
+
+    if contrasts is not None:
+        estimate_name = "estimate"
+    elif slope:
+        estimate_name = f"{target.name}_trend"
+    else:
+        estimate_name = _mean_name(model, type, has_link)
+    if "df" not in estimates.columns:
+        estimates = estimates.with_columns(df=lit(float("inf")))  # z tests
+    columns = {
+        "estimate": estimate_name,
+        "std_error": "SE",
+        "df": "df",
+        "conf_low": "asymp_LCL",
+        "conf_high": "asymp_UCL",
+    }
+    if slope or contrasts is not None:
+        columns |= {"statistic": "z_ratio", "p_value": "p_value"}
+        if p_adjust in AME_ADJUSTMENTS:
+            adjusted = [
+                adjust_p_values(p_values, p_adjust)
+                for p_values in np.split(estimates["p_value"].to_numpy(), n_groups)
+            ]
+            estimates = estimates.with_columns(p_value=np.concatenate(adjusted))
+    estimates = estimates.select(list(columns)).rename(columns)
+    return labels.hstack(estimates) if values else estimates
+
+
+def _emmeans_row_order(rows, values):
+    """Positions of ``rows`` in the order emmeans lists them: values as requested, first variable fastest"""
+    if not values:
+        return [0]
+    position = {
+        tuple(_level_text(value) for value in row): i
+        for i, row in enumerate(rows.select(list(values)).iter_rows())
+    }
+    # product() varies the last variable fastest, so reverse on the way in and out
+    combinations = product(*reversed(values.values()))
+    return [
+        position[tuple(_level_text(value) for value in reversed(combination))]
+        for combination in combinations
+    ]
+
+
+def _mean_name(model, type, has_link):
+    """emmeans' column name for means on this scale, e.g. ``prob`` for a logistic model"""
+    if type == "link" or not has_link:
+        return "emmean"
+    columns = ref_grid(model, type="response").columns
+    name = columns[columns.index("SE") - 1]
+    return "emmean" if name == "prediction" else name
 
 
 def _parse(side: str, formula: str) -> ast.expr:

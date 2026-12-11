@@ -4,6 +4,7 @@ from .tibble import as_tibble
 from .bridge import ensure_r_input, ensure_py_output
 
 __all__ = [
+    "contrast_coefs",
     "joint_tests",
     "emmeans",
     "emtrends",
@@ -146,3 +147,20 @@ def grid_levels(model):
     grid = lib_emmeans.ref_grid(model, **{"lmer.df": "asymptotic"})
     levels = grid.slots["levels"]
     return {name: list(values) for name, values in zip(levels.names, levels)}
+
+
+def contrast_coefs(method: str, levels: list):
+    """The weights one of emmeans' `contrast methods <https://rvlenth.github.io/emmeans/reference/contrast-methods.html>`_ gives each level of a factor, e.g. from ``pairwise.emmc()``.
+
+    Args:
+        method (str): name of the contrast method, e.g. "pairwise", "consec" or "poly"
+        levels (list): names of the factor's levels
+
+    Returns:
+        dict: each contrast's label and its weights, one per level
+    """
+    emmc = lib_emmeans.__dict__.get(f"{method}_emmc")
+    if emmc is None:
+        raise ValueError(f"emmeans has no contrast method named {method!r}")
+    coefs = emmc(ro.StrVector(levels))
+    return {label: list(weights) for label, weights in zip(coefs.names, coefs)}

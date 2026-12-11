@@ -27,7 +27,7 @@ from ..tidystats.declarations import (
     prepare_new_data,
 )
 from ..tidystats.bridge import con2R
-from ..explore import explore_mem, parse_explore
+from ..explore import explore_ame, explore_mem, parse_explore
 from ..rfuncs import get_summary
 from polars import DataFrame, Series, col
 from .rconsole import RConsole
@@ -872,7 +872,7 @@ class model(RConsole):
     @enable_logging
     @requires_fit
     def explore(self, formula: str, how="auto", type="response", p_adjust="auto"):
-        """Ask the model a question with a short formula. Gives means, slopes and differences between them from R's `emmeans <https://rvlenth.github.io/emmeans/>`_, choosing between ``.emmeans()`` and ``.emtrends()`` for you.
+        """Ask the model a question with a short formula. Gives means, slopes and differences between them, from R's `emmeans <https://rvlenth.github.io/emmeans/>`_ or `marginaleffects <https://marginaleffects.com>`_.
 
         Left of ``~`` goes what to estimate. Right of it go conditions, joined with ``+``. Here ``x`` and ``z`` are continuous predictors, and ``g`` and ``h`` are factors:
 
@@ -894,15 +894,31 @@ class model(RConsole):
 
         Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word or that start with a number, e.g. ``cyl["6" - "4"]``.
 
-        Estimates are for one typical case (marginal effects at the mean): other continuous predictors are held at their means, and levels of other factors count equally.
+        ``how`` chooses whom the estimates describe:
 
-        Contrasts between means are ratios when the model has a link such as logit or log, or ``log(y)`` in its formula, because emmeans subtracts on the model's scale and converts the result. For a logistic model, ``"sex[male - female]"`` gives an odds ratio, in a row R names ``male / female``. ``type="link"`` gives the difference in log-odds. For the difference in probability, use ``.emmeans("sex", contrasts={"male - female": [-1, 1]}, regrid="response")``, with one weight per level in the order ``.show_factors()`` lists them.
+        - ``"mem"``, marginal effects at the mean: **one typical case**. Average the predictors, then predict: other continuous predictors are held at their means and levels of other factors count equally. This is what ``.emmeans()`` and ``.emtrends()`` do.
+        - ``"ame"``, average marginal effects: **everyone in the data**. Predict for every row, with its own values of the other predictors, then average. Uses `marginaleffects::avg_predictions() <https://marginaleffects.com/man/r/predictions.html>`_ and `marginaleffects::avg_slopes() <https://marginaleffects.com/man/r/slopes.html>`_.
+
+        The default, ``"auto"``, is ``"mem"`` for ``lm`` and ``lmer``, and ``"ame"`` for ``glm`` and ``glmer``, where an effect differs from person to person. Adding 1 to the log-odds changes a probability of 0.5 by much more than a probability of 0.95, so no single case stands for everyone. This means ``.explore()`` and ``.emmeans()`` give different numbers for ``glm`` and ``glmer`` unless you pass ``how="mem"``.
+
+        **Differences and ratios.** For a logistic model, ``"sex[male - female]"`` is a difference in probability with ``"ame"`` and an odds ratio, in a row R names ``male / female``, with ``"mem"``. Differences can be averaged over people: the average difference is the difference between the averages. Odds ratios cannot: the odds ratio of the averages is not the average odds ratio. With ``"mem"``, contrasts between means are ratios for any model with a link such as logit or log, or with ``log(y)`` in its formula. ``type="link"`` gives differences on the model's scale instead, e.g. log-odds. For a typical case's difference in probability, use ``.emmeans("sex", contrasts={"male - female": [-1, 1]}, regrid="response")``, with one weight per level in the order ``.show_factors()`` lists them.
+
+        **Inference with** ``"ame"``. Tests are z tests. Intervals are the estimate plus or minus about 2 standard errors, R's default, so the interval of a probability near 0 or 1 can go below 0 or above 1, most often when the outcome is rare or the sample is small. Intervals from ``how="mem"`` cannot, because emmeans computes them on the link scale and then converts them. ``"ame"`` leaves a ``log(y)`` outcome in log units.
+
+        **Mixed models.** For a ``glmer``, the two differ for two reasons: people and clusters. ``"mem"`` describes a typical person in a typical cluster, with random effects at zero. ``"ame"`` predicts each row in its own cluster and averages, so it describes the clusters in the data, not new ones. Its standard errors leave out uncertainty in the random effects, and R warns about this. For example, these are probabilities for the two levels of ``c`` in a simulated ``y ~ x + c + (1 | g)``:
+
+        ==============================  =======================  ============================
+        Other predictors                Random effects at zero   Averaged over the clusters
+        ==============================  =======================  ============================
+        ``x`` at its mean               0.656, 0.787 (``mem``)   0.604, 0.716
+        each row's own ``x``            0.642, 0.767             0.599, 0.706 (``ame``)
+        ==============================  =======================  ============================
 
         Args:
             formula (str): what to estimate, e.g. ``"x ~ g"``
-            how (str): 'mem' for a typical case. Default 'auto' uses 'mem' for ``lm`` and ``lmer``; ``glm`` and ``glmer`` need ``how="mem"`` for now
-            type (str): 'response' or 'link' scale, as in ``.emmeans()`` for means and contrasts between them and ``.emtrends()`` for slopes; Default 'response'
-            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, as in ``.emmeans()``. Default 'auto' uses emmeans' default for the request, e.g. Tukey for ``pairwise(g)`` and none for ``g[A - B]``
+            how (str): 'mem' for one typical case or 'ame' for the average over everyone in the data. Default 'auto' uses 'mem' for ``lm`` and ``lmer``, and 'ame' for ``glm`` and ``glmer``
+            type (str): 'response' for the units of ``y``, e.g. probabilities, or 'link' for the scale the model was fit on, e.g. log-odds; Default 'response'
+            p_adjust (str): adjustment for multiple comparisons. With 'mem' it works as in ``.emmeans()``, and the default 'auto' is emmeans' own, e.g. Tukey for ``pairwise(g)`` and none for ``g[A - B]``. With 'ame', 'auto' is **no adjustment**, also for ``pairwise(g)``; 'holm', 'bonf' and 'fdr' adjust the p-values, but not the intervals, with `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/p.adjust>`_, separately for each combination of conditions
 
         Returns:
             DataFrame: Table with intervals, and tests for slopes and contrasts; also stored in ``.effects``, replacing any earlier result
@@ -922,27 +938,28 @@ class model(RConsole):
             >>> model.explore("pairwise(sex)")  # R's order: female - male
             >>> # Does the sex difference differ between species? (difference of differences)
             >>> model.explore("sex[male - female] ~ species[Gentoo - Adelie]")
+            >>> # Model is a logistic glm, survived ~ age * sex + pclass
+            >>> model.explore("sex[male - female]")  # average difference in probability
+            >>> model.explore("sex[male - female]", how="mem")  # odds ratio for a typical person
+            >>> model.explore("age")  # average change in probability per year of age
+            >>> model.explore("pairwise(pclass) ~ sex", p_adjust="holm")  # adjusted within each sex
         """
-        if how not in ("auto", "mem"):
-            raise ValueError(f"how must be 'auto' or 'mem', not {how!r}")
+        if how not in ("auto", "mem", "ame"):
+            raise ValueError(f"how must be 'auto', 'mem' or 'ame', not {how!r}")
         if type not in ("response", "link"):
             raise ValueError(f"type must be 'response' or 'link', not {type!r}")
-        if how == "auto" and self.family is not None:
-            raise ValueError('explore() needs how="mem" for glm and glmer models')
+        has_link = self.family is not None
+        if how == "auto":
+            how = "ame" if has_link else "mem"
 
         levels = grid_levels(self.r_model)
         factors = self._factor_columns()
         target, conditions = parse_explore(formula, levels, factors)
-        self.result_emmeans = explore_mem(
-            self.r_model,
-            target,
-            conditions,
-            levels,
-            factors,
-            type,
-            p_adjust,
-            **self._emmeans_options,
-        )
+        request = (self.r_model, target, conditions, levels, factors, type, p_adjust)
+        if how == "mem":
+            self.result_emmeans = explore_mem(*request, **self._emmeans_options)
+        else:
+            self.result_emmeans = explore_ame(*request, has_link=has_link)
         return self.result_emmeans
 
     @requires_fit
