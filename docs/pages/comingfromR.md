@@ -21,6 +21,7 @@ Pymer4 is *not* a reimplementation of R's models — it's a Python interface to 
 | ANOVA (Type-III) | `emmeans::joint_tests()` | `.jointtest()` (alias `.anova()`) |
 | ANOVA (Type-I for `lm`, `glm`, `glmer`) | `stats::anova()`, `broom::tidy()` | `.jointtest(auto_ss_3=False)` |
 | Marginal effects estimation and comparison | `emmeans::emmeans()`, `emtrends()`, `contrast()`, `ref_grid()` | `.emmeans()`, `.emtrends()`, `.empredict()` |
+| Average marginal effects | `marginaleffects::avg_predictions()`, `avg_slopes()` | `.explore(how="ame")` |
 
 ## Side-by-Side Examples
 

@@ -112,8 +112,9 @@ docs-clean = "jupyter-book clean docs/"
 docs-preview = "open docs/_build/html/index.html"
 # Re-run the docs notebooks in place and save their outputs; docs-build only
 # renders saved outputs. Each runs from its own folder, as the notebooks expect
-docs-execute-pages = { cmd = "jupyter execute --inplace --timeout=1800 *.ipynb", cwd = "docs/pages" }
-docs-execute-tutorials = { cmd = "jupyter execute --inplace --timeout=1800 *.ipynb", cwd = "docs/tutorials" }
+# IPYTHONDIR leaves out personal IPython settings, which change what cells show
+docs-execute-pages = { cmd = "jupyter execute --inplace --timeout=1800 *.ipynb", cwd = "docs/pages", env = { IPYTHONDIR = "$PIXI_PROJECT_ROOT/.pixi/ipython" } }
+docs-execute-tutorials = { cmd = "jupyter execute --inplace --timeout=1800 *.ipynb", cwd = "docs/tutorials", env = { IPYTHONDIR = "$PIXI_PROJECT_ROOT/.pixi/ipython" } }
 docs-execute = { depends-on = ["docs-execute-pages", "docs-execute-tutorials"] }
 
 # Because Pixi build is still in beta, these comands can be used to emulate what GAs are doing locally

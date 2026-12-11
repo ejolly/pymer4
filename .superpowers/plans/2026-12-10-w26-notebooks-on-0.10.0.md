@@ -430,10 +430,10 @@ Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0
 
 **Files:** `docs/pages/quickstart.ipynb`, re-run outputs of the docs notebooks, `docs/pages/new.md`
 
-- [ ] **Step 1:** Add a short `.explore()` section to `quickstart` after the `.emmeans()` and `.emtrends()` cells: a slope, means at values, a contrast. Add it to the methods table.
-- [ ] **Step 2:** Ask Eshin whether he wants an `unslop` pass on the new docstrings, release notes and quickstart text.
-- [ ] **Step 3:** Run `pixi run docs-execute`, then `pixi run docs-build`. Expected: no errors. Check `git diff --stat docs`: cells ending in `.fit()` now show the model; investigate any other changed number.
-- [ ] **Step 4:** Run `pixi run tests-all`. Expected: PASS.
+- [x] **Step 1:** Add a short `.explore()` section to `quickstart` after the `.emmeans()` and `.emtrends()` cells: a slope, means at values, a contrast. Add it to the methods table.
+- [x] **Step 2:** Ask Eshin whether he wants an `unslop` pass on the new docstrings, release notes and quickstart text.
+- [x] **Step 3:** Run `pixi run docs-execute`, then `pixi run docs-build`. Expected: no errors. Check `git diff --stat docs`: cells ending in `.fit()` now show the model; investigate any other changed number.
+- [x] **Step 4:** Run `pixi run tests-all`. Expected: PASS.
 
 **STOP: Phase 5 review.** Suggested commit: `Docs: explore() and emtrends(); re-run notebooks`. Also ask here whether to commit his existing edits to 07 and 08 in the class repo on their own first, so Phase 6's diff shows only the port.
 
