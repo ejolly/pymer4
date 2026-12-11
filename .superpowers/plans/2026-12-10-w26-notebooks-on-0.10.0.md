@@ -31,7 +31,7 @@
 | 2 | `.emmeans()` means, `.emtrends()` slopes | pymer4 |
 | 3 | `.explore()` with MEM | pymer4 |
 | 4 | `.explore(how="ame")` and marginaleffects | pymer4 |
-| 5 | Docs site and full test run; column names that clash with marginaleffects (Task 8b); `weights` (Task 8c) | pymer4 |
+| 5 | Docs site and full test run; column names that clash with marginaleffects (Task 8b); `weights` (Task 8c); review fixes (Task 8d) | pymer4 |
 | 6 | Notebooks 07, 08 | class |
 | 7 | Notebooks 02, 03 (marginal effects) | class |
 | 8 | Notebooks 01, 04 | class |
@@ -507,6 +507,92 @@ emmeans' `weights` sets how levels of the other factors are averaged: `"equal"` 
 Weighted average marginal effects (marginaleffects' `wts`) go in the gaps report.
 
 **STOP: Task 8c review.** Suggested commit: `emmeans(), emtrends() and explore(): weights for averaging over other factors`
+
+### Task 8d: fixes from the review of Tasks 6-8c
+
+A fresh review of `fcafcdb..f895e79` found wrong numbers with no error, two regressions, and gaps in docs and tests. Each fix below was checked in R while planning. Work stops after this task for Eshin's review. Phase 6 starts only when he says so.
+
+**Files:**
+- Modify: `pymer4/explore.py`, `pymer4/tidystats/emmeans_lib.py`, `pymer4/tidystats/marginaleffects.py` (docstrings), `pymer4/models/base.py`, `pymer4/models/lmer.py` (docstrings), `CLAUDE.md`, `pymer4/tests/test_explore.py:183` (comment)
+- Test: `pymer4/tests/test_explore.py`, `pymer4/tests/test_lm.py`, `pymer4/tests/test_lmer.py`
+
+**Interfaces:** no signature changes. `RESERVED_NAMES` in `explore.py` grows; `_split_at()` and `_keep_levels()` keep their signatures and return types.
+
+#### 8d.1: names that make marginaleffects silently wrong (review C1)
+
+marginaleffects 1.0.0 returns wrong AMEs, with no error, when the formula uses these columns. Direct R calls give the same wrong numbers.
+
+| Column | What goes wrong |
+|---|---|
+| `type` | every average slope, e.g. `glm("vs ~ wt + hp + type")` gives 0.271 for `wt`, not 0.206 |
+| a name starting with `contrast` | the average slope splits into one row per level |
+| `model`, `unique`, `idx`, `DT1`, `rowid_dedup` | means, contrasts and conditions of that column |
+
+One rule: `.explore()` with AME raises the existing error when the formula uses any of the 12 refused names, `type`, `model`, `unique`, `idx`, `DT1`, `rowid_dedup`, or a name starting with `contrast`. `model` moves from "means or conditions of it" to "used anywhere", so there is one rule to explain. The cost: a few correct answers, such as the slope of `x` in `y ~ x + model`, now need `how="mem"`. The error text stays as in Task 8b and names the columns found.
+
+- [ ] **Step 1:** Parametrize `test_explore_ame_reserved_name_in_formula` over `group`, `type` and `contrast_level` (rename `sex`, call `.explore("age")`). Change `test_explore_ame_predictor_named_model` to call `.explore("wt")`, the slope of another predictor. Both expect `ValueError` matching the name and `how="mem"`.
+- [ ] **Step 2:** Run `pixi run pytest pymer4/tests/test_explore.py -k "reserved_name or named_model"`. Expected: `type`, `contrast_level` and `model` cases fail with no error raised; `group` passes.
+- [ ] **Step 3:** In `explore_ame()`, check `all.vars()` of the formula against the longer `RESERVED_NAMES` and `name.startswith("contrast")`; drop the separate `model` check.
+- [ ] **Step 4:** Run the Step 2 command. Expected: PASS.
+- [ ] **Step 5:** Docs, and the reserved-name text in the spec. The `.explore()` docstring lists the names in one sentence. `tidystats.avg_predictions()` and `avg_slopes()` docstrings say marginaleffects gives wrong results when the formula uses them (these wrappers return R's answer). Replace the `model` bullet in `CLAUDE.md`'s exceptions with: "`explore(how="ame")` raises an error when the formula uses a column whose name marginaleffects reserves or mistakes for its own (`group`, `type`, `model`, names starting with `contrast`, ...): marginaleffects refuses some and returns wrong numbers for the others."
+
+#### 8d.2: `at=` with a space in a factor's name (review I1, a regression from Task 5 fixes)
+
+`_split_at()` parses every factor column name of the model frame as R code, so a declared factor or Enum named `my col` fails with "unexpected symbol". Fix: skip names in `all.vars(formula(model))`; they are plain columns, and only calls such as `factor(cyl)` need parsing.
+
+- [ ] **Step 1:** New `test_emmeans_at_factor_with_space` in `test_lm.py`: `lm("mpg ~ wt + factor(cyl) + \`my col\`")` with `my col` = `gear` as text and declared with `.set_factors("my col")`; `.emmeans("my col", at={"cyl": [8, 4]})` against R `emmeans(m, "my col", at = list(cyl = c("8", "4")))` on `lm(mpg ~ wt + cyl + \`my col\`)` with `cyl` a factor column (the comparison Task 5 uses for `factor()` terms).
+- [ ] **Step 2:** Run it. Expected: FAIL, "unexpected symbol".
+- [ ] **Step 3:** Fix `_split_at()`.
+- [ ] **Step 4:** Run it. Expected: PASS.
+
+#### 8d.3: emmeans options lost when `at=` names a `factor()` term (review I2, and `counterfactuals=`)
+
+The full-grid path (Task 5) builds the grid itself, so three emmeans options no longer reach R the way R uses them. Checked in R on `mpg ~ wt*factor(cyl) + hp + factor(gear)`, `at={"cyl": [8, 4]}`, against the same call with `cyl` a factor column:
+
+| Option | pymer4 now | R | Fix |
+|---|---|---|---|
+| `.emtrends(..., max.degree=2)` | one averaged slope per level | a linear and a quadratic slope per level | add `"degree"` to `by` when the grid has a `degree` variable |
+| `.emmeans(..., nuisance="gear", weights="proportional")` | 19.41, 19.25 | 19.17, 19.01 | pass `wt.nuis=weights` to `ref_grid()` |
+| `.emmeans(..., counterfactuals="cyl")` | 19.17, 19.01 | 18.81, 18.56 | `_keep_levels()` also keeps those levels of `actual_cyl`, as R's `at=` does |
+
+- [ ] **Step 1:** New `test_emmeans_options_at_levels_of_factor_call` in `test_explore.py`, three cases against R with `cyl` a factor column: `emtrends(m, "cyl", var = "wt", at = list(cyl = c("8", "4")), max.degree = 2)` on `mpg ~ poly(wt, 2) * cyl`; `emmeans(m, "cyl", at = ..., nuisance = "gear", weights = "proportional")` and `emmeans(m, "cyl", at = ..., counterfactuals = "cyl")` on `mpg ~ wt * cyl + hp + gear`.
+- [ ] **Step 2:** Run it. Expected: three failures with the numbers above.
+- [ ] **Step 3:** The three fixes in `emmeans_lib.py`.
+- [ ] **Step 4:** Run it. Expected: PASS.
+
+#### 8d.4: unknown levels in `at=`
+
+With `at={"cyl": [4, 5]}` on `factor(cyl)`, pymer4 dropped the 5 without a word, and `at={"cyl": [5]}` gave an empty table or an unclear error. R raises "factor cyl has new levels 5" for `at=` on a factor column, so `_keep_levels()` raises a `ValueError` with R's message.
+
+- [ ] **Step 1:** New `test_at_unknown_level_of_factor_call` in `test_explore.py`: `.emmeans("cyl", at={"cyl": [4, 5]})` and `.emtrends("wt", by="cyl", at={"cyl": [5]})` raise `ValueError` matching "factor cyl has new level".
+- [ ] **Step 2:** Run it. Expected: FAIL, no error raised.
+- [ ] **Step 3:** Raise in `_keep_levels()` for levels the grid does not have.
+- [ ] **Step 4:** Run it. Expected: PASS.
+
+#### 8d.5: docs and test gaps (review M1, M2, M3, M6)
+
+- [ ] **Step 1 (M1):** `.emmeans()` docstring: with nested factors, `factor(cyl)` in the formula and a declared `cyl` can give different means at `at={"cyl": [8]}`, because R finds the nesting only in the second. Same note beside the `at=` exception in `CLAUDE.md`.
+- [ ] **Step 2 (M2):** `weights` docstrings: with `at=` or listed levels, R counts only the rows at the kept levels.
+- [ ] **Step 3 (M6):** Fix the comment at `test_explore.py:183`: R's `emtrends(at = list(cyl = c(6, 4)))` labels the slope +494 as `cyl` 6 (checked).
+- [ ] **Step 4 (M3), extending existing tests, no new behaviour:**
+  - `test_lmer_emmeans_weights` (new, `test_lmer.py`): `lmer.emmeans(..., weights="cells")` against R `emmeans(m, ..., weights = "cells")` with Satterthwaite df; `lmer` has its own `.emmeans()`.
+  - `test_explore_ame_skips_rows_without_weights`: add `"hp ~ gear_f"` against `avg_slopes(m, variables = "hp", by = "gear_f")`, which goes through `datagrid(newdata=)`.
+  - `test_slopes_at_levels_of_factor_call`: add a case with text levels in a non-alphabetical order, `at={"cyl": ["8", "4"]}` on a text `cyl` column, against R's rows in that order.
+- [ ] **Step 5:** Run the new and extended tests, each once with its fix reverted. Expected: each fails without its fix and passes with it.
+
+#### Left as is (to the gaps report)
+
+- `y ~ . - group` raises the reserved-name error though `group` is excluded (M4).
+- Means and conditions of columns named `response`, `df`, `newdata`, `conf_low`, `std_error`, `p_value` fail with R's error (M5).
+- `y ~ . + (1|g)` in `.explore()`; tuples or polars Series in `at=`; `at=` on `cut()` terms; quoted levels inside `factor()`. All fail or return empty the same way R or the code before these tasks did.
+
+#### Checks
+
+- [ ] **Step 1:** Rerun the reviewer's comparison scripts in `/private/tmp/claude-501/s/093830827420/scratchpad/review2` and my `check8b.py`, `others.py`, `weights_check2.py`. Expected: every comparison matches R, and the C1, I1 and I2 cases now raise or match.
+- [ ] **Step 2:** Check the `glmer` probability table in the `.explore()` docstring against its output (not checked by the reviewer).
+- [ ] **Step 3:** `pixi run ok`, `pixi run tests-all`, `pixi run docs-build`. Expected: PASS, no new warnings.
+
+**STOP: Task 8d review.** Suggested commit: `explore() and emmeans: fix review findings (reserved names, at= with spaced names, max.degree, nuisance, counterfactuals)`
 
 ---
 

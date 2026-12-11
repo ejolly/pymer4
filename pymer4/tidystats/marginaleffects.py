@@ -41,7 +41,7 @@ def _rows_used(model):
 @ensure_py_output
 @ensure_r_input
 def avg_predictions(model, variables: dict, link_intervals: bool = False, **kwargs):
-    """Average predictions over the rows the model was fit on with `marginaleffects::avg_predictions() <https://marginaleffects.com/man/r/predictions.html>`_. R predicts every row once for each combination of values in ``variables``, keeping the row's own values of the other predictors.
+    """Average predictions over the rows the model was fit on with `marginaleffects::avg_predictions() <https://marginaleffects.com/man/r/predictions.html>`_. R predicts every row once for each combination of values in ``variables``, keeping the row's own values of the other predictors. marginaleffects returns wrong results, without an error, when the formula uses a column named ``type``, ``model`` or a name starting with ``contrast``.
 
     Args:
         model (R model): `lm`, `glm`, `lmer`, or `glmer` model
@@ -75,7 +75,7 @@ def avg_predictions(model, variables: dict, link_intervals: bool = False, **kwar
 @ensure_py_output
 @ensure_r_input
 def avg_slopes(model, variables: str, counterfactual: dict | None = None, **kwargs):
-    """Average slopes over the rows the model was fit on with `marginaleffects::avg_slopes() <https://marginaleffects.com/man/r/slopes.html>`_.
+    """Average slopes over the rows the model was fit on with `marginaleffects::avg_slopes() <https://marginaleffects.com/man/r/slopes.html>`_. marginaleffects returns wrong results, without an error, when the formula uses a column named ``type``, ``model`` or a name starting with ``contrast``.
 
     Args:
         model (R model): `lm`, `glm`, `lmer`, or `glmer` model

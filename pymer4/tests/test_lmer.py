@@ -680,3 +680,26 @@ def test_emmeans_means_at_continuous_values(r_table, cake):
         d=cake,
     )
     np.testing.assert_allclose(result.select("emmean", "SE", "df"), expected)
+
+
+def test_lmer_emmeans_weights(mtcars, r_table):
+    model = "mpg ~ wt * cyl + am + (1 | gear)"
+    data = mtcars.with_columns(col("cyl", "am").cast(pl.String))
+    m = lmer(model, data=data).fit(verbose=False)
+    for table, call in [
+        (m.emmeans("am", weights="cells"), '"am", weights = "cells"'),
+        (
+            m.emtrends("wt", weights="proportional"),
+            '~1, var = "wt", weights = "proportional"',
+        ),
+    ]:
+        function = "emtrends" if "var" in call else "emmeans"
+        expected = r_table(
+            f"""
+            m <- lmerTest::lmer({model}, data = d)
+            as.data.frame(emmeans::{function}(m, {call}, lmer.df = "satterthwaite"))
+            """,
+            d=data,
+        )
+        columns = expected.columns[1:]
+        assert_frame_equal(table.select(columns), expected.select(columns))

@@ -180,8 +180,8 @@ def test_explore_mem_response_scale(survival, r_table, formula, type, estimate, 
 
 
 def test_slopes_at_levels_of_factor_call(mtcars, r_table):
-    # emtrends(at = list(cyl = c(6, 4))) gives -494 in R, so compare with its rows
-    # for those levels
+    # emtrends(at = list(cyl = c(6, 4))) gives a slope of 494 labelled 6 in R, so
+    # compare with the rows of the full grid for those levels
     model = "mpg ~ wt * factor(cyl)"
     m = lm(model, data=mtcars).fit(verbose=False)
     call = 'emtrends(m, ~cyl, var = "wt")[c(2, 1)]'
@@ -193,6 +193,14 @@ def test_slopes_at_levels_of_factor_call(mtcars, r_table):
         assert table["cyl"].cast(str).to_list() == ["6", "4"]
         columns = ["wt_trend", "SE", "lower_CL", "upper_CL", "p_value"]
         assert_frame_equal(table.select(columns), expected.select(columns))
+
+    # Text levels keep the order asked for too
+    m = lm(model, data=mtcars.with_columns(col("cyl").cast(str))).fit(verbose=False)
+    call = 'emtrends(m, ~cyl, var = "wt")[c(3, 1)]'
+    expected = r_table(fit_in_r(f"lm({model}, data = d)", call), d=mtcars)
+    table = m.emtrends("wt", by="cyl", at={"cyl": ["8", "4"]}, infer=True)
+    assert table["cyl"].cast(str).to_list() == ["8", "4"]
+    assert_frame_equal(table.select(columns), expected.select(columns))
 
 
 def test_empredict_at_levels_of_factor_call(mtcars, r_table):
@@ -211,6 +219,76 @@ def test_empredict_at_levels_of_factor_call(mtcars, r_table):
     )
     columns = ["dose", "prediction", "SE", "lower_CL", "upper_CL"]
     assert_frame_equal(table.select(columns), expected.select(columns))
+
+
+def test_emmeans_at_factor_with_space(mtcars, r_table):
+    # A declared factor whose name has a space, with at= on a factor() term
+    data = mtcars.with_columns(col("gear").cast(str).alias("my col"))
+    m = lm("mpg ~ wt + factor(cyl) + `my col`", data=data)
+    m = m.set_factors("my col").fit(verbose=False)
+    table = m.emmeans("my col", at={"cyl": [8, 4]})
+    expected = r_table(
+        """
+        d$cyl <- factor(d$cyl)
+        m <- lm(mpg ~ wt + cyl + `my col`, data = d)
+        as.data.frame(emmeans::emmeans(m, "my col", at = list(cyl = c("8", "4"))))
+        """,
+        d=data,
+    )
+    columns = ["emmean", "SE", "lower_CL", "upper_CL"]
+    assert_frame_equal(table.select(columns), expected.select(columns))
+
+
+def test_emmeans_options_at_levels_of_factor_call(mtcars, r_table):
+    # Options that act while emmeans makes its grid, with at= on factor() terms,
+    # against R with cyl as a factor column
+    data = mtcars.with_columns(col("gear").cast(str))
+    at = {"cyl": [8, 4]}
+    poly = lm("mpg ~ poly(wt, 2) * factor(cyl)", data=data).fit(verbose=False)
+    m = lm("mpg ~ wt * factor(cyl) + hp + gear", data=data).fit(verbose=False)
+    for table, model, call in [
+        (
+            poly.emtrends("wt", by="cyl", at=at, **{"max.degree": 2}),
+            "mpg ~ poly(wt, 2) * cyl",
+            'emtrends(m, "cyl", var = "wt", at = A, max.degree = 2)',
+        ),
+        (
+            m.emmeans("cyl", at=at, nuisance="gear", weights="proportional"),
+            "mpg ~ wt * cyl + hp + gear",
+            'emmeans(m, "cyl", at = A, nuisance = "gear", weights = "proportional")',
+        ),
+        (
+            m.emmeans("cyl", at=at, counterfactuals="cyl"),
+            "mpg ~ wt * cyl + hp + gear",
+            'emmeans(m, "cyl", at = A, counterfactuals = "cyl")',
+        ),
+    ]:
+        expected = r_table(
+            f"""
+            library(emmeans)
+            d$cyl <- factor(d$cyl)
+            A <- list(cyl = c("8", "4"))
+            m <- lm({model}, data = d)
+            as.data.frame({call})
+            """,
+            d=data,
+        )
+        estimate = table.columns[table.columns.index("SE") - 1]
+        np.testing.assert_allclose(
+            table.select(estimate, "SE"), expected.select(estimate, "SE")
+        )
+
+
+def test_at_unknown_level_of_factor_call(mtcars):
+    # R's emmeans(at = list(cyl = c("4", "5"))) on a factor column raises
+    # "factor cyl has new levels 5"
+    m = lm("mpg ~ wt * factor(cyl)", data=mtcars).fit(verbose=False)
+    for method in [
+        lambda: m.emmeans("cyl", at={"cyl": [4, 5]}),
+        lambda: m.emtrends("wt", by="cyl", at={"cyl": [5]}),
+    ]:
+        with pytest.raises(ValueError, match="factor cyl has new level.* 5"):
+            method()
 
 
 def test_explore_mem_satterthwaite(cake, r_table):
@@ -384,13 +462,30 @@ def test_explore_ame_skips_rows_without_weights(mtcars, r_table):
         table = m.explore(formula, how="ame")
         np.testing.assert_allclose(table.select(estimate, "SE"), expected)
 
+    # Slopes within levels, whose rows datagrid() makes; a glm's slopes differ by row
+    model = "carb ~ wt + hp * gear_f"
+    m = glm(model, data=data, weights="w", family="poisson").fit(verbose=False)
+    expected = r_table(
+        f"""
+        library(marginaleffects)
+        m <- glm({model}, data = d, weights = w, family = poisson)
+        grid <- datagrid(model = m, newdata = d[!is.na(d$w), ],
+                         gear_f = c("3", "4"), grid_type = "counterfactual")
+        table <- avg_slopes(m, variables = "hp", by = "gear_f", newdata = grid)
+        as.data.frame(table)[c("estimate", "std.error")]
+        """,
+        d=data,
+    )
+    table = m.explore("hp ~ gear_f", how="ame")
+    np.testing.assert_allclose(table.select("hp_trend", "SE"), expected)
+
 
 def test_explore_ame_predictor_named_model(mtcars):
     # marginaleffects mistakes the column for an argument and gives wrong means
     data = mtcars.with_columns(model=col("cyl").cast(str))
     m = glm("am ~ wt + model", data=data, family="binomial").fit(verbose=False)
-    with pytest.raises(ValueError, match="rename"):
-        m.explore("model")
+    with pytest.raises(ValueError, match="'model'.*how=\"mem\""):
+        m.explore("wt")
 
 
 def test_explore_ame_unused_reserved_name(survival, r_table):
@@ -409,10 +504,12 @@ def test_explore_ame_unused_reserved_name(survival, r_table):
     np.testing.assert_allclose(m.explore("sex").select("prob", "SE"), expected)
 
 
-def test_explore_ame_reserved_name_in_formula(survival):
-    data = survival.rename({"sex": "group"})
-    m = glm("survived ~ group + age", data=data, family="binomial").fit(verbose=False)
-    with pytest.raises(ValueError, match="'group'.*how=\"mem\""):
+@pytest.mark.parametrize("name", ["group", "type", "contrast_level"])
+def test_explore_ame_reserved_name_in_formula(survival, name):
+    # marginaleffects refuses group; type and contrast_level give wrong slopes
+    data = survival.rename({"sex": name})
+    m = glm(f"survived ~ {name} + age", data=data, family="binomial").fit(verbose=False)
+    with pytest.raises(ValueError, match=f"'{name}'.*how=\"mem\""):
         m.explore("age")
 
 

@@ -26,7 +26,9 @@ from .tidystats.stats import p_adjust as adjust_p_values
 lib_base = importr("base")
 lib_stats = importr("stats")
 
-# Names of marginaleffects' own results; it refuses models that use them
+# Column names marginaleffects refuses (its own results' names) or mistakes for its
+# own variables, which gives wrong numbers without an error. Names starting with
+# "contrast" also give wrong slopes.
 RESERVED_NAMES = [
     "group",
     "term",
@@ -40,6 +42,12 @@ RESERVED_NAMES = [
     "p.value",
     "p.value.nonsup",
     "p.value.noninf",
+    "type",
+    "model",
+    "unique",
+    "idx",
+    "DT1",
+    "rowid_dedup",
 ]
 
 
@@ -280,11 +288,11 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
         for term in [*specs, *by]
     }
     variables = list(lib_base.all_vars(lib_stats.formula(model)))
-    reserved = [name for name in RESERVED_NAMES if name in variables]
-    if "model" in values:
-        # marginaleffects takes the column for its own argument "model" and gives
-        # wrong means without an error
-        reserved.append("model")
+    reserved = [
+        name
+        for name in variables
+        if name in RESERVED_NAMES or name.startswith("contrast")
+    ]
     if reserved:
         raise ValueError(
             "Average marginal effects are not available when the formula uses a column "

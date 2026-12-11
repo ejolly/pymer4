@@ -18,8 +18,8 @@ pymer4 is a wrapper. Python turns a request into arguments for an R function and
 - **Exceptions are Eshin's, and listed here:**
   - Mixed-model df are always Satterthwaite at any sample size (`lmer.df = "satterthwaite"`, `lmerTest.limit = Inf`). `explore(how="ame")` uses marginaleffects' z tests.
   - Means from `explore(how="ame")` on `glm` and `glmer` have intervals computed on the link scale and converted, as emmeans does, so probabilities stay between 0 and 1. marginaleffects' default is the estimate ± 1.96 SE.
-  - `explore(how="ame")` raises an error for means or conditions of a predictor named `model`: marginaleffects mistakes the column for its own argument and returns wrong means.
-  - `at=` levels of a factor made in the formula, e.g. `factor(cyl)`, do not go to `ref_grid(at=)`, which rounds the levels and makes `emtrends()` return wrong slopes. `tidystats.emmeans()`, `emtrends()` and `ref_grid()` make the full grid in R and keep the rows for those levels.
+  - `explore(how="ame")` raises an error when the formula uses a column whose name marginaleffects reserves or mistakes for its own (`group`, `type`, `model`, names starting with `contrast`, ...; `RESERVED_NAMES` in `explore.py`): marginaleffects refuses some and returns wrong numbers for the others.
+  - `at=` levels of a factor made in the formula, e.g. `factor(cyl)`, do not go to `ref_grid(at=)`, which rounds the levels and makes `emtrends()` return wrong slopes. `tidystats.emmeans()`, `emtrends()` and `ref_grid()` make the full grid in R and keep the rows for those levels. R then does not find factors nested within the kept levels, as it does with `at=` on a declared factor, so with nesting the means can differ.
   - `compare()` of mixed models defaults to `refit="auto"`: it compares the REML fits (`anova(refit = FALSE)`) when every model is a REML fit with the same `model.matrix()`, as when comparing random-effect structures, and otherwise lets lme4 refit with ML. R's default is always `refit = TRUE`.
 
 What pymer4 owns is the Python surface: method names, polars conversion and column naming.

@@ -20,7 +20,15 @@ lib_stats = importr("stats")
 
 # Arguments ref_grid() has used by the time emmeans() gets its grid; emtrends() drops
 # the same ones
-_GRID_ARGUMENTS = ("cov.reduce", "mult.levs", "vcov.", "data", "regrid", "tran")
+_GRID_ARGUMENTS = (
+    "cov.reduce",
+    "mult.levs",
+    "vcov.",
+    "data",
+    "regrid",
+    "tran",
+    "wt.nuis",
+)
 
 
 def _split_at(model, at):
@@ -34,8 +42,12 @@ def _split_at(model, at):
     if at is None or at is ro.NULL or len(at) == 0:
         return {}, {}
     frame = lib_stats.model_frame(model)
+    # Plain columns need no parsing, and names with spaces would not parse
+    columns_in_formula = set(lib_base.all_vars(lib_stats.formula(model)))
     made_in_formula = set()
     for variable, values in zip(frame.names, frame):
+        if variable in columns_in_formula:
+            continue
         if lib_base.is_factor(values)[0]:
             columns = set(lib_base.all_vars(lib_base.parse(text=variable)))
             made_in_formula |= columns - {variable}
@@ -54,6 +66,15 @@ def _keep_levels(grid, levels):
     """Only the rows of an emmeans grid with these ``levels`` (dict), in their order, with the first variable fastest as R lists them"""
     names = grid.slots["levels"].names
     kept = dict(zip(names, grid.slots["levels"]))
+    # With counterfactuals, R's at= also keeps these levels of the rows' actual values
+    levels = {
+        **levels,
+        **{
+            f"actual_{name}": levels[name]
+            for name in levels
+            if f"actual_{name}" in kept
+        },
+    }
     # A grid has one row per combination of levels, so its row numbers fill an array
     # with one dimension per variable
     sizes = [len(values) for values in kept.values()]
@@ -63,8 +84,20 @@ def _keep_levels(grid, levels):
     positions = [ro.IntVector(range(1, size + 1)) for size in sizes]
     for i, name in enumerate(names):
         if name in levels:
-            # Match to the grid's own values, so "6" finds 6; unknown levels are left out
-            positions[i] = lib_stats.na_omit(lib_base.match(levels[name], kept[name]))
+            # Match to the grid's own values, so "6" finds 6
+            matches = lib_base.match(levels[name], kept[name])
+            unknown = [
+                str(level)
+                for level, found in zip(levels[name], lib_base.is_na(matches))
+                if found
+            ]
+            if unknown:
+                # As R raises for at= on a factor column
+                plural = "s" if len(unknown) > 1 else ""
+                raise ValueError(
+                    f"factor {name} has new level{plural} {', '.join(unknown)}"
+                )
+            positions[i] = matches
             kept[name] = kept[name].rx(positions[i])
     rows = lib_base.as_vector(row_numbers.rx(*positions))
     grid = ro.baseenv["["](grid, rows)
@@ -115,6 +148,9 @@ def emmeans(model, specs, contrasts: str | dict | None = None, **kwargs):
     if levels:
         kwargs["at"] = ro.ListVector(at)
         by = kwargs.pop("by", ro.NULL)
+        if "nuisance" in kwargs and "weights" in kwargs:
+            # As emmeans() does: nuisance factors are averaged with the same weights
+            kwargs.setdefault("wt.nuis", kwargs["weights"])
         grid = _keep_levels(lib_emmeans.ref_grid(model, **kwargs), levels)
         kwargs = _without_grid_arguments(kwargs)
         emm_grid = lib_emmeans.emmeans(grid, specs, by=by, **kwargs)
@@ -161,6 +197,9 @@ def emtrends(model, contrasts: str | dict | None = None, **kwargs):
         grid = _keep_levels(lib_emmeans.emtrends(model, **kwargs), levels)
         kwargs = _without_grid_arguments(kwargs)
         del kwargs["var"]
+        if "degree" in grid.slots["levels"].names:
+            # With max.degree, emtrends() gives slopes of each degree separately
+            by = lib_base.c(by, "degree")
         emm_grid = lib_emmeans.emmeans(grid, specs, by=by, **kwargs)
     else:
         emm_grid = lib_emmeans.emtrends(model, **kwargs)
