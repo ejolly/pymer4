@@ -735,9 +735,10 @@ class model(RConsole):
         type="response",
         normalize=False,
         infer: bool | list | None = None,
+        weights="equal",
         **kwargs,
     ):
-        """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over and other continuous predictors are held at their means. A numeric predictor with only two values, such as 0 and 1, is averaged over like a factor, counting both values equally.
+        """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over, as ``weights`` sets, and other continuous predictors are held at their plain means, whatever the weights. A numeric predictor with only two values, such as 0 and 1, is averaged over like a factor.
 
         A continuous predictor also gets a mean, not a slope: the estimated outcome at that predictor's mean (or at both of its values, if it has only two), or at the values given in ``at``. Use ``.emtrends()`` for slopes, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
 
@@ -750,6 +751,7 @@ class model(RConsole):
             type (str): compute means and contrasts on the 'response' or 'link' scale; Default 'response' (e.g. probabilities for logistic regression)
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for means, and both for contrasts
+            weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
             **kwargs: passed to ``emmeans()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare the levels of ``marginal_var``; ``interaction`` (str | dict) how to compare those contrasts between levels of ``by``; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula
 
         Returns:
@@ -769,6 +771,7 @@ class model(RConsole):
             specs=[marginal_var] if isinstance(marginal_var, str) else marginal_var,
             by=by,
             type=type,
+            weights=weights,
             **self._emmeans_arguments(kwargs, p_adjust, normalize, infer),
         )
         return self.result_emmeans
@@ -783,6 +786,7 @@ class model(RConsole):
         type="response",
         normalize=False,
         infer: bool | list | None = None,
+        weights="equal",
         **kwargs,
     ):
         """Estimate the slope of a continuous predictor, overall or at each level of a factor, and optionally contrasts between those slopes, with `emmeans::emtrends() <https://rvlenth.github.io/emmeans/reference/emtrends.html>`_. Use ``.emmeans()`` for means, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
@@ -793,6 +797,8 @@ class model(RConsole):
 
         When the two scales differ, a slope in the units of ``y`` changes along the curve, so it describes one point: the mean of ``x``, or the value given in ``at``.
 
+        Other factors are averaged over, as ``weights`` sets, and other continuous predictors are held at their plain means, whatever the weights.
+
         Args:
             var (str): name of the continuous predictor
             by (str | list | None, optional): predictor(s) to compute separate slopes for. Defaults to None, which gives one slope averaged over the levels of every factor
@@ -800,6 +806,7 @@ class model(RConsole):
             type (str): 'response' for slopes in the units of ``y`` or 'link' for the scale the model was fit on; Default 'response'
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for slopes, and both for contrasts
+            weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
             **kwargs: passed to ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare slopes between the levels of ``by``; ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula
 
         Returns:
@@ -827,6 +834,7 @@ class model(RConsole):
             self.r_model,
             var=var,
             specs="1" if overall else by,
+            weights=weights,
             **self._emmeans_arguments(kwargs, p_adjust, normalize, infer),
         )
         self.result_emmeans = slopes.drop("1") if overall else slopes
@@ -834,7 +842,7 @@ class model(RConsole):
 
     @requires_fit
     def empredict(self, at: dict, type="response", **kwargs):
-        """Compute marginal predictions at arbitrary levels of predictors by passing in a dictionary of predictor names and values, with `emmeans::ref_grid() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/ref_grid>`_. If the string 'data' is used for predictor, then all observed values for that predictor will be used. If a factor is omitted, the result has one row for each of its levels. If a continuous predictor is omitted, its mean is used, or both of its values if it has only two.
+        """Compute marginal predictions at arbitrary levels of predictors by passing in a dictionary of predictor names and values, with `emmeans::ref_grid() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/ref_grid>`_. If the string 'data' is used for predictor, then all observed values for that predictor will be used. If a factor is omitted, the result has one row for each of its levels. If a continuous predictor is omitted, its plain mean is used, even if the model has ``weights``, or both of its values if it has only two.
 
         Pass values as they are in the data: raw values of ``x`` for ``center(x)`` in the formula, under the column name ``x``, not ``center(x)``. Columns given to ``.set_factors()`` or ``.set_contrasts()`` can have plain values, e.g. ``4`` or ``"4"``.
 
@@ -871,7 +879,14 @@ class model(RConsole):
 
     @enable_logging
     @requires_fit
-    def explore(self, formula: str, how="auto", type="response", p_adjust="auto"):
+    def explore(
+        self,
+        formula: str,
+        how="auto",
+        type="response",
+        p_adjust="auto",
+        weights="auto",
+    ):
         """Ask the model a question with a short formula. Gives means, slopes and differences between them, from R's `emmeans <https://rvlenth.github.io/emmeans/>`_ or `marginaleffects <https://marginaleffects.com>`_.
 
         Write what to estimate left of ``~`` and conditions right of it, joined with ``+``. Here ``x`` and ``z`` are continuous predictors, and ``g`` and ``h`` are factors:
@@ -896,7 +911,7 @@ class model(RConsole):
 
         ``how`` chooses whom the estimates describe:
 
-        - ``"mem"``, marginal effects at the mean: **one typical case**. Average the predictors, then predict: other continuous predictors are held at their means, and levels of other factors count equally, as do the two values of a numeric predictor that has only two, such as 0 and 1. This is what ``.emmeans()`` and ``.emtrends()`` do.
+        - ``"mem"``, marginal effects at the mean: **one typical case**. Average the predictors, then predict: other continuous predictors are held at their means, and levels of other factors count equally unless ``weights`` says otherwise, as do the two values of a numeric predictor that has only two, such as 0 and 1. This is what ``.emmeans()`` and ``.emtrends()`` do.
         - ``"ame"``, average marginal effects: **everyone in the data**. Predict for every row, with its own values of the other predictors, then average. Uses `marginaleffects::avg_predictions() <https://marginaleffects.com/man/r/predictions.html>`_ and `marginaleffects::avg_slopes() <https://marginaleffects.com/man/r/slopes.html>`_.
 
         The default, ``"auto"``, is ``"mem"`` for ``lm`` and ``lmer``, and ``"ame"`` for ``glm`` and ``glmer``, where an effect differs from person to person. Adding 1 to the log-odds changes a probability of 0.5 by much more than a probability of 0.95, so no single case stands for everyone. This means ``.explore()`` and ``.emmeans()`` give different numbers for ``glm`` and ``glmer`` unless you pass ``how="mem"``.
@@ -904,6 +919,8 @@ class model(RConsole):
         **Differences and ratios.** For a logistic model, ``"sex[male - female]"`` is a difference in probability with ``"ame"`` and an odds ratio, in a row R names ``male / female``, with ``"mem"``. Differences can be averaged over people, because the average difference is the difference between the averages. Odds ratios cannot, because the odds ratio of the averages is not the average odds ratio. With ``"mem"``, contrasts between means are ratios for models with a logit or log link, or with ``log(y)`` in the formula. R has no such ratio for other links or outcomes, e.g. probit or ``sqrt(y)``, and leaves those contrasts on the model's scale. ``type="link"`` always gives differences on the model's scale, e.g. log-odds. For a typical case's difference in probability, use ``.emmeans("sex", contrasts={"male - female": [-1, 1]}, regrid="response")``, with one weight per level in the order ``.show_factors()`` lists them.
 
         **Inference with** ``"ame"``. Tests are z tests. Intervals of means are computed on the link scale, e.g. in log-odds, and then converted, as emmeans does, so intervals of probabilities stay between 0 and 1. R's ``avg_predictions()`` gives the same means, but its default intervals are the mean plus or minus 1.96 standard errors, which can go below 0 or above 1. ``"ame"`` leaves a ``log(y)`` outcome in log units.
+
+        **Model weights.** A model's own ``weights`` affect its fit, but with ``"ame"`` every row still counts equally in the averages. With survey weights, the estimates describe the people in the data, not the population.
 
         **Mixed models.** For a ``glmer``, ``"mem"`` and ``"ame"`` treat both people and clusters differently. ``"mem"`` describes a typical person in a typical cluster, with random effects at zero. ``"ame"`` predicts each row in its own cluster and averages, so it describes the clusters in the data, not new ones. Its standard errors leave out uncertainty in the random effects, and R warns about this. For example, these are probabilities for the two levels of ``c`` in a simulated ``y ~ x + c + (1 | g)``:
 
@@ -919,12 +936,13 @@ class model(RConsole):
             how (str): 'mem' for one typical case or 'ame' for the average over everyone in the data. Default 'auto' uses 'mem' for ``lm`` and ``lmer``, and 'ame' for ``glm`` and ``glmer``
             type (str): 'response' for the units of ``y``, e.g. probabilities, or 'link' for the scale the model was fit on, e.g. log-odds; Default 'response'
             p_adjust (str): adjustment for multiple comparisons. With 'mem' it works as in ``.emmeans()``, and the default 'auto' is emmeans' own, e.g. Tukey for ``pairwise(g)`` and none for ``g[A - B]``. With 'ame', 'auto' is **no adjustment**, even for ``pairwise(g)``; 'holm', 'bonf' and 'fdr' adjust the p-values, but not the intervals, with `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/p.adjust>`_. Contrasts are adjusted separately for each combination of conditions; slopes in several groups, ``"x ~ g"``, are adjusted together
+            weights (str): only with 'mem': how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. Default 'auto' uses 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_. With 'ame' each row keeps its own values, so there are no levels to average
 
         Returns:
             DataFrame: Table with intervals, and tests for slopes and contrasts; also stored in ``.effects``, replacing any earlier result
 
         Raises:
-            ValueError: if the formula cannot be read or names a predictor or level the model does not have, an argument has an unknown value, the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
+            ValueError: if the formula cannot be read or names a predictor or level the model does not have, an argument has an unknown value, ``weights`` is given with 'ame', the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
 
         Examples:
             >>> # Model is Balance ~ Income * Student + Ethnicity
@@ -948,16 +966,31 @@ class model(RConsole):
             raise ValueError(f"how must be 'auto', 'mem' or 'ame', not {how!r}")
         if type not in ("response", "link"):
             raise ValueError(f"type must be 'response' or 'link', not {type!r}")
+        if weights not in ("auto", "equal", "proportional", "cells"):
+            raise ValueError(
+                "weights must be 'auto', 'equal', 'proportional' or 'cells', not "
+                f"{weights!r}"
+            )
         has_link = self.family is not None
         if how == "auto":
             how = "ame" if has_link else "mem"
+        if how == "ame" and weights != "auto":
+            raise ValueError(
+                f"weights={weights!r} is not available with average marginal effects, "
+                "where each row keeps its own values of the other predictors. Use "
+                'how="mem"'
+            )
 
         levels = grid_levels(self.r_model)
         factors = self._factor_columns()
         target, conditions = parse_explore(formula, levels, factors)
         request = (self.r_model, target, conditions, levels, factors, type, p_adjust)
         if how == "mem":
-            self.result_emmeans = explore_mem(*request, **self._emmeans_options)
+            self.result_emmeans = explore_mem(
+                *request,
+                weights="equal" if weights == "auto" else weights,
+                **self._emmeans_options,
+            )
         else:
             self.result_emmeans = explore_ame(*request, has_link=has_link)
         return self.result_emmeans

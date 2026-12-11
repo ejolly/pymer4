@@ -209,7 +209,7 @@ def explore_mem(model, target, conditions, levels, factors, type, p_adjust, **kw
         factors (set): names of the predictors that are factors
         type (str): 'response' or 'link'
         p_adjust (str): emmeans' ``adjust``, or 'auto' for its default
-        **kwargs: passed to emmeans, e.g. how to compute degrees of freedom
+        **kwargs: passed to emmeans, e.g. ``weights`` or how to compute degrees of freedom
 
     Returns:
         DataFrame: table of means, slopes or contrasts

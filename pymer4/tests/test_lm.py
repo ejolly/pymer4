@@ -1122,3 +1122,23 @@ def test_emtrends_type(r_table, titanic, mtcars, cake, kind, type, regrid):
         d=data,
     )
     np.testing.assert_allclose(result.select(f"{var}_trend", "SE", "df"), expected)
+
+
+def test_emmeans_weights(mtcars, r_table):
+    data = mtcars.with_columns(col("cyl", "am").cast(String))
+    m = lm("mpg ~ wt * cyl + am", data=data).fit(verbose=False)
+    for table, call in [
+        (
+            m.emmeans("am", weights="cells"),
+            'emmeans::emmeans(m, "am", weights = "cells")',
+        ),
+        (
+            m.emtrends("wt", weights="proportional"),
+            'emmeans::emtrends(m, ~1, var = "wt", weights = "proportional")',
+        ),
+    ]:
+        expected = r_table(
+            f"m <- lm(mpg ~ wt * cyl + am, d); as.data.frame({call})", d=data
+        )
+        columns = expected.columns[1:]
+        assert_frame_equal(table.select(columns), expected.select(columns))

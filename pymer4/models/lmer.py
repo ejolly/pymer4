@@ -375,9 +375,10 @@ class lmer(model):
         type="response",
         normalize=False,
         infer=None,
+        weights="equal",
         **kwargs,
     ):
-        """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over and other continuous predictors are held at their means. A numeric predictor with only two values, such as 0 and 1, is averaged over like a factor, counting both values equally.
+        """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over, as ``weights`` sets, and other continuous predictors are held at their plain means, whatever the weights. A numeric predictor with only two values, such as 0 and 1, is averaged over like a factor.
 
         A continuous predictor also gets a mean, not a slope: the estimated outcome at that predictor's mean (or at both of its values, if it has only two), or at the values given in ``at``. Use ``.emtrends()`` for slopes, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
 
@@ -390,6 +391,7 @@ class lmer(model):
             type (str): compute means and contrasts on the 'response' or 'link' scale; Default 'response'
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for means, and both for contrasts
+            weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
             **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to compare the levels of ``marginal_var``, or ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula; Satterthwaite degrees of freedom are always used
 
         Returns:
@@ -403,6 +405,7 @@ class lmer(model):
             type=type,
             normalize=normalize,
             infer=infer,
+            weights=weights,
             **self._emmeans_options,
             **kwargs,
         )
@@ -417,6 +420,7 @@ class lmer(model):
         type="response",
         normalize=False,
         infer=None,
+        weights="equal",
         **kwargs,
     ):
         """Estimate the slope of a continuous predictor, overall or at each level of a factor, and optionally contrasts between those slopes, with `emmeans::emtrends() <https://rvlenth.github.io/emmeans/reference/emtrends.html>`_. Use ``.emmeans()`` for means, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
@@ -427,6 +431,8 @@ class lmer(model):
 
         When the two scales differ, a slope in the units of ``y`` changes along the curve, so it describes one point: the mean of ``x``, or the value given in ``at``.
 
+        Other factors are averaged over, as ``weights`` sets, and other continuous predictors are held at their plain means, whatever the weights.
+
         Args:
             var (str): name of the continuous predictor
             by (str | list | None, optional): predictor(s) to compute separate slopes for. Defaults to None, which gives one slope averaged over the levels of every factor
@@ -434,6 +440,7 @@ class lmer(model):
             type (str): 'response' for slopes in the units of ``y`` or 'link' for the scale the model was fit on; Default 'response'
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for slopes, and both for contrasts
+            weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
             **kwargs: passed to ``model.emtrends()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to compare slopes between the levels of ``by``, or ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula; Satterthwaite degrees of freedom are always used
 
         Returns:
@@ -447,6 +454,7 @@ class lmer(model):
             type=type,
             normalize=normalize,
             infer=infer,
+            weights=weights,
             **self._emmeans_options,
             **kwargs,
         )

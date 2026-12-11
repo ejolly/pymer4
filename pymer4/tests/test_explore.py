@@ -222,6 +222,19 @@ def test_explore_mem_satterthwaite(cake, r_table):
     assert_frame_equal(table.select(columns), expected.select(columns))
 
 
+def test_explore_weights(mtcars, r_table):
+    model = "mpg ~ wt * cyl + am"
+    data = mtcars.with_columns(col("cyl", "am").cast(str))
+    m = lm(model, data=data).fit(verbose=False)
+    call = 'emmeans(m, "am", weights = "proportional")'
+    expected = r_table(fit_in_r(f"lm({model}, data = d)", call), d=data)
+    columns = ["emmean", "SE", "df"]
+    table = m.explore("am", weights="proportional")
+    assert_frame_equal(table.select(columns), expected.select(columns))
+    with pytest.raises(ValueError, match="weights.*mem"):
+        m.explore("am", how="ame", weights="proportional")
+
+
 LOGIT = "survived ~ age * sex + fare + pclass"
 CARS_LM = "mpg ~ center(wt) + factor(cyl)"
 LOGIT_GLMER = "survived ~ age * sex + (1 | pclass)"
