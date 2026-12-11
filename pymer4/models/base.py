@@ -452,6 +452,9 @@ class model(RConsole):
             save_boots (bool, optional): whether to save bootstrap samples; used only by subclasses that bootstrap. Defaults to True
             **kwargs: passed to ``model_parameters()``
 
+        Returns:
+            model: the fitted model itself, so calls can be chained
+
         Raises:
             ValueError: if the model was saved by a version before 0.10.0, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
         """
@@ -484,6 +487,7 @@ class model(RConsole):
         self._get_fits_resids()
 
         self.fitted = True
+        return self
 
     def set_factors(self, factors_and_levels: str | dict | list):
         """Declare 1 or more variables as factors, or change the order of their levels. Provide either a list of column names or a dictionary where keys are column names and values are lists of levels in the requested order. ``.fit()`` sets the levels with R's `factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_ on the data it passes to R, so every term that uses the column has them, random effects included; ``.data`` is not changed. Call ``.fit()`` again after changing them.
@@ -495,8 +499,14 @@ class model(RConsole):
         Args:
             factors_and_levels (str | dict | list): factors and their levels; levels can be strings or values of the column's type
 
+        Returns:
+            model: the model itself, so calls can be chained
+
         Raises:
             ValueError: if a column is not in the data, has values missing from the levels given for it, or is given levels that are not values of its type
+
+        Examples:
+            >>> lm("mpg ~ cyl", data).set_factors("cyl").fit().params
         """
         self._route_r_output()
         if isinstance(factors_and_levels, str):
@@ -510,12 +520,16 @@ class model(RConsole):
             new_factors[column] = factor_levels(self.data, column, levels)
         self._factors = {**(self._factors or {}), **new_factors}
         self.fitted = False
+        return self
 
     def unset_factors(self, factors: str | list | None = None):
         """Remove the levels set with ``.set_factors()`` and the codings set with ``.set_contrasts()``. The columns go back to what R does by default: numbers are continuous, and strings are factors with R's default order and coding. Call ``.fit()`` again afterwards.
 
         Args:
             factors (str | list | None, optional): column(s) to remove them for; if None, all columns. Defaults to None
+
+        Returns:
+            model: the model itself, so calls can be chained
 
         Raises:
             ValueError: if a column is not in the data
@@ -531,6 +545,7 @@ class model(RConsole):
                 for column in factors:
                     declared.pop(column, None)
         self.fitted = False
+        return self
 
     def _factors_in_use(self):
         """Levels and codings of the factors the model uses, from ``factors_in_use()``"""
@@ -583,6 +598,9 @@ class model(RConsole):
             contrasts (dict): a dictionary where keys are variables that are factors and value is a string specifying the contrast type, e.g. ``"contr.treatment"``, ``"contr.poly"``, or ``"contr.sum"`` or numeric contrast codes to compare across factor levels. Numeric columns have to be set with ``.set_factors()`` first; other columns, e.g. strings, do not
             normalize (bool): whether to normalize contrasts by dividing by their vector norm to put them in standard-deviation units similar to ``contr.poly``; only applies for custom contrasts
 
+        Returns:
+            model: the model itself, so calls can be chained
+
         Raises:
             ValueError: if a column is not in the data, is numeric and not a factor, or is given an unknown coding name or invalid custom contrasts
         """
@@ -612,6 +630,7 @@ class model(RConsole):
             new_contrasts[column] = coding
         self._contrasts = {**(self._contrasts or {}), **new_contrasts}
         self.fitted = False
+        return self
 
     def show_contrasts(self):
         """Print the `coding <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_ R uses for each factor the model uses, the same factors as ``.show_factors()``. Works before fitting. Variables used only for grouping are not listed because lme4 gives them no coding, and neither is the response. A coding set with ``.set_contrasts()`` is printed as it was given, one set in the formula, e.g. with ``C(g, contr.sum)``, as R's coding matrix, and any other as the name of R's default. R goes back to its default, with a warning, if a level of the factor is not in the rows it fits."""
@@ -642,7 +661,7 @@ class model(RConsole):
             anova_kwargs (dict): additional arguments to pass to `anova()`
 
         Returns:
-            GT | None: summary table if ``summary=True``; otherwise results are stored in ``.result_anova`` (also available as ``.result_jointtest``)
+            DataFrame | GT: the ANOVA table, also stored in ``.result_anova`` and ``.result_jointtest``, or the formatted summary table if ``summary=True``
         """
         if not self.fitted:
             self.fit()
@@ -652,6 +671,7 @@ class model(RConsole):
             self.result_anova = tidy_anova(self.r_model, **anova_kwargs)
         if summary:
             return self.summary_jointtest()
+        return self.result_anova
 
     def anova(self, *args, **kwargs):
         """Alias for ``.jointtest()``; takes the same arguments"""

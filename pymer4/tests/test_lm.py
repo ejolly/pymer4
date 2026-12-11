@@ -1032,3 +1032,35 @@ def test_show_factors_lists_r_defaults(r_table, credit, mtcars, capsys):
         assert capsys.readouterr().out == f"{ {name: levels['x'].to_list()} }\n"
         m.show_contrasts()
         assert capsys.readouterr().out == f"{ {name: default} }\n"
+
+
+def test_fit_returns_model(mtcars, sleep, titanic):
+    data = titanic.select("survived", "age", "pclass").drop_nulls()
+    for m in [
+        lm("mpg ~ wt", data=mtcars),
+        glm("am ~ wt", data=mtcars, family="binomial"),
+        lmer("Reaction ~ Days + (1 | Subject)", data=sleep),
+        glmer("survived ~ age + (1 | pclass)", data=data, family="binomial"),
+    ]:
+        assert m.fit(verbose=False) is m
+
+
+def test_set_factors_and_contrasts_return_model(mtcars):
+    m = lm("mpg ~ cyl", data=mtcars)
+    assert m.set_factors("cyl") is m
+    assert m.set_contrasts({"cyl": "contr.sum"}) is m
+    assert m.unset_factors() is m
+
+
+@pytest.mark.parametrize("kind", ["lm", "lmer"])
+def test_jointtest_returns_table(r_table, sleep_g, kind):
+    if kind == "lm":
+        m = lm("Reaction ~ Days * g", data=sleep_g).fit(verbose=False)
+        call = "emmeans::joint_tests(lm(Reaction ~ Days * g, d))"
+    else:
+        m = lmer("Reaction ~ Days * g + (1 | Subject)", data=sleep_g).fit(verbose=False)
+        call = """emmeans::joint_tests(
+            lmerTest::lmer(Reaction ~ Days * g + (1 | Subject), d),
+            lmer.df = "satterthwaite")"""
+    expected = r_table(f"as.data.frame({call})[c('F.ratio', 'p.value')]", d=sleep_g)
+    np.testing.assert_allclose(m.jointtest().select("F_ratio", "p_value"), expected)

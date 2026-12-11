@@ -101,7 +101,10 @@ class lm(model):
             **kwargs: Additional arguments to ``easystats::model_parameters()``
 
         Returns:
-            ``GT``, optional: Model summary if ``summary=True``, otherwise ``None``.
+            lm | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
+
+        Examples:
+            >>> lm("mpg ~ cyl", data).set_factors("cyl").fit().params
         """
         super().fit(
             conf_method=conf_method,
@@ -123,3 +126,4 @@ class lm(model):
             self.fitted = True
         if summary:
             return self.summary()
+        return self

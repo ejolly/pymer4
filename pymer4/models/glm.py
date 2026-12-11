@@ -65,7 +65,7 @@ class glm(lm):
             **kwargs: Additional arguments passed to ``parameters::model_parameters()``
 
         Returns:
-            GT, optional: Model summary if ``summary=True``
+            glm | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
         """
 
         super().fit(
@@ -80,6 +80,7 @@ class glm(lm):
         )
         if summary:
             return self.summary()
+        return self
 
     @requires_fit
     def summary(self, pretty=True, decimals=3, exponentiate=False):

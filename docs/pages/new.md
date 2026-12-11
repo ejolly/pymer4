@@ -6,6 +6,8 @@
 
 ### New
 
+- `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` return the model, so calls can be chained, e.g. `lm("mpg ~ cyl", data).set_factors("cyl").fit().params`. They previously returned `None`, so a notebook cell that ends in `.fit()` now shows the model. `.fit(summary=True)` still returns the summary table
+- `.jointtest()` and `.anova()` return the ANOVA table as a polars DataFrame, and still store it in `.result_anova`. `summary=True` still returns the formatted table
 - `.summary(exponentiate=True)` on `glm` and `glmer` models shows estimates exponentiated by R's `parameters::model_parameters()`, e.g. odds ratios for logistic models
 - `lm` and `glm` bootstrap confidence intervals come from R's `boot::boot.ci()`, and `conf_type` accepts `"perc"`, `"basic"`, `"norm"`, and `"bca"`
 - formulas with matrix-valued terms such as `scale(x)`, `poly(x, 2)`, and `splines::ns(x, 2)` now fit

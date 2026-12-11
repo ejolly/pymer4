@@ -268,7 +268,7 @@ class lmer(model):
             **kwargs: Additional arguments passed to ``parameters::model_parameters()``
 
         Returns:
-            GT, optional: Model summary if ``summary=True``
+            lmer | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
 
         Raises:
             TypeError: if ``control`` is passed; set it when creating the model
@@ -330,6 +330,7 @@ class lmer(model):
         self.fitted = True
         if summary:
             return self.summary()
+        return self
 
     @enable_logging
     def jointtest(
@@ -348,19 +349,18 @@ class lmer(model):
             anova_kwargs (dict): additional arguments to pass to `anova()`
 
         Returns:
-            GT | None: summary table if ``summary=True``; otherwise results are stored in ``.result_anova`` (also available as ``.result_jointtest``)
+            DataFrame | GT: the ANOVA table, also stored in ``.result_anova`` and ``.result_jointtest``, or the formatted summary table if ``summary=True``
         """
         defaults = {"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")}
         # mode is emmeans' other name for lmer.df, which wins if R gets both
         if "mode" in jointtest_kwargs:
             del defaults["lmer.df"]
-        super().jointtest(
+        return super().jointtest(
+            summary=summary,
             auto_ss_3=auto_ss_3,
             jointtest_kwargs={**defaults, **jointtest_kwargs},
             anova_kwargs=anova_kwargs,
         )
-        if summary:
-            return self.summary_jointtest()
 
     @enable_logging
     @requires_fit
