@@ -61,7 +61,7 @@ Inputs the spec implies that are most likely to trip a student. Each is a case i
 **Interfaces:**
 - Produces: `fit(...)` returns `self`, or the `GT` table with `summary=True`. `set_factors`, `unset_factors`, `set_contrasts` return `self`. `jointtest` and `anova` return `self.result_anova` (polars), or the `GT` table with `summary=True`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # test_lm.py
@@ -99,10 +99,10 @@ def test_jointtest_returns_table(r_table, sleep_g, kind):
     )
 ```
 
-- [ ] **Step 2:** Run `pixi run pytest pymer4/tests/test_lm.py -k "returns_model or return_model or returns_table"`. Expected: FAIL (`None is m`, `None` has no `select`).
-- [ ] **Step 3:** Add the return values. `lmer.jointtest` returns what `super().jointtest()` gives. Update each `Returns:` section; `.fit()` and `.set_factors()` docstrings get one chaining example: `lm("mpg ~ cyl", data).set_factors("cyl").fit().params`.
-- [ ] **Step 4:** Run the same command. Expected: PASS. Then `pixi run ok`. Expected: PASS.
-- [ ] **Step 5:** Add the release notes: what each method returns, and that a notebook cell ending in `.fit()` now shows the model.
+- [x] **Step 2:** Run `pixi run pytest pymer4/tests/test_lm.py -k "returns_model or return_model or returns_table"`. Expected: FAIL (`None is m`, `None` has no `select`).
+- [x] **Step 3:** Add the return values. `lmer.jointtest` returns what `super().jointtest()` gives. Update each `Returns:` section; `.fit()` and `.set_factors()` docstrings get one chaining example: `lm("mpg ~ cyl", data).set_factors("cyl").fit().params`.
+- [x] **Step 4:** Run the same command. Expected: PASS. Then `pixi run ok`. Expected: PASS.
+- [x] **Step 5:** Add the release notes: what each method returns, and that a notebook cell ending in `.fit()` now shows the model.
 
 **STOP: Phase 1 review.** Suggested commit: `fit(), set_factors() and set_contrasts() return the model; jointtest() returns its table`
 
@@ -119,10 +119,11 @@ def test_jointtest_returns_table(r_table, sleep_g, kind):
 
 **Interfaces:**
 - Produces: `model.emmeans(marginal_var, by=None, p_adjust="auto", type="response", normalize=False, infer=None, **kwargs) -> DataFrame`
-- Produces: `model.emtrends(var: str, by=None, p_adjust="auto", normalize=False, infer=None, **kwargs) -> DataFrame`. Both store the result in `.result_emmeans`.
+- Produces: `model.emtrends(var: str, by=None, p_adjust="auto", type="response", normalize=False, infer=None, **kwargs) -> DataFrame`. Both store the result in `.result_emmeans`.
+- Produces, in `emmeans_lib.py`: `has_transformation(model) -> bool`: whether `ref_grid(model)`'s `misc` slot has a `tran`. Checked: true for logit `glm` and for `log(y)`, false for `y ~ x`, `lmer` and an identity-link `glm`. It builds the grid with `lmer.df = "asymptotic"`, because only the scale is read.
 - `infer=None` means `[True, False]` without contrasts and `[True, True]` with them. `bool` or a pair is passed to R.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # test_lmer.py
@@ -168,19 +169,38 @@ def test_emtrends_by_factor_with_infer(r_table, credit):
     )
 ```
 
-- [ ] **Step 2:** Run `pixi run pytest pymer4/tests -k "continuous_values or emtrends"`. Expected: FAIL.
-- [ ] **Step 3:** Implement. Move the handling shared by both methods (normalized contrasts, level labels in `at`, `p_adjust`, `infer`) into one private helper in `base.py`. `emmeans` always calls `tidystats.emmeans`; delete the factor/continuous branch and its `TypeError`. `emtrends` with no `by` and no `contrasts` passes `specs="1"` and drops the column named `1`; otherwise `specs=by`, as today. Both `lmer` methods add the Satterthwaite arguments.
-- [ ] **Step 4:** Change the existing slope calls from `.emmeans(` to `.emtrends(`: `test_lm.py` (`Income` by `Student`, twice), `test_lmer.py` (`IV1` alone, by `DV_l`, by `IV3`; `IV3` by `DV_l`), `test_missing_data.py` (`Days`). Delete the `pytest.raises(TypeError)` block in `test_mixed_emmeans`. Leave `emmeans("Days", at={"Days": [0, 5]})` in `test_lmer.py`: it now tests means.
-- [ ] **Step 5:** Docstrings, per the spec's Documentation section. State in `.emmeans()` that a continuous predictor gets its mean, and in `.emtrends()` that response-scale slopes need `regrid="response"`.
-- [ ] **Step 6:** Run `pixi run ok`. Expected: PASS.
+- [x] **Step 2:** Run `pixi run pytest pymer4/tests -k "continuous_values or emtrends"`. Expected: FAIL.
+- [x] **Step 3:** Implement. Move the handling shared by both methods (normalized contrasts, level labels in `at`, `p_adjust`, `infer`) into one private helper in `base.py`. `emmeans` always calls `tidystats.emmeans`; delete the factor/continuous branch and its `TypeError`. `emtrends` with no `by` and no `contrasts` passes `specs="1"` and drops the column named `1`; otherwise `specs=by`, as today. Both `lmer` methods add the Satterthwaite arguments.
+- [x] **Step 4:** Change the existing slope calls from `.emmeans(` to `.emtrends(`: `test_lm.py` (`Income` by `Student`, twice), `test_lmer.py` (`IV1` alone, by `DV_l`, by `IV3`; `IV3` by `DV_l`), `test_missing_data.py` (`Days`). Delete the `pytest.raises(TypeError)` block in `test_mixed_emmeans`. Leave `emmeans("Days", at={"Days": [0, 5]})` in `test_lmer.py`: it now tests means.
+- [x] **Step 5:** Docstrings, per the spec's Documentation section. State in `.emmeans()` that a continuous predictor gets its mean.
+- [x] **Step 6:** Write the failing test for `type`, and run `pixi run pytest pymer4/tests/test_lm.py -k emtrends_type`. Expected: FAIL (the glm default gives log-odds).
+
+```python
+# test_lm.py
+@pytest.mark.parametrize("kind, type, regrid", [
+    ("glm", "response", ', regrid = "response"'),
+    ("glm", "link", ""),
+    ("log_lm", "response", ', regrid = "response"'),
+    ("lmer", "response", ""),
+])
+def test_emtrends_type(r_table, titanic, mtcars, cake, kind, type, regrid):
+    # glm:    survived ~ age * sex, binomial, missing ages dropped: emtrends(m, ~sex, var = "age")
+    # log_lm: log(mpg) ~ wt * factor(cyl):                          emtrends(m, ~cyl, var = "wt")
+    # lmer:   angle ~ recipe * temperature + (1 | replicate):       emtrends(m, ~recipe, var = "temperature",
+    #                                                                   lmer.df = "satterthwaite")
+    # compares the trend, SE and df columns
+```
+
+- [x] **Step 7:** Implement `type` as the spec describes: pass `regrid="response"` when `type="response"`, `has_transformation()` is true and the user gave no `regrid`. Any `type` other than `"response"` or `"link"` raises `ValueError`. Docstring (base and `lmer`): the spec's `type` table; that R's default is the link scale; that response-scale slopes hold at the predictor's mean or the value in `at`; `type="link"` for testing slopes of a `log(y)` mixed model. The `.emtrends()` release note says the default is the units of `y`.
+- [x] **Step 8:** Run `pixi run ok`. Expected: PASS.
 
 ### Task 3: slopes in the docs, and the release note
 
 **Files:** `docs/pages/new.md`, `docs/pages/quickstart.ipynb`, `docs/tutorials/02_categorical.ipynb`, method tables in `docs/tutorials/01_lm.ipynb`, `03_lmms.ipynb`
 
-- [ ] **Step 1:** Change the two slope cells in `quickstart` (`wt`; `wt` by `cyl`) and three in `02_categorical` (`flipper_length_mm`; by `species`; by `species` with `contrasts`) to `.emtrends()`, and the text around them. Add `.emtrends()` to each method table that lists `.emmeans()`.
-- [ ] **Step 2:** Put this first under Changes in the 0.10.0 release notes: `.emmeans("x")` for a continuous `x` now returns its mean instead of its slope, with no error; use `.emtrends("x")`. Remove or correct the existing bullet that says `.emmeans()` gives trends for other predictors. Add `.emtrends()` and `infer` under New.
-- [ ] **Step 3:** Run `rg -n 'emmeans\(' docs README.md pymer4` and confirm no remaining call asks for a slope. Notebooks are re-run in Phase 5.
+- [x] **Step 1:** Change the two slope cells in `quickstart` (`wt`; `wt` by `cyl`) and three in `02_categorical` (`flipper_length_mm`; by `species`; by `species` with `contrasts`) to `.emtrends()`, and the text around them. Add `.emtrends()` to each method table that lists `.emmeans()`.
+- [x] **Step 2:** Put this first under Changes in the 0.10.0 release notes: `.emmeans("x")` for a continuous `x` now returns its mean instead of its slope, with no error; use `.emtrends("x")`. Remove or correct the existing bullet that says `.emmeans()` gives trends for other predictors. Add `.emtrends()` and `infer` under New.
+- [x] **Step 3:** Run `rg -n 'emmeans\(' docs README.md pymer4` and confirm no remaining call asks for a slope. Notebooks are re-run in Phase 5.
 
 **STOP: Phase 2 review.** Suggested commit: `Add emtrends(); emmeans() always gives means`
 
@@ -253,8 +273,8 @@ def test_explore_formula_errors(credit, mtcars):
 - Test: `pymer4/tests/test_explore.py`
 
 **Interfaces:**
-- Consumes: `Term`, `parse_explore`, `grid_levels` (Task 4); `tidystats.emmeans`, `tidystats.emtrends`.
-- Produces: `explore_mem(model, target: Term, conditions: list[Term], levels, factors, type, p_adjust, nonlinear: bool, **kwargs) -> DataFrame`. `model` is the R model, `nonlinear` is true for `glm` and `glmer`, `kwargs` carry the Satterthwaite arguments.
+- Consumes: `Term`, `parse_explore`, `grid_levels` (Task 4); `tidystats.emmeans`, `tidystats.emtrends`, `has_transformation` (Task 2).
+- Produces: `explore_mem(model, target: Term, conditions: list[Term], levels, factors, type, p_adjust, **kwargs) -> DataFrame`. `model` is the R model, `kwargs` carry the Satterthwaite arguments.
 - Produces: `model.explore(formula: str, how="mem", type="response", p_adjust="auto") -> DataFrame`, decorated `@enable_logging @requires_fit`; stores `.result_emmeans`. An unknown `how` or `type` raises `ValueError`. Until Phase 4, `how="ame"` does too.
 
 - [ ] **Step 1: Write the failing tests.** Each case is `(formula, estimate column, R expression)`. The expression is evaluated after the model is fitted as `m`, and `[c(<estimate>, "SE")]` is taken from its data frame.
@@ -295,7 +315,8 @@ def test_explore_mem_response_scale(...):
     # survived ~ age * sex, binomial
     # "sex[female] ~ age[30]"  -> column "prob":
     #    emmeans(m, ~sex | age, at = list(age = 30, sex = "female"), type = "response")
-    # "sex[male - female]"     -> contrast(emmeans(m, ~sex, regrid = "response"), list(c(-1, 1)))
+    # "sex[male - female]"     -> column "odds_ratio", row "male / female":
+    #    summary(contrast(emmeans(m, ~sex), list("male - female" = c(-1, 1))), type = "response")
     # "sex[male - female]", type="link" -> contrast(emmeans(m, ~sex), list(c(-1, 1)))
     # "age"                    -> emtrends(m, ~1, var = "age", regrid = "response")
 
@@ -314,10 +335,10 @@ Penguins drop rows with `sex == "NA"` and nulls first; titanic keeps `survived, 
   - Terms with a contrast form `specs`; the rest form `by`. With no contrast, `specs` is the target (or `~1` for an overall slope) and `by` is the conditions.
   - One bracket contrast passes `{label: weights}`. Two use `specs=[target, condition]` and one weight vector over the cells, first variable fastest (`np.kron(condition_weights, target_weights)`), labelled `"Chinstrap - Adelie, male - female"`. Do not use the wrapper's `interaction`: it fails with a second condition.
   - A named method passes its name, so emmeans' default adjustment applies.
-  - Means pass `type`. Contrasts and slopes pass `regrid="response"` when `nonlinear` and `type="response"`.
+  - Means and contrasts between means pass `type`, so a logistic contrast is an odds ratio, as in `.emmeans()`. Slopes, and contrasts between slopes, follow the `.emtrends()` rule: `regrid="response"` when `type="response"` and `has_transformation()` is true.
   - Intervals always; tests for contrasts and slopes.
 - [ ] **Step 4:** Run the same command. Expected: PASS. Then `pixi run ok`.
-- [ ] **Step 5:** Docstring: the spec's formula table, and examples for a slope, means at values, a difference, a difference of differences, `cyl["6" - "4"]`, `Ethnicity["African American" - Asian]`, and `pairwise(sex)` (female minus male) against `sex[male - female]`. Release note under New.
+- [ ] **Step 5:** Docstring: the spec's formula table, and examples for a slope, means at values, a difference, a difference of differences, `cyl["6" - "4"]`, `Ethnicity["African American" - Asian]`, and `pairwise(sex)` (female minus male) against `sex[male - female]`. Say that logistic and `log(y)` contrasts between means are ratios, and show the `.emmeans(..., regrid="response")` call for a difference. Add pointers to `.explore()` in the `.emmeans()` and `.emtrends()` docstrings. Release note under New.
 
 **STOP: Phase 3 review.** Show the table each notebook 02 formula returns. Suggested commit: `Add explore(): formulas for marginal means, slopes and contrasts`
 
@@ -366,7 +387,7 @@ LOGIT = "survived ~ age * sex + fare + pclass"   # titanic, binomial; missing ag
 def test_explore_ame_matches_marginaleffects(...): ...
 
 
-@pytest.mark.parametrize("formula", ["sex", "sex[male - female]", "age"])
+@pytest.mark.parametrize("formula", ["sex", "age"])
 def test_explore_ame_differs_from_mem(r_table, titanic, formula):
     # survived ~ age * sex, binomial, the 714 rows with a known age.
     # Each is checked against R's emmeans and avg_* call; then:
@@ -374,7 +395,7 @@ def test_explore_ame_differs_from_mem(r_table, titanic, formula):
     assert not np.allclose(mem[estimate], ame[estimate], rtol=1e-3)
 ```
 
-Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0.2088 (AME); difference -0.5605, -0.5522; `age` 0.0000320, -0.000870.
+Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0.2088 (AME); `age` 0.0000320, -0.000870.
 
 - [ ] **Step 2:** Run `pixi run pytest pymer4/tests/test_explore.py -k ame`. Expected: FAIL.
 - [ ] **Step 3:** Implement `explore_ame`:
@@ -382,11 +403,11 @@ Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0
   - Means: `avg_predictions(variables={...}, by=[...])`. Slopes: `avg_slopes(variables=target, by=conditions, counterfactual={...})`.
   - Contrasts: call once without `hypothesis`, read the row order from the result, then build the matrix for those rows, one column per contrast per condition, and call again. Attach labels and condition values in Python; marginaleffects returns `custom` as the term.
   - A named method takes its coefficients and labels from `contrast_coefs`.
-  - `type` is passed as `"response"` or `"link"`.
-  - Rename and drop columns as in the spec's Columns table, in emmeans' column order. `estimate_name` for means is the name emmeans gives for that model and type (`prob`, `rate`, `emmean`, ...), read from the `explore_mem` result for the same formula.
+  - `type` is passed as `"response"` or `"link"`. Contrasts between means stay differences, as marginaleffects gives them, in a column named `estimate`.
+  - Rename and drop columns as in the spec's Columns table, in emmeans' column order. `estimate_name` for means is the name emmeans gives for that model and type (`prob`, `rate`, `emmean`, ...), read from the `explore_mem` result for the same formula. For `lm` and `lmer` it is always `emmean`, because marginaleffects does not convert a `log(y)` outcome.
   - `p_adjust` other than `"auto"` or `"none"` raises `ValueError`, pointing to `how="mem"`.
 - [ ] **Step 4:** Run the same command. Expected: PASS. Then `pixi run ok`.
-- [ ] **Step 5:** Docstring: MEM and AME in plain words, the same question asked both ways, z tests, and the spec's Mixed models paragraph with its table: a GLMM's MEM and AME differ because of people and because of clusters. Release notes: `how="ame"`, the new R package, and that pip users must install it in R.
+- [ ] **Step 5:** Docstring: MEM and AME in plain words, the same question asked both ways, that `"mem"` contrasts of a logistic model are odds ratios and `"ame"` ones are differences in probability (differences average cleanly over people, odds ratios do not: the odds ratio of the averages is not the average odds ratio), z tests, and the spec's Mixed models paragraph with its table: a GLMM's MEM and AME differ because of people and because of clusters. Release notes: `how="ame"`, the new R package, and that pip users must install it in R.
 
 **STOP: Phase 4 review.** Show MEM and AME side by side for the titanic model. Suggested commit: `explore(how="ame"): average marginal effects from marginaleffects`
 
@@ -460,6 +481,7 @@ Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0
 - [ ] "In OLS they're identical" holds for `sex`. Add that it does not hold for the `age` slope here (-0.0038 vs -0.0040), and why.
 - [ ] Replace "Income", "Rating" and "being a student" with age, sex and survival.
 - [ ] `m_log.exponentiate()` becomes `m_log.summary(exponentiate=True)`.
+- [ ] `sex[male-female]` across ages uses `how="ame"`, which gives the differences in probability its text describes; add the default call beside it for odds ratios. See the spec's "Odds ratios in notebook 03". Add two or three sentences on why AMEs are differences and not odds ratios, with the two-passenger example (0.50/0.10 and 0.90/0.50: both odds ratios 0.11, odds ratio of the averages 0.18).
 - [ ] `.plot_explore()` cells: seaborn line plots of `.explore("age[...] ~ sex")` with its interval.
 - [ ] Common steps 1-6.
 

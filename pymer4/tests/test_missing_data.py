@@ -66,7 +66,7 @@ def test_methods_with_missing_data(sleep_missing):
     # Simulations have one row per row used to fit the model
     n_used = sleep_missing.height - len(missing_rows(sleep_missing))
     assert model.simulate(2).shape == (n_used, 2)
-    assert isinstance(model.emmeans("Days"), pl.DataFrame)
+    assert isinstance(model.emtrends("Days"), pl.DataFrame)
 
     model.fit(conf_method="boot", nboot=20, parallel="no", ncpus=1)
     assert model.result_boots.shape[0] == 20

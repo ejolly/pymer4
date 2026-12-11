@@ -3,7 +3,7 @@ import rpy2.robjects as ro
 from .tibble import as_tibble
 from .bridge import ensure_r_input, ensure_py_output
 
-__all__ = ["joint_tests", "emmeans", "emtrends", "ref_grid"]
+__all__ = ["joint_tests", "emmeans", "emtrends", "has_transformation", "ref_grid"]
 
 lib_emmeans = importr("emmeans")
 
@@ -108,3 +108,18 @@ def ref_grid(model, *args, **kwargs):
     ref = lib_emmeans.ref_grid(model, *args, **kwargs)
     grid_summary = lib_emmeans.summary_emmGrid(ref)
     return grid_summary
+
+
+@ensure_r_input
+def has_transformation(model):
+    """Whether a model's predictions can be converted to the units of ``y``: it has a link function, such as logit, or a transformed outcome in its formula, such as ``log(y)``. Read from the grid `emmeans::ref_grid() <https://rvlenth.github.io/emmeans/reference/ref_grid.html>`_ makes, which is what ``type="response"`` acts on.
+
+    Args:
+        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+
+    Returns:
+        bool: True if there is something to convert
+    """
+    # Only the scale is read, so skip R's slow degrees of freedom for mixed models
+    grid = lib_emmeans.ref_grid(model, **{"lmer.df": "asymptotic"})
+    return "tran" in grid.slots["misc"].names

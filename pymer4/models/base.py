@@ -1,7 +1,13 @@
 from ..tidystats.broom import glance, augment, tidy_anova
 from ..tidystats.stats import model_matrix, dropped_rows
 from ..tidystats.multimodel import predict, simulate
-from ..tidystats.emmeans_lib import emmeans, emtrends, joint_tests, ref_grid
+from ..tidystats.emmeans_lib import (
+    emmeans,
+    emtrends,
+    has_transformation,
+    joint_tests,
+    ref_grid,
+)
 from ..tidystats.easystats import (
     report as report_,
     model_params,
@@ -684,13 +690,35 @@ class model(RConsole):
 
     @property
     def effects(self):
-        """Result of the last ``.emmeans()`` or ``.empredict()`` call; alias for ``.result_emmeans``"""
+        """Result of the last ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` call; alias for ``.result_emmeans``"""
         return self.result_emmeans
 
     @property
     def diagnostics(self):
         """Model fit statistics from ``broom::glance()`` and ``performance::model_performance()``; alias for ``.result_fit_stats``"""
         return self.result_fit_stats
+
+    def _emmeans_arguments(self, kwargs, p_adjust, normalize, infer):
+        """Arguments shared by ``.emmeans()`` and ``.emtrends()``, in the form R's emmeans takes them"""
+        arguments = dict(kwargs)
+        contrasts = arguments.get("contrasts")
+        if contrasts and normalize:
+            arguments["contrasts"] = {
+                name: np.array(weights) / np.linalg.norm(weights)
+                for name, weights in contrasts.items()
+            }
+        if arguments.get("at"):
+            arguments["at"] = {
+                name: _level_labels(values) if self._is_declared(name) else values
+                for name, values in arguments["at"].items()
+            }
+        # "auto" passes no adjustment, so emmeans picks its default
+        if p_adjust != "auto":
+            arguments["adjust"] = p_adjust
+        if infer is None:
+            infer = [True, False] if contrasts is None else [True, True]
+        arguments["infer"] = np.atleast_1d(infer)
+        return arguments
 
     @enable_logging
     @requires_fit
@@ -701,85 +729,102 @@ class model(RConsole):
         p_adjust="auto",
         type="response",
         normalize=False,
+        infer: bool | list | None = None,
         **kwargs,
     ):
-        """Compute marginal means/trends and optionally contrasts between those means/trends at different factor levels, with `emmeans::emmeans() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emmeans>`_ and `emmeans::emtrends() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emtrends>`_. ``marginal_var`` is the predictor to compute them for. Use the column name, ``x``, for a term such as ``center(x)``. It gets means if it is a factor: a column set with ``.set_factors()``, a string or boolean column, or a column in a factor call in the formula, e.g. ``cyl`` in ``factor(cyl)``. Any other predictor gets trends (slopes), per raw unit of ``x`` for ``center(x)`` or ``standardize(x)`` in the formula. ``by`` is an optional factor predictor to calculate separate means or trends for. If ``contrasts`` is provided, they are computed with respect to the marginal means or trends calculated
+        """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over and other continuous predictors are held at their means.
+
+        A continuous predictor also gets a mean, not a slope: the estimated outcome at that predictor's mean (or at both of its values, if it has only two), or at the values given in ``at``. Use ``.emtrends()`` for slopes.
+
+        Use the column name, ``x``, for a term such as ``center(x)`` or ``factor(x)``.
 
         Args:
-            marginal_var (str | list): name of predictor to compute means or contrasts for
-            by (str/list): predictor(s) to compute separate means or trends for
-            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
-            type (str): compute marginal means and contrasts on the 'response' or 'link' scale; Default 'response' (e.g. probabilities for logistic regression)
+            marginal_var (str | list): name of predictor(s) to compute means for
+            by (str | list | None, optional): predictor(s) to compute separate means for
+            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for means, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
+            type (str): compute means and contrasts on the 'response' or 'link' scale; Default 'response' (e.g. probabilities for logistic regression)
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more that 2 factor levels; Default False
-            **kwargs: passed to ``emmeans()`` or ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to specify comparison within `marginal_var`; ``interaction`` (str | dict) how to specify any contrasts between levels of `by`; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula
+            infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for means, and both for contrasts
+            **kwargs: passed to ``emmeans()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare the levels of ``marginal_var``; ``interaction`` (str | dict) how to compare those contrasts between levels of ``by``; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula
 
         Returns:
-            DataFrame: Table of marginal means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()`` or ``.empredict()`` result
+            DataFrame: Table of means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` result
 
         Raises:
-            TypeError: if multiple ``marginal_var`` mix factors and continuous predictors
             ValueError: if the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
+
+        Examples:
+            >>> # Model is y ~ x * group
+            >>> model.emmeans("group")  # mean of each group
+            >>> model.emmeans("group", contrasts="pairwise")  # differences between them
+            >>> model.emmeans("x", at={"x": [10, 20]})  # means at two values of x
         """
+        self.result_emmeans = emmeans(
+            self.r_model,
+            specs=[marginal_var] if isinstance(marginal_var, str) else marginal_var,
+            by=by,
+            type=type,
+            **self._emmeans_arguments(kwargs, p_adjust, normalize, infer),
+        )
+        return self.result_emmeans
 
-        contrasts = kwargs.get("contrasts", None)
-        if contrasts and normalize:
-            contrasts = {
-                k: np.array(v) / np.linalg.norm(v) for k, v in contrasts.items()
-            }
-            kwargs["contrasts"] = contrasts
+    @enable_logging
+    @requires_fit
+    def emtrends(
+        self,
+        var: str,
+        by: str | list | None = None,
+        p_adjust="auto",
+        type="response",
+        normalize=False,
+        infer: bool | list | None = None,
+        **kwargs,
+    ):
+        """Estimate the slope of a continuous predictor, overall or at each level of a factor, and optionally contrasts between those slopes, with `emmeans::emtrends() <https://rvlenth.github.io/emmeans/reference/emtrends.html>`_. Use ``.emmeans()`` for means.
 
-        at = kwargs.get("at", None)
-        if at:
-            _at = dict()
-            for k, v in at.items():
-                if self._is_declared(k):
-                    v = _level_labels(v)
-                _at[k] = v
-            kwargs["at"] = _at
+        Use the column name, ``x``, for a term such as ``center(x)`` or ``standardize(x)``; slopes are per raw unit of ``x``.
 
-        # "auto" passes no adjustment, so emmeans picks its default
-        if p_adjust != "auto":
-            kwargs["adjust"] = p_adjust
+        Slopes are in the units of ``y`` by default, e.g. change in probability for a logistic model, or change in ``y`` when the formula has ``log(y)``. With ``type="link"`` they are on the scale the model was fit on, e.g. change in log-odds or in ``log(y)``. The two are the same for other models. R's own default is the link scale, and it ignores ``type``; pymer4 passes ``regrid="response"`` for you.
 
-        # P-values and CIs display
-        infer = np.array([True, False]) if contrasts is None else np.array([True, True])
-        marginal_var = [marginal_var] if isinstance(marginal_var, str) else marginal_var
+        When the two scales differ, a slope in the units of ``y`` changes along the curve, so it describes one point: the mean of ``x``, or the value given in ``at``.
 
-        # Separate continuous and categorical predictors
-        factors = self._factor_columns()
-        marginals_are_factors = sum([var in factors for var in marginal_var])
-        all_marginal_factors = marginals_are_factors == len(marginal_var)
-        all_marginal_trends = marginals_are_factors == 0
-        if (not all_marginal_factors) and (not all_marginal_trends):
-            raise TypeError(
-                "When using more than 1 marginal_var they must all be the same type, i.e. all factors or all continuous"
-            )
-        # Guard against the fact that emtrends works a little differently than emmeans.
-        # It will always return slopes per factor level even when by is not specified
-        # however specifying a contrast when by=None will produce an error as the
-        # categorical variable will be missing in emmgrid. So to marginalize over all
-        # factor levels we pass in the continuous variable to both var and specs
-        if all_marginal_trends:
-            self.result_emmeans = emtrends(
-                self.r_model,
-                var=marginal_var,
-                specs=marginal_var if by is None and contrasts is None else by,
-                infer=infer,
-                type=type,
-                **kwargs,
-            )
-            if by is None:
-                self.result_emmeans = self.result_emmeans.drop(marginal_var)
-        else:
-            self.result_emmeans = emmeans(
-                self.r_model,
-                specs=marginal_var,
-                by=by,
-                infer=infer,
-                type=type,
-                **kwargs,
-            )
+        Args:
+            var (str): name of the continuous predictor
+            by (str | list | None, optional): predictor(s) to compute separate slopes for. Defaults to None, which gives one slope averaged over the levels of every factor
+            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for slopes, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
+            type (str): 'response' for slopes in the units of ``y`` or 'link' for the scale the model was fit on; Default 'response'
+            normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more that 2 factor levels; Default False
+            infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for slopes, and both for contrasts
+            **kwargs: passed to ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare slopes between the levels of ``by``; ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula
 
+        Returns:
+            DataFrame: Table of slopes or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` result
+
+        Raises:
+            ValueError: if ``type`` is not 'response' or 'link', the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
+
+        Examples:
+            >>> # Model is y ~ x * group
+            >>> model.emtrends("x")  # slope of x, averaged over groups
+            >>> model.emtrends("x", by="group")  # slope of x in each group
+            >>> model.emtrends("x", by="group", contrasts="pairwise")  # differences between them
+        """
+        if type not in ("response", "link"):
+            raise ValueError(f"type must be 'response' or 'link', not {type!r}")
+        # Regridding also changes an lmer's degrees of freedom, so do it only
+        # when there is something to convert
+        if type == "response" and has_transformation(self.r_model):
+            kwargs.setdefault("regrid", "response")
+
+        # "1" is R's ~1: one row, with a constant column named 1
+        overall = by is None and kwargs.get("contrasts") is None
+        slopes = emtrends(
+            self.r_model,
+            var=var,
+            specs="1" if overall else by,
+            **self._emmeans_arguments(kwargs, p_adjust, normalize, infer),
+        )
+        self.result_emmeans = slopes.drop("1") if overall else slopes
         return self.result_emmeans
 
     @requires_fit
@@ -794,7 +839,7 @@ class model(RConsole):
             **kwargs: passed to ``ref_grid()`` in R
 
         Returns:
-            predictions (DataFrame): A DataFrame containing the predicted values and their uncertainty; also stored in ``.effects``, replacing any earlier ``.emmeans()`` or ``.empredict()`` result
+            predictions (DataFrame): A DataFrame containing the predicted values and their uncertainty; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` result
 
         Raises:
             ValueError: if the model is not fitted, or its factors or contrasts changed since the last ``.fit()``

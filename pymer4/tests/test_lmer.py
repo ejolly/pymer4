@@ -191,16 +191,16 @@ def test_categorical_lmm(penguins):
 
     # 1 slope, which matches sumary output
     # since we centered and used sum coding
-    out = model.emmeans("IV1")
+    out = model.emtrends("IV1")
     assert out.shape == (1, 5)  # drop var name?
     trend = out.select("IV1_trend").item()
     beta = model.result_fit.filter(col("term") == "IV1").select("estimate").item()
     assert np.allclose(trend, beta)
 
     # Slope diffs of IV1 across 2 levels of DV_l
-    out = model.emmeans("IV1", "DV_l")
+    out = model.emtrends("IV1", "DV_l")
     assert out.shape == (2, 6)
-    out = model.emmeans("IV1", "DV_l", contrasts="pairwise")
+    out = model.emtrends("IV1", "DV_l", contrasts="pairwise")
     assert out.shape == (1, 8)
 
     # 2 continuous and 1 factor
@@ -214,7 +214,7 @@ def test_categorical_lmm(penguins):
 
     # Difference between slopes of IV3 at both levels of DV_l
     slope_diffs = (
-        model.emmeans("IV3", by="DV_l", contrasts="pairwise").select("estimate").item()
+        model.emtrends("IV3", by="DV_l", contrasts="pairwise").select("estimate").item()
     )
     # Equivalent to the model beta, which is half the diff because of sum-coding
     interaction_beta = (
@@ -224,8 +224,8 @@ def test_categorical_lmm(penguins):
     assert np.allclose(slope_diffs, interaction_beta)
     # Stratify continuous by other continuous at it's mean which is what
     # the marginal slope is since we mean-centered
-    at_mean = model.emmeans("IV1", by="IV3", at={"IV3": model.data["IV3"].mean()})
-    assert_frame_equal(at_mean.drop("IV3"), model.emmeans("IV1"))
+    at_mean = model.emtrends("IV1", by="IV3", at={"IV3": model.data["IV3"].mean()})
+    assert_frame_equal(at_mean.drop("IV3"), model.emtrends("IV1"))
 
 
 def test_model_comparison(sleep):
@@ -664,3 +664,19 @@ def test_new_data_keeps_training_type(r_table, sleep):
     )["value"]
     new = data.filter(col("uid") == 100_000)
     np.testing.assert_allclose(m.predict(new), expected)
+
+
+def test_emmeans_means_at_continuous_values(r_table, cake):
+    m = lmer("angle ~ recipe * temperature + (1 | replicate)", data=cake)
+    m.fit(verbose=False)
+    result = m.emmeans("temperature", at={"temperature": [175, 225]})
+    expected = r_table(
+        """
+        m <- lmerTest::lmer(angle ~ recipe * temperature + (1 | replicate), d)
+        as.data.frame(emmeans::emmeans(m, ~temperature,
+            at = list(temperature = c(175, 225)), lmer.df = "satterthwaite"
+        ))[c("emmean", "SE", "df")]
+        """,
+        d=cake,
+    )
+    np.testing.assert_allclose(result.select("emmean", "SE", "df"), expected)

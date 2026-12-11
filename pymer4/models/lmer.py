@@ -364,23 +364,65 @@ class lmer(model):
 
     @enable_logging
     @requires_fit
-    def emmeans(self, marginal_var, by=None, p_adjust="auto", **kwargs):
-        """Compute marginal means/trends and/or contrasts between them, with `emmeans::emmeans() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emmeans>`_ and `emmeans::emtrends() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emtrends>`_. ``marginal_var`` is the predictor to compute them for. Use the column name, ``x``, for a term such as ``center(x)``. It gets means if it is a factor: a column set with ``.set_factors()``, a string or boolean column, or a column in a factor call in the formula, e.g. ``cyl`` in ``factor(cyl)``. Any other predictor gets trends (slopes), per raw unit of ``x`` for ``center(x)`` or ``standardize(x)`` in the formula. ``by`` is an optional predictor to compute separate means or trends for. If ``contrasts`` is not specified, only means or trends are returned
+    def emmeans(self, marginal_var, by=None, p_adjust="auto", infer=None, **kwargs):
+        """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over and other continuous predictors are held at their means.
+
+        A continuous predictor also gets a mean, not a slope: the estimated outcome at that predictor's mean (or at both of its values, if it has only two), or at the values given in ``at``. Use ``.emtrends()`` for slopes.
+
+        Use the column name, ``x``, for a term such as ``center(x)`` or ``factor(x)``.
 
         Args:
-            marginal_var (str): name of predictor to compute means or contrasts for
-            by (str/list): predictor(s) to compute separate means or contrasts for
-            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
-            **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to specify comparisons within `marginal_var`, or ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula; Satterthwaite degrees of freedom are always used
+            marginal_var (str | list): name of predictor(s) to compute means for
+            by (str | list | None, optional): predictor(s) to compute separate means for
+            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for means, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
+            infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for means, and both for contrasts
+            **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to compare the levels of ``marginal_var``, or ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula; Satterthwaite degrees of freedom are always used
 
         Returns:
-            DataFrame: Table of marginal means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()`` or ``.empredict()`` result
+            DataFrame: Table of means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` result
         """
 
         return super().emmeans(
             marginal_var,
             by,
             p_adjust=p_adjust,
+            infer=infer,
+            # Dotted names: these travel through R's ``...``, where rpy2 does not translate ``_``
+            **{"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")},
+            **kwargs,
+        )
+
+    @enable_logging
+    @requires_fit
+    def emtrends(
+        self, var, by=None, p_adjust="auto", type="response", infer=None, **kwargs
+    ):
+        """Estimate the slope of a continuous predictor, overall or at each level of a factor, and optionally contrasts between those slopes, with `emmeans::emtrends() <https://rvlenth.github.io/emmeans/reference/emtrends.html>`_. Use ``.emmeans()`` for means.
+
+        Use the column name, ``x``, for a term such as ``center(x)`` or ``standardize(x)``; slopes are per raw unit of ``x``.
+
+        Slopes are in the units of ``y`` by default, e.g. change in probability for a logistic model, or change in ``y`` when the formula has ``log(y)``. With ``type="link"`` they are on the scale the model was fit on, e.g. change in log-odds or in ``log(y)``. The two are the same for other models. R's own default is the link scale, and it ignores ``type``; pymer4 passes ``regrid="response"`` for you. To test slopes of an ``lmer`` with ``log(y)``, use ``type="link"``: in the units of ``y``, R gives every slope the same, usually lower, degrees of freedom.
+
+        When the two scales differ, a slope in the units of ``y`` changes along the curve, so it describes one point: the mean of ``x``, or the value given in ``at``.
+
+        Args:
+            var (str): name of the continuous predictor
+            by (str | list | None, optional): predictor(s) to compute separate slopes for. Defaults to None, which gives one slope averaged over the levels of every factor
+            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for slopes, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
+            type (str): 'response' for slopes in the units of ``y`` or 'link' for the scale the model was fit on; Default 'response'
+            infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for slopes, and both for contrasts
+            **kwargs: passed to ``model.emtrends()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to compare slopes between the levels of ``by``, or ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula; Satterthwaite degrees of freedom are always used
+
+        Returns:
+            DataFrame: Table of slopes or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` result
+        """
+
+        return super().emtrends(
+            var,
+            by,
+            p_adjust=p_adjust,
+            type=type,
+            infer=infer,
             # Dotted names: these travel through R's ``...``, where rpy2 does not translate ``_``
             **{"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")},
             **kwargs,

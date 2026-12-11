@@ -453,7 +453,7 @@ def test_mixed_emmeans(credit):
 
     # Continuous marginal slopes:
     # emmeans uses evenly weighted sum coding for factors
-    marginal_slopes = model.emmeans("Income", by="Student")
+    marginal_slopes = model.emtrends("Income", by="Student")
     no_slope = (
         marginal_slopes.filter(col("Student") == "No").select("Income_trend").item()
     )
@@ -463,10 +463,6 @@ def test_mixed_emmeans(credit):
     yes_slope_minus_no_slope = yes_slope - no_slope
     no_slope_minus_yes_slope = no_slope - yes_slope
     average_slope = np.mean([yes_slope, no_slope])
-
-    # Marginal var must be factors OR continuous by not both
-    with pytest.raises(TypeError):
-        model.emmeans(marginal_var=["Student", "Income"])
 
     # Check against default lm parameter estimates:
     # Model parameters will not match emmeans
@@ -540,7 +536,7 @@ def test_mixed_emmeans(credit):
 
     # We can also compute slope contrasts, i.e. the interaction by comparing marginal
     # estimates
-    contrast = model.emmeans(marginal_var="Income", by="Student", contrasts="pairwise")
+    contrast = model.emtrends("Income", by="Student", contrasts="pairwise")
     contrast_estimate = contrast.select("estimate").item()
     # Should match the diff in marginal estimates we calculated manually
     assert np.allclose(contrast_estimate, no_slope_minus_yes_slope)
@@ -1064,3 +1060,65 @@ def test_jointtest_returns_table(r_table, sleep_g, kind):
             lmer.df = "satterthwaite")"""
     expected = r_table(f"as.data.frame({call})[c('F.ratio', 'p.value')]", d=sleep_g)
     np.testing.assert_allclose(m.jointtest().select("F_ratio", "p_value"), expected)
+
+
+def test_emtrends_overall_slope(r_table, credit):
+    m = lm("Balance ~ Income * Student", data=credit).fit(verbose=False)
+    result = m.emtrends("Income")
+    expected = r_table(
+        """m <- lm(Balance ~ Income * Student, d)
+        as.data.frame(emmeans::emtrends(m, ~1, var = "Income"))[c("Income.trend", "SE")]""",
+        d=credit,
+    )
+    assert result.columns == ["Income_trend", "SE", "df", "lower_CL", "upper_CL"]
+    np.testing.assert_allclose(result.select("Income_trend", "SE"), expected)
+
+
+def test_emtrends_by_factor_with_infer(r_table, credit):
+    m = lm("Balance ~ Income * Student", data=credit).fit(verbose=False)
+    result = m.emtrends("Income", by="Student", infer=True)
+    expected = r_table(
+        """m <- lm(Balance ~ Income * Student, d)
+        s <- summary(emmeans::emtrends(m, ~Student, var = "Income"), infer = TRUE)
+        as.data.frame(s)[c("Income.trend", "lower.CL", "p.value")]""",
+        d=credit,
+    )
+    np.testing.assert_allclose(
+        result.select("Income_trend", "lower_CL", "p_value"), expected
+    )
+
+
+@pytest.mark.parametrize(
+    "kind, type, regrid",
+    [
+        ("glm", "response", ', regrid = "response"'),
+        ("glm", "link", ""),
+        ("log_lm", "response", ', regrid = "response"'),
+        ("lmer", "response", ""),
+    ],
+)
+def test_emtrends_type(r_table, titanic, mtcars, cake, kind, type, regrid):
+    if kind == "glm":
+        data = titanic.select("survived", "age", "sex").drop_nulls()
+        m = glm("survived ~ age * sex", data=data, family="binomial")
+        var, by = "age", "sex"
+        r_model = "glm(survived ~ age * sex, binomial, d)"
+    elif kind == "log_lm":
+        data = mtcars
+        m = lm("log(mpg) ~ wt * factor(cyl)", data=data)
+        var, by = "wt", "cyl"
+        r_model = "lm(log(mpg) ~ wt * factor(cyl), d)"
+    else:
+        data = cake
+        m = lmer("angle ~ recipe * temperature + (1 | replicate)", data=data)
+        var, by = "temperature", "recipe"
+        r_model = "lmerTest::lmer(angle ~ recipe * temperature + (1 | replicate), d)"
+        regrid = ', lmer.df = "satterthwaite"'
+    result = m.fit(verbose=False).emtrends(var, by=by, type=type)
+    expected = r_table(
+        f"""m <- {r_model}
+        trends <- emmeans::emtrends(m, ~{by}, var = "{var}"{regrid})
+        as.data.frame(trends)[c("{var}.trend", "SE", "df")]""",
+        d=data,
+    )
+    np.testing.assert_allclose(result.select(f"{var}_trend", "SE", "df"), expected)

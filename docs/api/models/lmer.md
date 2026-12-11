@@ -52,6 +52,7 @@ Estimation methods comprise the most common method you will work with on a routi
 .. autofunction:: pymer4.models.lmer.lmer.jointtest
 .. autofunction:: pymer4.models.lmer.lmer.anova
 .. autofunction:: pymer4.models.lmer.lmer.emmeans
+.. autofunction:: pymer4.models.lmer.lmer.emtrends
 .. autofunction:: pymer4.models.base.model.empredict
 .. autofunction:: pymer4.models.lmer.lmer.predict
 .. autofunction:: pymer4.models.lmer.lmer.simulate

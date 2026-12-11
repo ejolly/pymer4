@@ -55,7 +55,17 @@ It returns `.result_jointtest`, for every model class and for the `.anova()` ali
 ### 3. `.emmeans()` gives means, `.emtrends()` gives slopes
 **`.emmeans()`** passes every request to `emmeans::emmeans()`. A continuous predictor gets the mean at its average, or at the values given in `at`. Factors and continuous predictors can be combined, e.g. `emmeans(["Student", "Income"], at={"Income": [20, 50]})`; the `TypeError` for mixing them goes.
 
-**`.emtrends(var, by=None, p_adjust="auto", normalize=False, infer=None, **kwargs)`** calls `emmeans::emtrends()` and stores its table in `.effects`. With no `by` and no `contrasts`, it passes `specs = ~1`, so there is one overall row, and R's constant `1` column is dropped. `contrasts`, `interaction` and `at` work as in `.emmeans()`. It has no `type`, which does not change slopes; slopes on the response scale need `regrid="response"`.
+**`.emtrends(var, by=None, p_adjust="auto", type="response", normalize=False, infer=None, **kwargs)`** calls `emmeans::emtrends()` and stores its table in `.effects`. With no `by` and no `contrasts`, it passes `specs = ~1`, so there is one overall row, and R's constant `1` column is dropped. `contrasts`, `interaction` and `at` work as in `.emmeans()`.
+
+**`type` in `.emtrends()`.** `"response"` (default) gives slopes in the units of `y`; `"link"` gives them on the scale the model was fit on:
+
+| Model | `"response"` | `"link"` |
+|---|---|---|
+| `y ~ x` (`lm`, `lmer`) | units of `y` | the same |
+| logistic (`glm`, `glmer`) | probability | log-odds |
+| `log(y) ~ x` (`lm`, `lmer`) | units of `y` | log units |
+
+R's `emtrends()` ignores `type` without a message, and its default is the link scale. `"response"` passes `regrid = "response"`, but only when emmeans has recorded something to convert: a link, or a transformed outcome such as `log(y)`. Regridding an ordinary `lmer` would leave the slopes alone and lower their Satterthwaite df (cake: 250 to 16). For an `lmer` of `log(y)` there is something to convert, so R's lower shared df applies and intervals are wide; the docstring recommends `type="link"` for testing those slopes. The docstring also says that response-scale slopes hold at the predictor's mean, or at the value in `at`, because the curve bends. A `regrid` the user passes is used as given.
 
 **`infer`**, on both, is R's argument: `True`, `False`, or a pair for intervals and tests. `None` keeps today's behaviour: intervals for means and slopes, intervals and tests for contrasts.
 
@@ -103,13 +113,24 @@ Left of `~` is what to estimate. Right of it are conditions, joined with `+`.
 | slopes | `avg_slopes(m, variables = "x")`; within groups, every row is set to each group (`datagrid(grid_type = "counterfactual")`) |
 | contrasts | the same with `hypothesis =` the coefficients; for a named method, emmeans' own (`pairwise.emmc()`, ...) |
 
-**`type`.** `"response"` (default) gives means, slopes and differences in outcome units, so a logistic model's contrasts are differences in probability. `.emmeans()` keeps R's odds ratios. For `glm` and `glmer` under `"mem"`, contrasts and slopes use `regrid="response"`. `"link"` gives everything on the model's scale.
+**`type`.** `"response"` (default) and `"link"` mean what they do in `.emmeans()` and `.emtrends()`, so `"mem"` returns exactly what those methods return. For a logistic model:
 
-**Columns.** Both `how` values return the same columns in the same order, with emmeans' names. AME results are z-based, so they use the names emmeans gives z-based results:
+| Request | `"mem"` | `"ame"` |
+|---|---|---|
+| means | probabilities | probabilities |
+| slopes, and contrasts between slopes | change in probability | change in probability |
+| contrasts between means | **odds ratios** | **differences in probability** |
+| difference of differences | ratio of odds ratios | difference in probability differences |
+
+With `type="link"` all of these are log-odds. Contrasts between means differ because each package's default is kept: emmeans gives ratios, marginaleffects differences. A `log(y)` model's `"mem"` contrasts are ratios too. R relabels a ratio, so `sex[male - female]` gives a row named `male / female`. The docstring states this, and shows how to get a difference in probability for a typical case: `.emmeans("sex", contrasts={"male - female": [-1, 1]}, regrid="response")`.
+
+marginaleffects converts links but not a transformed outcome, so `"ame"` for `log(y)` stays in log units. The docstring says so.
+
+**Columns.** For means and slopes, both `how` values return the same columns in the same order, with emmeans' names. Contrasts between means of a `glm` or `glmer` have `odds_ratio` (or `ratio`) and `null` under `"mem"`, and `estimate` under `"ame"`. AME results are z-based, so they use the names emmeans gives z-based results:
 
 | marginaleffects | Column |
 |---|---|
-| `estimate` | means: emmeans' name for that model and scale (`prob`, `rate`, `emmean`, ...); slopes: `<x>_trend`, e.g. `age_trend`; contrasts: `estimate` |
+| `estimate` | means: emmeans' name for that model and scale (`prob`, `rate`, ...), and `emmean` for `lm` and `lmer`; slopes: `<x>_trend`, e.g. `age_trend`; contrasts: `estimate` |
 | `std.error` | `SE` |
 | `df` | `df` (infinite) |
 | `conf.low`, `conf.high` | `asymp_LCL`, `asymp_UCL` |
@@ -139,7 +160,7 @@ New `tidystats/marginaleffects.py` wraps `avg_predictions()`, `avg_slopes()` and
 They return `self`, as scikit-learn's `set_params()` does, so `lm(f, d).set_factors({...}).fit().params` works. Notebook 08 teaches this chaining. `.unset_factors()` does the same, for consistency.
 
 ### Documentation
-- `.explore()`: the formula table, MEM and AME in plain words, links to the R functions, and runnable examples. The examples include quoted level names (`cyl["6" - "4"]`, `Ethnicity["African American" - Asian]`), the sign of `pairwise(sex)` against `sex[male - female]`, and the same question with `how="mem"` and `how="ame"`.
+- `.explore()`: the formula table, MEM and AME in plain words, links to the R functions, and runnable examples. The examples include quoted level names (`cyl["6" - "4"]`, `Ethnicity["African American" - Asian]`), the sign of `pairwise(sex)` against `sex[male - female]`, and the same question with `how="mem"` and `how="ame"`, including odds ratio against difference in probability.
 - `.emmeans()` and `.emtrends()` docstrings (base and `lmer`) point to each other and to `.explore()`. `.emmeans()` says that a continuous predictor gets a mean, not a slope.
 - `quickstart.ipynb` and `02_categorical.ipynb`: slopes use `.emtrends()`, and quickstart introduces `.explore()`. Re-run both.
 - The new return values in each docstring.
@@ -155,11 +176,12 @@ Each compares with the direct R call. Existing tests that get slopes from `.emme
 | `test_emmeans_means_at_continuous_values` (lmer) | `emmeans(m, ~temperature, at = list(temperature = c(175, 225)))` with Satterthwaite df |
 | `test_emtrends_overall_slope` (lm) | `emtrends(m, ~1, var = "Income")` |
 | `test_emtrends_by_factor_with_infer` (lm) | `summary(emtrends(m, ~Student, var = "Income"), infer = TRUE)` |
+| `test_emtrends_type` (logistic glm; lm of `log(mpg)`; lmer) | glm: default against `emtrends(m, ~sex, var = "age", regrid = "response")`, `type="link"` against the same without `regrid`; lm: default against `regrid = "response"`; lmer: default against plain `emtrends()`, df included |
 | `test_explore_mem_matches_emmeans` (lm; one case per formula row) | the `emmeans()`, `emtrends()` or `contrast()` call for that row |
-| `test_explore_mem_response_scale` (glm) | `emmeans(m, ~sex, at = list(age = 30), type = "response")`; `contrast(emmeans(m, ~sex, regrid = "response"), list(c(-1, 1)))` |
+| `test_explore_mem_response_scale` (glm) | `emmeans(m, ~sex, at = list(age = 30), type = "response")`; `summary(contrast(emmeans(m, ~sex), list(c(-1, 1))), type = "response")`, an odds ratio; `emtrends(m, ~1, var = "age", regrid = "response")` |
 | `test_explore_mem_satterthwaite` (lmer) | `emtrends(m, ~recipe, var = "temperature")` with Satterthwaite df |
 | `test_explore_ame_matches_marginaleffects` (glm, two continuous predictors; means, means at values, contrast, slope, slope by group) | the `avg_predictions()` or `avg_slopes()` call for that case |
-| `test_explore_ame_differs_from_mem` (glm, `survived ~ age*sex`, 714 rows; `sex`, `sex[male - female]`, `age`) | both values against their emmeans and marginaleffects calls; also that the two differ and have the same columns. In R: male minus female -0.561 (MEM), -0.552 (AME); `age` slope 0.00003 (MEM), -0.00087 (AME) |
+| `test_explore_ame_differs_from_mem` (glm, `survived ~ age*sex`, 714 rows; `sex`, `age`) | both values against their emmeans and marginaleffects calls; also that the two differ and have the same columns. In R: `sex` 0.765, 0.204 (MEM), 0.761, 0.209 (AME); `age` slope 0.00003 (MEM), -0.00087 (AME) |
 | `test_explore_formula_errors` (lm) | unknown level and `age[40 - 20]` raise; no R call |
 | `test_set_factors_and_contrasts_return_model` (lm) | the returned object is the model; no R call |
 
@@ -206,6 +228,8 @@ The calls stay close to what is there:
 `"species ~ sex[male - female]"` gives the sex difference within each species.
 
 **Order of ideas.** Notebook 02 uses only the default estimates, which set other continuous predictors to their means and weight factor levels equally (MEM). Notebook 03 starts with the same calls on the probability scale, then introduces AME as what changes once the model is a GLM or GLMM, and as generally preferred there. Its claims that pymer4 computes AME automatically, and that AME is the default, go. The early "average change in survival probability" cell becomes the change at the mean age.
+
+**Odds ratios in notebook 03.** `explore("sex[male-female] ~ age@[0, ..., 80]", effect_scale="response")` is followed by text about differences in survival probability, so it becomes `explore("sex[male - female] ~ age[0, ..., 80]", how="ame")`. It comes after the AME section. With only `age` and `sex` in the model, this is also the typical-case difference at each age. Beside it, the same call with the default shows odds ratios, which change by the same factor with each step in age (the interaction coefficient), while the probability differences do not. That is the notebook's point about the two scales.
 
 **AME by hand.** Next to `explore("age", how="ame")`, students compute the same number themselves: predict for everyone, nudge `age`, predict again, average the change. That matches the notebook's own explanation.
 

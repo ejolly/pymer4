@@ -20,7 +20,7 @@ Pymer4 is *not* a reimplementation of R's models — it's a Python interface to 
 | Model predictions, residuals, etc | `broom/broom.mixed::augment()` | `.data` gains extra cols after using `.fit()` |
 | ANOVA (Type-III) | `emmeans::joint_tests()` | `.jointtest()` (alias `.anova()`) |
 | ANOVA (Type-I for `lm`, `glm`, `glmer`) | `stats::anova()`, `broom::tidy()` | `.jointtest(auto_ss_3=False)` |
-| Marginal effects estimation and comparison | `emmeans::emmeans()`, `emtrends()`, `contrast()`, `ref_grid()` | `.emmeans()`, `.empredict()` |
+| Marginal effects estimation and comparison | `emmeans::emmeans()`, `emtrends()`, `contrast()`, `ref_grid()` | `.emmeans()`, `.emtrends()`, `.empredict()` |
 
 ## Side-by-Side Examples
 
@@ -211,7 +211,7 @@ model.result_boots
 
 ### Marginal Effects Estimation
 
-In R `emmeans` is the an incredibly popular package that provides a highly-flexible set of functions for a variety of estimates and comparisons. In `pymer4` most of these features are available in a simplified API using `.emmeans()` for aggregated estimates and contrasts or `.empredict()` for arbitrary observation-level predictions, contrasts, counter-factual estimates etc.
+In R `emmeans` is the an incredibly popular package that provides a highly-flexible set of functions for a variety of estimates and comparisons. In `pymer4` most of these features are available in a simplified API using `.emmeans()` for means and their contrasts, `.emtrends()` for slopes and their contrasts, or `.empredict()` for arbitrary observation-level predictions, contrasts, counter-factual estimates etc.
 
 ::::{tab-set}
 :::{tab-item} R

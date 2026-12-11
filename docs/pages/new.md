@@ -8,6 +8,8 @@
 
 - `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` return the model, so calls can be chained, e.g. `lm("mpg ~ cyl", data).set_factors("cyl").fit().params`. They previously returned `None`, so a notebook cell that ends in `.fit()` now shows the model. `.fit(summary=True)` still returns the summary table
 - `.jointtest()` and `.anova()` return the ANOVA table as a polars DataFrame, and still store it in `.result_anova`. `summary=True` still returns the formatted table
+- `.emtrends()` gives slopes of a continuous predictor, overall or for each level of a factor, with R's `emmeans::emtrends()`, e.g. `model.emtrends("x", by="group", contrasts="pairwise")`. Slopes are in the units of `y` by default, e.g. change in probability for a logistic model. `type="link"` gives them on the model's scale, e.g. log-odds, which is what `.emmeans("x")` gave before
+- `.emmeans()` and `.emtrends()` take `infer`, which chooses whether to show intervals and tests, e.g. `infer=True` adds p-values to means and slopes
 - `.summary(exponentiate=True)` on `glm` and `glmer` models shows estimates exponentiated by R's `parameters::model_parameters()`, e.g. odds ratios for logistic models
 - `lm` and `glm` bootstrap confidence intervals come from R's `boot::boot.ci()`, and `conf_type` accepts `"perc"`, `"basic"`, `"norm"`, and `"bca"`
 - formulas with matrix-valued terms such as `scale(x)`, `poly(x, 2)`, and `splines::ns(x, 2)` now fit
@@ -22,6 +24,7 @@
 
 ### Changes
 
+- **`.emmeans()` always gives means.** `.emmeans("x")` for a continuous `x` now returns the mean outcome at the average `x`. It previously returned the slope of `x`, and no error tells you about the change; use `.emtrends("x")` for slopes. Factors not set with `.set_factors()`, such as string columns and `factor(cyl)`, also get means, where they previously got slopes or failed
 - calls in a formula belong to R. `factor()`, `C()`, `relevel()`, `scale()` and any other call reach R as written and change only the term they are in. See the [factors & codings tutorial](../tutorials/06_factors_contrasts.ipynb)
 - `.set_factors()` and `.set_contrasts()` apply to every term that uses the column, including `lmer` and `glmer` random effects, which previously kept treatment coding. Fixed-effect estimates are unchanged, but `.ranef`, `.ranef_var` and `.fixef` now report random-effect parameters in the requested coding
 - `.fit()` raises a `ValueError` if a call in the formula discards a setting, e.g. `factor(g)` after `.set_contrasts({"g": "contr.sum"})`
@@ -30,7 +33,6 @@
 - `contrasts=` raises a `ValueError` when creating a model, because R's `lmer()` applied it to the fixed effects only. Use `.set_contrasts()`, or `C()` in the formula. `.emmeans(contrasts=...)` is unchanged
 - `offset=` raises a `ValueError` when creating a model. Earlier versions passed the array to R, but `.predict()` could not apply it to new data. Use `offset(o)` in the formula, where `o` is a column of the data
 - changing factors or contrasts after `.fit()` requires calling `.fit()` again before `.predict()`, `.emmeans()`, `.summary()` and other methods that use the fitted model. Previously they used the old fit
-- `.emmeans()` gives means for every factor the model uses: columns set with `.set_factors()`, string and boolean columns, and columns in a formula call such as `factor(cyl)`. It previously computed trends, or failed, for factors not set with `.set_factors()`
 - `.set_transforms()`, `.unset_transforms()` and `.show_transforms()` are removed; `.set_transforms()` raises a `ValueError` that names the replacements. Transform predictors in the formula, or add a column with `pymer4.expressions`, e.g. `data.with_columns(x_rank=rank("x"))`
 
   | `.set_transforms()` | In the formula | New column |
@@ -62,7 +64,7 @@
 - a message R repeats within one method call appears once in `r_console`, such as lme4's convergence warning, which lmerTest's Satterthwaite refit emits a second time
 - `glm.fit()` and `glmer.fit()` no longer take `exponentiate`, so `.result_fit`, `.params`, `.fixef`, `.ranef` and `.result_boots` stay on the link scale. For exponentiated estimates, use `.summary(exponentiate=True)`, which also exponentiates bootstrap intervals, or `tidystats.model_params(model.r_model, exponentiate=True)` for R's table with its own non-bootstrap intervals (add `effects="fixed"` for `glmer`). For `.fixef` and `.ranef`, apply `expressions.logit2odds()`. Positional arguments shift by one: `fit(True)` now means `summary=True`
 - `.jointtest(auto_ss_3=False)` returns R's `anova()` table in the format of `broom::tidy()`: a `term` column, then e.g. `df`, `sumsq`, `meansq`, `statistic` and `p_value` for `lm`. It previously had R's column names and no term names
-- `.empredict()` stores its result in `.effects`, replacing any earlier `.emmeans()` result, as `.emmeans()` replaces an earlier `.empredict()` result
+- `.empredict()` stores its result in `.effects`, replacing any earlier `.emmeans()` or `.emtrends()` result, as they replace an earlier `.empredict()` result
 - `summary` is the first argument of `.jointtest()` and of every model's `.fit()`
 - models saved by earlier versions load for reading only, with a warning. `.data`, `.r_model` and results such as `.result_fit` are as they were saved, but `.fit()` and methods such as `.summary()` and `.predict()` raise a `ValueError`; create the model again from the original data to use them. Tables saved after `fit(exponentiate=True)` stay exponentiated
 - pymer4 sets R's `warn` option to 1 when it is at R's default of 0, so R prints each warning as it occurs and the model whose call raised it logs it
