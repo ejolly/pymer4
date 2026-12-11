@@ -55,7 +55,7 @@ It returns `.result_jointtest`, for every model class and for the `.anova()` ali
 ### 3. `.emmeans()` gives means, `.emtrends()` gives slopes
 **`.emmeans()`** passes every request to `emmeans::emmeans()`. A continuous predictor gets the mean at its average, or at the values given in `at`. Factors and continuous predictors can be combined, e.g. `emmeans(["Student", "Income"], at={"Income": [20, 50]})`; the `TypeError` for mixing them goes.
 
-**`.emtrends(var, by=None, p_adjust="auto", type="response", normalize=False, infer=None, **kwargs)`** calls `emmeans::emtrends()` and stores its table in `.effects`. With no `by` and no `contrasts`, it passes `specs = ~1`, so there is one overall row, and R's constant `1` column is dropped. `contrasts`, `interaction` and `at` work as in `.emmeans()`.
+**`.emtrends(var, by=None, p_adjust="auto", type="response", normalize=False, infer=None, weights="equal", **kwargs)`** calls `emmeans::emtrends()` and stores its table in `.effects`. With no `by` and no `contrasts`, it passes `specs = ~1`, so there is one overall row, and R's constant `1` column is dropped. `contrasts`, `interaction` and `at` work as in `.emmeans()`.
 
 **`type` in `.emtrends()`.** `"response"` (default) gives slopes in the units of `y`; `"link"` gives them on the scale the model was fit on:
 
@@ -74,7 +74,7 @@ R's `emtrends()` ignores `type` without a message, and its default is the link s
 **This breaks code quietly.** `.emmeans("Income")` returned a slope and will return a mean; only the column names differ. It goes first in the 0.10.0 release notes. In this repo, the calls to change are in `test_lm.py`, `test_lmer.py`, `test_missing_data.py`, `quickstart.ipynb` and `02_categorical.ipynb`.
 
 ### 4. `.explore()`
-`.explore(formula, how="auto", type="response", p_adjust="auto")` returns a table and stores it in `.effects`.
+`.explore(formula, how="auto", type="response", p_adjust="auto", weights="auto")` returns a table and stores it in `.effects`.
 
 Left of `~` is what to estimate. Right of it are conditions, joined with `+`.
 
@@ -145,6 +145,8 @@ marginaleffects' other columns (`s.value`, `term`, ...) are dropped, as are its 
 
 **Intervals of `"ame"` means (chosen by Eshin).** For `glm` and `glmer` they are computed on the link scale and converted, with marginaleffects' `hypothesis` and `transform` arguments, as emmeans does. marginaleffects' default, the mean ± 1.96 SE, can leave 0–1: in notebook 03 it does for 5 of 10 intervals. The means, standard errors, slopes and differences are unchanged.
 
+**`weights`.** How levels of the other factors are averaged, as in emmeans: `"equal"` (the default under `"mem"`), `"proportional"` or `"cells"`. `.emmeans()` and `.emtrends()` take the same argument. Under `"ame"` each row keeps its own values, so there is nothing to choose and anything but `"auto"` raises an error. A model's own `weights` never weight the averages of `"ame"`, as in R.
+
 **`p_adjust`.** Under `"mem"` it works as in `.emmeans()`. Under `"ame"`:
 - `"auto"` and `"none"` leave p-values as marginaleffects gives them. So by default `pairwise(g)` is Tukey-adjusted for `lm` and `lmer` and unadjusted for `glm` and `glmer`.
 - `"holm"`, `"bonf"` and `"fdr"` use R's `p.adjust()`, separately within each combination of the conditions right of `~`, as emmeans does. Only p-values change, not intervals.
@@ -166,7 +168,13 @@ The docstring explains both reasons. It also says that `"ame"` describes the clu
 ### 5. marginaleffects
 Add `r-marginaleffects >=1.0.0,<2` to the pixi dependencies and `"marginaleffects"` to `check_rlibs`. Checked: version 1.0.0 resolves with the current lock file on both platforms, changes no existing package, and brings in `r-checkmate`, `r-formula` and `r-rcppeigen`.
 
-New `tidystats/marginaleffects.py` wraps `avg_predictions()`, `avg_slopes()` and `datagrid()`. `tidystats/stats.py` gains a wrapper for `p.adjust()`. CLAUDE.md's Satterthwaite exception gains: "`explore(how="ame")` uses marginaleffects' z tests."
+New `tidystats/marginaleffects.py` wraps `avg_predictions()`, `avg_slopes()` and `datagrid()`.
+
+marginaleffects refuses data with columns named like those of its results, e.g. `group`, `term`, `contrast`, `estimate` or `by`, even if the model does not use them. The wrappers pass it only the formula's columns, with its `set_modeldata()`, so unused columns do not matter. If the formula of a `glm` or `glmer` uses such a name, creating the model gives a warning, because their default is `"ame"` and renaming is easiest before fitting. It is not an error, because everything except `"ame"` works. `.explore()` does not switch to `"mem"` by itself: the quantity it returns should not depend on a column's name.
+
+A predictor named `model` gets the same warning. `datagrid()` takes it for its own argument and the means are wrong with no error, so `"ame"` raises an error for its means or conditions.
+
+`tidystats/stats.py` gains a wrapper for `p.adjust()`. CLAUDE.md's Satterthwaite exception gains: "`explore(how="ame")` uses marginaleffects' z tests."
 
 ### 6. `.set_factors()` and `.set_contrasts()` return the model
 They return `self`, as scikit-learn's `set_params()` does, so `lm(f, d).set_factors({...}).fit().params` works. Notebook 08 teaches this chaining. `.unset_factors()` does the same, for consistency.

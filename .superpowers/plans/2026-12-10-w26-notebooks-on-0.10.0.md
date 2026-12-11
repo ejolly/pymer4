@@ -31,7 +31,7 @@
 | 2 | `.emmeans()` means, `.emtrends()` slopes | pymer4 |
 | 3 | `.explore()` with MEM | pymer4 |
 | 4 | `.explore(how="ame")` and marginaleffects | pymer4 |
-| 5 | Docs site and full test run | pymer4 |
+| 5 | Docs site and full test run; column names that clash with marginaleffects (Task 8b); `weights` (Task 8c) | pymer4 |
 | 6 | Notebooks 07, 08 | class |
 | 7 | Notebooks 02, 03 (marginal effects) | class |
 | 8 | Notebooks 01, 04 | class |
@@ -436,6 +436,78 @@ Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0
 - [x] **Step 4:** Run `pixi run tests-all`. Expected: PASS.
 
 **STOP: Phase 5 review.** Suggested commit: `Docs: explore() and emtrends(); re-run notebooks`. Also ask here whether to commit his existing edits to 07 and 08 in the class repo on their own first, so Phase 6's diff shows only the port.
+
+### Task 8b: column names that clash with marginaleffects
+
+**Files:**
+- Modify: `pymer4/tidystats/marginaleffects.py`, `pymer4/explore.py`, `pymer4/models/glm.py`, `pymer4/models/glmer.py`, `pymer4/models/base.py` (`.explore()` docstring)
+- Test: `pymer4/tests/test_explore.py`
+
+marginaleffects refuses data with columns named `group`, `term`, `contrast`, `estimate`, `by`, `statistic`, `std.error`, `conf.low`, `conf.high`, `p.value`, `p.value.nonsup` or `p.value.noninf`. It checks every column stored with the model, used or not.
+
+| Column | Creating the model | `.explore()` |
+|---|---|---|
+| in the data, not in the formula | nothing | works |
+| in an `lm` or `lmer` formula | nothing | works; `how="ame"` gives R's error |
+| in a `glm` or `glmer` formula, random effects included | one warning | R's error by default; `how="mem"` works |
+
+A predictor named `model` gets the same warning, and its error in `.explore(how="ame")` stays. Fitting, `.emmeans()` and `.emtrends()` are not affected by any name.
+
+**Interfaces:**
+- `tidystats.avg_predictions()` and `avg_slopes()` keep their arguments and results.
+- Produces: `_with_used_columns(model)` in `tidystats/marginaleffects.py`: the R model with only its formula's columns as its data, set with marginaleffects' `set_modeldata()`. Both wrappers call it first. `.r_model` and `.data` do not change.
+- Produces: `warn_reserved_names(formula: str, data: DataFrame) -> None` in `explore.py`, called at the end of `glm.__init__` and `glmer.__init__`. It uses `warnings.warn(..., UserWarning, stacklevel=3)`, so the warning points at the user's line. R's `all.vars()` lists the formula's columns; `.` means all of them.
+
+- [ ] **Step 1: Write the two failing tests.**
+
+| Test | Compared with |
+|---|---|
+| `test_explore_ame_unused_reserved_name`: a `glm` whose data has an unused `group` column, `"sex"` | R's `avg_predictions()` on the data without that column |
+| `test_glm_warns_about_reserved_names`: creating a `glm` with `group` in the formula | `pytest.warns(UserWarning, match="group")` |
+
+- [ ] **Step 2:** Run `pixi run pytest pymer4/tests/test_explore.py -k reserved_name`. Expected: the first fails with R's "forbidden" error, the second with "DID NOT WARN".
+- [ ] **Step 3:** Add `_with_used_columns()`.
+- [ ] **Step 4:** Add `warn_reserved_names()`, with this text:
+
+  > .explore() cannot compute average marginal effects when the formula uses a column named 'group', a name R's marginaleffects reserves. Rename the column, or use .explore(..., how="mem").
+- [ ] **Step 5:** Update the sentence on names in the `.explore()` docstring.
+- [ ] **Step 6:** Compare `.explore(how="ame")` with and without unused reserved columns, on all four model classes, with missing rows, weights, an offset and `y ~ .`. Expected: identical tables.
+- [ ] **Step 7:** Run `pixi run tests-all`, `pixi run docs-execute` and `pixi run docs-build`. Expected: PASS, with no notebook output changed and no new warning in the notebooks.
+
+**STOP: Task 8b review.** Suggested commit: `explore(): ignore unused columns with names marginaleffects reserves; warn when a formula uses one`
+
+### Task 8c: `weights` for averaging over other factors
+
+**Files:**
+- Modify: `pymer4/models/base.py`, `pymer4/models/lmer.py`, `pymer4/explore.py`, `docs/pages/new.md`
+- Test: `pymer4/tests/test_lm.py`, `pymer4/tests/test_explore.py`
+
+emmeans' `weights` sets how levels of the other factors are averaged: `"equal"` (its default), `"proportional"` to how common each level is, or `"cells"`, how common it is within each group. It already reaches R through `**kwargs`; this names it and adds it to `.explore()`. Checked against R: 610 calls to `.emmeans()`, `.emtrends()` and `.explore(how="mem")` on five models, with contrasts, `at`, `factor()` terms and model weights.
+
+**Interfaces:**
+- `.emmeans(..., infer=None, weights="equal", **kwargs)` and `.emtrends(..., infer=None, weights="equal", **kwargs)`, in `base.py` and `lmer.py`. The new argument is last, so positional calls keep working. The value goes to R unchanged, so emmeans' other options work too.
+- `.explore(formula, how="auto", type="response", p_adjust="auto", weights="auto")`. With `"mem"`, `"auto"` is `"equal"`; `"equal"`, `"proportional"` and `"cells"` go to emmeans; anything else raises `ValueError`. With `"ame"`, anything but `"auto"` raises `ValueError` naming `how="mem"`: each row keeps its own values of the other predictors, so there are no levels to average.
+- `.empredict()` has no `weights`: it gives one row per level and never averages.
+
+- [ ] **Step 1: Write the failing tests.**
+
+| Test | R call |
+|---|---|
+| `test_emmeans_weights` in `test_lm.py` (`mpg ~ wt * cyl + am`, `cyl` and `am` as text): `.emmeans("am", weights="cells")` and `.emtrends("wt", weights="proportional")` | `emmeans(m, "am", weights = "cells")`; `emtrends(m, ~1, var = "wt", weights = "proportional")` |
+| `test_explore_weights` in `test_explore.py` (same model): `"am"` with `weights="proportional"`; then `how="ame"` with `weights="proportional"` raises `ValueError` | `emmeans(m, "am", weights = "proportional")` |
+
+- [ ] **Step 2:** Run both. Expected: `test_explore_weights` fails with an unexpected keyword argument. `test_emmeans_weights` passes already, because R gets `weights` through `**kwargs`; it guards the new named argument.
+- [ ] **Step 3:** Add the arguments. `explore_mem()` gets `weights` and passes it on.
+- [ ] **Step 4:** Docstrings.
+  - `.emmeans()`, `.emtrends()`: `weights` (str): how levels of the other factors are averaged. `'equal'` counts every level the same; `'proportional'` counts each by how common it is in the data; `'cells'` by how common it is within each group, which lets differences in the groups' makeup back into the comparison. A model's `weights` count toward how common a level is. Default `'equal'`. See the Weights section of `emmeans::emmeans()` (link) for other options.
+  - `.emmeans()`, `.emtrends()`, `.empredict()`: continuous predictors are held at their plain means, whatever the weights.
+  - `.explore()`: the same `weights` text for `"mem"`, and this paragraph: "**Model weights.** A model's `weights` affect its fit, but with `"ame"` every row still counts equally in the averages. With survey weights, the estimates describe the people in the data, not the population."
+- [ ] **Step 5:** Add a line to the release notes.
+- [ ] **Step 6:** Repeat the 610 comparisons with the new arguments. Run `pixi run tests-all` and `pixi run docs-build`. Expected: PASS.
+
+Weighted average marginal effects (marginaleffects' `wts`) go in the gaps report.
+
+**STOP: Task 8c review.** Suggested commit: `emmeans(), emtrends() and explore(): weights for averaging over other factors`
 
 ---
 
