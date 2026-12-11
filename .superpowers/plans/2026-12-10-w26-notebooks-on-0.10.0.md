@@ -4,7 +4,7 @@
 
 **Goal:** Teach 201B with pymer4: add `.explore()`, `.emtrends()` and chainable methods, then port the eight w26 model notebooks.
 
-**Architecture:** `pymer4/explore.py` reads a formula with Python's `ast` and turns it into calls to `tidystats` wrappers: emmeans for `how="mem"`, marginaleffects for `how="ame"`. Model methods only pass in the fitted R model and store the table. Notebooks are edited in the separate class repo.
+**Architecture:** `pymer4/explore.py` reads a formula with Python's `ast` and turns it into calls to `tidystats` wrappers: emmeans for `how="mem"`, marginaleffects for `how="ame"`. `how="auto"`, the default, picks AME for `glm` and `glmer` and MEM for `lm` and `lmer`. Model methods only pass in the fitted R model and store the table. Notebooks are edited in the separate class repo.
 
 **Tech Stack:** Python, polars, rpy2, pixi; R `emmeans`, `marginaleffects` 1.0.0; marimo, seaborn.
 
@@ -275,7 +275,7 @@ def test_explore_formula_errors(credit, mtcars):
 **Interfaces:**
 - Consumes: `Term`, `parse_explore`, `grid_levels` (Task 4); `tidystats.emmeans`, `tidystats.emtrends`, `has_transformation` (Task 2).
 - Produces: `explore_mem(model, target: Term, conditions: list[Term], levels, factors, type, p_adjust, **kwargs) -> DataFrame`. `model` is the R model, `kwargs` carry the Satterthwaite arguments.
-- Produces: `model.explore(formula: str, how="mem", type="response", p_adjust="auto") -> DataFrame`, decorated `@enable_logging @requires_fit`; stores `.result_emmeans`. An unknown `how` or `type` raises `ValueError`. Until Phase 4, `how="ame"` does too.
+- Produces: `model.explore(formula: str, how="auto", type="response", p_adjust="auto") -> DataFrame`, decorated `@enable_logging @requires_fit`; stores `.result_emmeans`. An unknown `how` or `type` raises `ValueError`. `"auto"` is `"ame"` when the model has a `family` (`glm`, `glmer`) and `"mem"` otherwise. Until Phase 4, anything that resolves to `"ame"` raises `ValueError`, so a `glm` needs `how="mem"` in Phase 3.
 
 - [ ] **Step 1: Write the failing tests.** Each case is `(formula, estimate column, R expression)`. The expression is evaluated after the model is fitted as `m`, and `[c(<estimate>, "SE")]` is taken from its data frame.
 
@@ -312,7 +312,7 @@ def test_explore_mem_matches_emmeans(...): ...
 
 
 def test_explore_mem_response_scale(...):
-    # survived ~ age * sex, binomial
+    # survived ~ age * sex, binomial; every call passes how="mem"
     # "sex[female] ~ age[30]"  -> column "prob":
     #    emmeans(m, ~sex | age, at = list(age = 30, sex = "female"), type = "response")
     # "sex[male - female]"     -> column "odds_ratio", row "male / female":
@@ -350,10 +350,11 @@ Penguins drop rows with `sex == "NA"` and nulls first; titanic keeps `survived, 
 
 **Files:**
 - Create: `pymer4/tidystats/marginaleffects.py`
-- Modify: `pyproject.toml` and `pixi.lock` (`pixi add "r-marginaleffects>=1.0.0,<2"`), `pymer4/config.py:check_rlibs`, `pymer4/tidystats/__init__.py`, `pymer4/tidystats/emmeans_lib.py`, `docs/api/tidystats.md`, `CLAUDE.md`
+- Modify: `pyproject.toml` and `pixi.lock` (`pixi add "r-marginaleffects>=1.0.0,<2"`), `pymer4/tidystats/stats.py`, `pymer4/config.py:check_rlibs`, `pymer4/tidystats/__init__.py`, `pymer4/tidystats/emmeans_lib.py`, `docs/api/tidystats.md`, `CLAUDE.md`
 
 **Interfaces:**
 - Produces: `avg_predictions(model, variables, by=None, hypothesis=None, **kwargs) -> DataFrame` and `avg_slopes(model, variables, by=None, counterfactual: dict | None = None, hypothesis=None, **kwargs) -> DataFrame`. `counterfactual` builds `newdata = datagrid(model=, grid_type="counterfactual", ...)` inside the wrapper, so it stays an R object. Both return R's table unchanged.
+- Produces, in `tidystats/stats.py`: `p_adjust(p, method: str) -> ndarray`, wrapping `stats::p.adjust()`. Checked: R accepts `"bonf"` for `"bonferroni"`.
 - Produces, in `emmeans_lib.py`: `contrast_coefs(method: str, levels: list) -> DataFrame`: emmeans' `<method>.emmc(levels)`, one column per contrast, named with R's label.
 
 - [ ] **Step 1:** Add the dependency and confirm `git diff pixi.lock` only adds `r-marginaleffects`, `r-checkmate`, `r-formula` and `r-rcppeigen`. Add `"marginaleffects"` to `check_rlibs`, and the package to CLAUDE.md's list of wrapped R packages. Run `pixi run test-install`. Expected: PASS.
@@ -384,15 +385,25 @@ LOGIT = "survived ~ age * sex + fare + pclass"   # titanic, binomial; missing ag
 ('cyl["6" - "4"]', '''avg_predictions(m, variables = list(cyl = c(4, 6, 8)), by = "cyl",
      hypothesis = matrix(c(-1, 1, 0)))''')
 ("wt[2, 3]", 'avg_predictions(m, variables = list(wt = c(2, 3)), by = "wt")')
+# survived ~ age * sex + (1 | pclass), glmer, with the default how
+("sex", 'avg_predictions(m, variables = "sex", by = "sex")')
 def test_explore_ame_matches_marginaleffects(...): ...
 
 
 @pytest.mark.parametrize("formula", ["sex", "age"])
 def test_explore_ame_differs_from_mem(r_table, titanic, formula):
     # survived ~ age * sex, binomial, the 714 rows with a known age.
+    # mem is explore(formula, how="mem"); ame is explore(formula), the default for a glm.
     # Each is checked against R's emmeans and avg_* call; then:
     assert mem.columns == ame.columns
     assert not np.allclose(mem[estimate], ame[estimate], rtol=1e-3)
+```
+
+```python
+def test_explore_ame_p_adjust(r_table, titanic):
+    # survived ~ sex * pclass + age, binomial, pclass as a string column, missing ages dropped
+    # explore("pairwise(pclass) ~ sex", p_adjust="holm")["p_value"] against, in R, for each sex:
+    #    p.adjust(<p.value of the three avg_predictions() contrasts>, "holm")
 ```
 
 Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0.2088 (AME); `age` 0.0000320, -0.000870.
@@ -405,9 +416,9 @@ Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0
   - A named method takes its coefficients and labels from `contrast_coefs`.
   - `type` is passed as `"response"` or `"link"`. Contrasts between means stay differences, as marginaleffects gives them, in a column named `estimate`.
   - Rename and drop columns as in the spec's Columns table, in emmeans' column order. `estimate_name` for means is the name emmeans gives for that model and type (`prob`, `rate`, `emmean`, ...), read from the `explore_mem` result for the same formula. For `lm` and `lmer` it is always `emmean`, because marginaleffects does not convert a `log(y)` outcome.
-  - `p_adjust` other than `"auto"` or `"none"` raises `ValueError`, pointing to `how="mem"`.
+  - `p_adjust`: `"auto"` and `"none"` change nothing. `"holm"`, `"bonf"` and `"fdr"` pass the p-values of each combination of conditions to `tidystats.p_adjust()`. Any other value raises `ValueError`, naming these and pointing to `how="mem"`.
 - [ ] **Step 4:** Run the same command. Expected: PASS. Then `pixi run ok`.
-- [ ] **Step 5:** Docstring: MEM and AME in plain words, the same question asked both ways, that `"mem"` contrasts of a logistic model are odds ratios and `"ame"` ones are differences in probability (differences average cleanly over people, odds ratios do not: the odds ratio of the averages is not the average odds ratio), z tests, and the spec's Mixed models paragraph with its table: a GLMM's MEM and AME differ because of people and because of clusters. Release notes: `how="ame"`, the new R package, and that pip users must install it in R.
+- [ ] **Step 5:** Docstring: what `how="auto"` picks and why (a `glm`'s effect differs from person to person, so average over people), that `.emmeans()` therefore gives different numbers for `glm` and `glmer`, that `pairwise(g)` is unadjusted under `"ame"` unless `p_adjust` is `"holm"`, `"bonf"` or `"fdr"`, with an example, MEM and AME in plain words, the same question asked both ways, that `"mem"` contrasts of a logistic model are odds ratios and `"ame"` ones are differences in probability (differences average cleanly over people, odds ratios do not: the odds ratio of the averages is not the average odds ratio), z tests, and the spec's Mixed models paragraph with its table: a GLMM's MEM and AME differ because of people and because of clusters. Release notes: `how="ame"`, the new R package, and that pip users must install it in R.
 
 **STOP: Phase 4 review.** Show MEM and AME side by side for the titanic model. Suggested commit: `explore(how="ame"): average marginal effects from marginaleffects`
 
@@ -470,18 +481,18 @@ Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0
 - [ ] Restore each `.explore()` call from its TODO, without `@`. Results show directly; no `.effects` or `.infer()`.
 - [ ] Describe `[ ]` once: values for a slider, a difference for a switch.
 - [ ] `sum(Student)` becomes `.set_contrasts()`. Cells discussing SE, t or p show `.result_fit`.
-- [ ] Use only the default (MEM). Explain R's "Results may be misleading due to involvement in interactions" note the first time it appears.
+- [ ] Every model is an `lm`, so the default is MEM. Explain R's "Results may be misleading due to involvement in interactions" note the first time it appears.
 - [ ] Numbers: species 3871, 3810, 4688; males 619 g heavier; difference of differences -327 g, p = .027; Gentoo minus Adelie slope 10.9 g/mm, p = .12, so not "steeper" as a finding.
 - [ ] Common steps 1-6.
 
 ### Task 12: `03-notebook.py`
 - [ ] Restore each `.explore()` call; `effect_scale=` becomes `type=`. Say that probabilities are the default.
-- [ ] MEM first. In the AME section, replace the `how="auto"` text: AME is what changes once the model is not linear, and is generally preferred there.
-- [ ] Add the by-hand AME cell after `explore("age", how="ame")`: predict for everyone, add a small amount to `age`, predict again, average the change. It should match -0.0039 on this notebook's 182 rows.
+- [ ] Use the default `how`, which is AME here, and keep the text that says so, including the `how="auto"` paragraph. Pass `how=` only where the notebook compares `"ame"` with `"mem"`, and on `m_ols`.
+- [ ] Add the by-hand AME cell after `explore("age")`: predict for everyone, add a small amount to `age`, predict again, average the change. It should match -0.0039 on this notebook's 182 rows.
 - [ ] "In OLS they're identical" holds for `sex`. Add that it does not hold for the `age` slope here (-0.0038 vs -0.0040), and why.
 - [ ] Replace "Income", "Rating" and "being a student" with age, sex and survival.
 - [ ] `m_log.exponentiate()` becomes `m_log.summary(exponentiate=True)`.
-- [ ] `sex[male-female]` across ages uses `how="ame"`, which gives the differences in probability its text describes; add the default call beside it for odds ratios. See the spec's "Odds ratios in notebook 03". Add two or three sentences on why AMEs are differences and not odds ratios, with the two-passenger example (0.50/0.10 and 0.90/0.50: both odds ratios 0.11, odds ratio of the averages 0.18).
+- [ ] `sex[male-female]` across ages uses the default, which gives the differences in probability its text describes; add the `how="mem"` call beside it for odds ratios. See the spec's "Odds ratios in notebook 03". Add two or three sentences on why AMEs are differences and not odds ratios, with the two-passenger example (0.50/0.10 and 0.90/0.50: both odds ratios 0.11, odds ratio of the averages 0.18).
 - [ ] `.plot_explore()` cells: seaborn line plots of `.explore("age[...] ~ sex")` with its interval.
 - [ ] Common steps 1-6.
 

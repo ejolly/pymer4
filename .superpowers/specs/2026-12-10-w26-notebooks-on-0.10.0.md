@@ -74,7 +74,7 @@ R's `emtrends()` ignores `type` without a message, and its default is the link s
 **This breaks code quietly.** `.emmeans("Income")` returned a slope and will return a mean; only the column names differ. It goes first in the 0.10.0 release notes. In this repo, the calls to change are in `test_lm.py`, `test_lmer.py`, `test_missing_data.py`, `quickstart.ipynb` and `02_categorical.ipynb`.
 
 ### 4. `.explore()`
-`.explore(formula, how="mem", type="response", p_adjust="auto")` returns a table and stores it in `.effects`.
+`.explore(formula, how="auto", type="response", p_adjust="auto")` returns a table and stores it in `.effects`.
 
 Left of `~` is what to estimate. Right of it are conditions, joined with `+`.
 
@@ -96,7 +96,9 @@ Left of `~` is what to estimate. Right of it are conditions, joined with `+`.
 
 **Factor or continuous** is decided by `_factor_columns()`, as `.emmeans()` does now.
 
-**`how="mem"`** (default) uses emmeans: other continuous predictors at their means, factor levels weighted equally.
+**`how="auto"`** (default, chosen by Eshin) is `"ame"` for `glm` and `glmer`, whatever their family, and `"mem"` for `lm` and `lmer`. Either can be asked for by name on any model. So for `glm` and `glmer`, `.explore()` and `.emmeans()` give different numbers by default: people as they are in the data, against one typical case. The docstring says so.
+
+**`how="mem"`** uses emmeans: other continuous predictors at their means, factor levels weighted equally.
 
 | Request | R call |
 |---|---|
@@ -138,7 +140,14 @@ marginaleffects converts links but not a transformed outcome, so `"ame"` for `lo
 
 marginaleffects' other columns (`s.value`, `term`, ...) are dropped, as are its tests of means against zero, which emmeans does not give. The renaming happens in `.explore()`; the `tidystats` wrappers return R's tables. On an `lm` or `lmer`, `"mem"` is t-based, so its columns are `lower_CL`, `upper_CL` and `t_ratio`, as in R.
 
-**Inference.** Means have intervals; slopes and contrasts have intervals and tests. Under `"ame"`, marginaleffects uses z rather than t and has no p-value adjustment, so a `p_adjust` other than `"auto"` or `"none"` raises an error.
+**Inference.** Means have intervals; slopes and contrasts have intervals and tests. Under `"ame"`, marginaleffects uses z rather than t and does not adjust p-values.
+
+**`p_adjust`.** Under `"mem"` it works as in `.emmeans()`. Under `"ame"`:
+- `"auto"` and `"none"` leave p-values as marginaleffects gives them. So by default `pairwise(g)` is Tukey-adjusted for `lm` and `lmer` and unadjusted for `glm` and `glmer`.
+- `"holm"`, `"bonf"` and `"fdr"` use R's `p.adjust()`, separately within each combination of the conditions right of `~`, as emmeans does. Only p-values change, not intervals.
+- Anything else, such as `"tukey"`, raises an error that names these three and points to `how="mem"`.
+
+The docstring says all of this.
 
 **Mixed models.** `"mem"` averages the inputs and then predicts: one typical case, with random effects at zero. `"ame"` predicts for every row in its own fitted cluster (marginaleffects' default) and then averages. For a linear mixed model with random intercepts the two handle clusters alike. For a GLMM they differ for two reasons, people and clusters. A simulated `y ~ x + c + (1 | g)`, probabilities for the two levels of `c`:
 
@@ -147,14 +156,14 @@ marginaleffects' other columns (`s.value`, `term`, ...) are dropped, as are its 
 | `x` at its mean | 0.656, 0.787 (`"mem"`) | 0.604, 0.716 |
 | each row's `x` | 0.642, 0.767 | 0.599, 0.706 (`"ame"`) |
 
-The docstring explains both reasons. It also says that `"ame"` describes the clusters in the data, not new ones, and that its standard errors leave out uncertainty in the random effects. R's warning about this is kept. There is no option to mix the two: random effects in `"mem"` would no longer describe a typical case or match `emmeans()`.
+The docstring explains both reasons. It also says that `"ame"` describes the clusters in the data, not new ones, and that its standard errors leave out uncertainty in the random effects. That is the default for `glmer`. R's warning about this is kept. There is no option to mix the two: random effects in `"mem"` would no longer describe a typical case or match `emmeans()`.
 
 **Not included:** more than one variable left of `~`, a named method combined with a contrast on the right, `range()` and `quantile()`. Each raises an error saying so.
 
 ### 5. marginaleffects
 Add `r-marginaleffects >=1.0.0,<2` to the pixi dependencies and `"marginaleffects"` to `check_rlibs`. Checked: version 1.0.0 resolves with the current lock file on both platforms, changes no existing package, and brings in `r-checkmate`, `r-formula` and `r-rcppeigen`.
 
-New `tidystats/marginaleffects.py` wraps `avg_predictions()`, `avg_slopes()` and `datagrid()`. CLAUDE.md's Satterthwaite exception gains: "`explore(how="ame")` uses marginaleffects' z tests."
+New `tidystats/marginaleffects.py` wraps `avg_predictions()`, `avg_slopes()` and `datagrid()`. `tidystats/stats.py` gains a wrapper for `p.adjust()`. CLAUDE.md's Satterthwaite exception gains: "`explore(how="ame")` uses marginaleffects' z tests."
 
 ### 6. `.set_factors()` and `.set_contrasts()` return the model
 They return `self`, as scikit-learn's `set_params()` does, so `lm(f, d).set_factors({...}).fit().params` works. Notebook 08 teaches this chaining. `.unset_factors()` does the same, for consistency.
@@ -178,10 +187,11 @@ Each compares with the direct R call. Existing tests that get slopes from `.emme
 | `test_emtrends_by_factor_with_infer` (lm) | `summary(emtrends(m, ~Student, var = "Income"), infer = TRUE)` |
 | `test_emtrends_type` (logistic glm; lm of `log(mpg)`; lmer) | glm: default against `emtrends(m, ~sex, var = "age", regrid = "response")`, `type="link"` against the same without `regrid`; lm: default against `regrid = "response"`; lmer: default against plain `emtrends()`, df included |
 | `test_explore_mem_matches_emmeans` (lm; one case per formula row) | the `emmeans()`, `emtrends()` or `contrast()` call for that row |
-| `test_explore_mem_response_scale` (glm) | `emmeans(m, ~sex, at = list(age = 30), type = "response")`; `summary(contrast(emmeans(m, ~sex), list(c(-1, 1))), type = "response")`, an odds ratio; `emtrends(m, ~1, var = "age", regrid = "response")` |
+| `test_explore_mem_response_scale` (glm, `how="mem"`) | `emmeans(m, ~sex, at = list(age = 30), type = "response")`; `summary(contrast(emmeans(m, ~sex), list(c(-1, 1))), type = "response")`, an odds ratio; `emtrends(m, ~1, var = "age", regrid = "response")` |
 | `test_explore_mem_satterthwaite` (lmer) | `emtrends(m, ~recipe, var = "temperature")` with Satterthwaite df |
-| `test_explore_ame_matches_marginaleffects` (glm, two continuous predictors; means, means at values, contrast, slope, slope by group) | the `avg_predictions()` or `avg_slopes()` call for that case |
-| `test_explore_ame_differs_from_mem` (glm, `survived ~ age*sex`, 714 rows; `sex`, `age`) | both values against their emmeans and marginaleffects calls; also that the two differ and have the same columns. In R: `sex` 0.765, 0.204 (MEM), 0.761, 0.209 (AME); `age` slope 0.00003 (MEM), -0.00087 (AME) |
+| `test_explore_ame_matches_marginaleffects` (glm, two continuous predictors; means, means at values, contrast, slope, slope by group; plus `sex` on a glmer, `survived ~ age*sex + (1 \| pclass)`) | the `avg_predictions()` or `avg_slopes()` call for that case |
+| `test_explore_ame_differs_from_mem` (glm, `survived ~ age*sex`, 714 rows; `sex`, `age`) | `how="mem"` and the default against their emmeans and marginaleffects calls; also that the two differ and have the same columns. In R: `sex` 0.765, 0.204 (MEM), 0.761, 0.209 (AME); `age` slope 0.00003 (MEM), -0.00087 (AME) |
+| `test_explore_ame_p_adjust` (glm, `survived ~ sex * pclass + age`; `"pairwise(pclass) ~ sex"`, `p_adjust="holm"`) | `p.adjust(p, "holm")` within each sex, on the p-values of the `avg_predictions()` contrasts |
 | `test_explore_formula_errors` (lm) | unknown level and `age[40 - 20]` raise; no R call |
 | `test_set_factors_and_contrasts_return_model` (lm) | the returned object is the model; no R call |
 
@@ -221,17 +231,17 @@ The calls stay close to what is there:
 | `"Income@[20, 50, 80]"` | `"Income[20, 50, 80]"` |
 | `"Student[Yes - No]"`, `"Income ~ Student"`, `"species ~ sex[male - female]"` | unchanged |
 | `effect_scale="response"`, `"link"` | `type=`; `"response"` is the default |
-| `how="auto"` | gone; the default is `how="mem"` |
+| `how="auto"` | unchanged: AME for `glm` and `glmer`, MEM for `lm` and `lmer` |
 | `.explore(...).effects`, `.explore(...).infer()` | `.explore(...)` |
 | `"pairwise(g)"` | unchanged, but R subtracts in the other order (first level minus second) |
 
 `"species ~ sex[male - female]"` gives the sex difference within each species.
 
-**Order of ideas.** Notebook 02 uses only the default estimates, which set other continuous predictors to their means and weight factor levels equally (MEM). Notebook 03 starts with the same calls on the probability scale, then introduces AME as what changes once the model is a GLM or GLMM, and as generally preferred there. Its claims that pymer4 computes AME automatically, and that AME is the default, go. The early "average change in survival probability" cell becomes the change at the mean age.
+**Order of ideas.** Notebook 02 has only linear models, so it teaches MEM: other continuous predictors at their means, factor levels weighted equally. Notebook 03 uses the default throughout, which is AME for its logistic model. Its text already says that pymer4 computes AME automatically, calls the age slope an "average change in survival probability", and presents `how="auto"` before comparing `"ame"` with `"mem"`. All of that stays. It also says AME is generally preferred, which stays.
 
-**Odds ratios in notebook 03.** `explore("sex[male-female] ~ age@[0, ..., 80]", effect_scale="response")` is followed by text about differences in survival probability, so it becomes `explore("sex[male - female] ~ age[0, ..., 80]", how="ame")`. It comes after the AME section. With only `age` and `sex` in the model, this is also the typical-case difference at each age. Beside it, the same call with the default shows odds ratios, which change by the same factor with each step in age (the interaction coefficient), while the probability differences do not. That is the notebook's point about the two scales.
+**Odds ratios in notebook 03.** `explore("sex[male-female] ~ age@[0, ..., 80]", effect_scale="response")` is followed by text about differences in survival probability, so it becomes `explore("sex[male - female] ~ age[0, ..., 80]")`, whose default is differences in probability. With only `age` and `sex` in the model, this is also the typical-case difference at each age. Beside it, the same call with `how="mem"` shows odds ratios, which change by the same factor with each step in age (the interaction coefficient), while the probability differences do not. That is the notebook's point about the two scales.
 
-**AME by hand.** Next to `explore("age", how="ame")`, students compute the same number themselves: predict for everyone, nudge `age`, predict again, average the change. That matches the notebook's own explanation.
+**AME by hand.** Next to `explore("age")`, students compute the same number themselves: predict for everyone, nudge `age`, predict again, average the change. That matches the notebook's own explanation.
 
 ### Features pymer4 does not have
 - **Plots:** short seaborn cells. Residual panels from `.fitted`, `.resid`, `.hat`, `.std_resid` and `.cooksd` in `.data`; the design matrix as a heatmap; VIF as a bar chart; resamples from `.result_boots`; predictions from `.empredict()` over a range, with its interval. They are drafts for later plot methods.
