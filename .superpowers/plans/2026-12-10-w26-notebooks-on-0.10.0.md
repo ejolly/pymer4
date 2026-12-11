@@ -440,41 +440,40 @@ Reference values from R for the second test: `sex` 0.7648/0.2042 (MEM), 0.7609/0
 ### Task 8b: column names that clash with marginaleffects
 
 **Files:**
-- Modify: `pymer4/tidystats/marginaleffects.py`, `pymer4/explore.py`, `pymer4/models/glm.py`, `pymer4/models/glmer.py`, `pymer4/models/base.py` (`.explore()` docstring)
+- Modify: `pymer4/tidystats/marginaleffects.py`, `pymer4/explore.py`, `pymer4/models/base.py` (`.explore()` docstring)
 - Test: `pymer4/tests/test_explore.py`
 
 marginaleffects refuses data with columns named `group`, `term`, `contrast`, `estimate`, `by`, `statistic`, `std.error`, `conf.low`, `conf.high`, `p.value`, `p.value.nonsup` or `p.value.noninf`. It checks every column stored with the model, used or not.
 
-| Column | Creating the model | `.explore()` |
-|---|---|---|
-| in the data, not in the formula | nothing | works |
-| in an `lm` or `lmer` formula | nothing | works; `how="ame"` gives R's error |
-| in a `glm` or `glmer` formula, random effects included | one warning | R's error by default; `how="mem"` works |
+| Column | `.explore()` |
+|---|---|
+| in the data, not in the formula | works |
+| in the formula, random effects included | `how="ame"` raises an error that names the column and `how="mem"`; `how="mem"` works |
 
-A predictor named `model` gets the same warning, and its error in `.explore(how="ame")` stays. Fitting, `.emmeans()` and `.emtrends()` are not affected by any name.
+A predictor named `model` raises the same error for its means or conditions. Creating and fitting a model shows no message. `.emmeans()`, `.emtrends()` and `.empredict()` work with every name (236 comparisons), so they show none either.
 
 **Interfaces:**
 - `tidystats.avg_predictions()` and `avg_slopes()` keep their arguments and results.
 - Produces: `_with_used_columns(model)` in `tidystats/marginaleffects.py`: the R model with only its formula's columns as its data, set with marginaleffects' `set_modeldata()`. Both wrappers call it first. `.r_model` and `.data` do not change.
-- Produces: `warn_reserved_names(formula: str, data: DataFrame) -> None` in `explore.py`, called at the end of `glm.__init__` and `glmer.__init__`. It uses `warnings.warn(..., UserWarning, stacklevel=3)`, so the warning points at the user's line. R's `all.vars()` lists the formula's columns; `.` means all of them.
+- `explore_ame()` raises the error before calling marginaleffects. R's `all.vars()` lists the formula's columns.
 
 - [ ] **Step 1: Write the two failing tests.**
 
 | Test | Compared with |
 |---|---|
 | `test_explore_ame_unused_reserved_name`: a `glm` whose data has an unused `group` column, `"sex"` | R's `avg_predictions()` on the data without that column |
-| `test_glm_warns_about_reserved_names`: creating a `glm` with `group` in the formula | `pytest.warns(UserWarning, match="group")` |
+| `test_explore_ame_reserved_name_in_formula`: `.explore("age")` on a `glm` with `group` in the formula | `ValueError` naming `'group'` and `how="mem"` |
 
-- [ ] **Step 2:** Run `pixi run pytest pymer4/tests/test_explore.py -k reserved_name`. Expected: the first fails with R's "forbidden" error, the second with "DID NOT WARN".
+- [ ] **Step 2:** Run `pixi run pytest pymer4/tests/test_explore.py -k reserved_name`. Expected: both fail with R's "forbidden" error.
 - [ ] **Step 3:** Add `_with_used_columns()`.
-- [ ] **Step 4:** Add `warn_reserved_names()`, with this text:
+- [ ] **Step 4:** Raise the error, with this text:
 
-  > .explore() cannot compute average marginal effects when the formula uses a column named 'group', a name R's marginaleffects reserves. Rename the column, or use .explore(..., how="mem").
+  > Average marginal effects are not available when the formula uses a column named 'group', a name R's marginaleffects reserves. Use how="mem", or rename the column and fit the model again
 - [ ] **Step 5:** Update the sentence on names in the `.explore()` docstring.
 - [ ] **Step 6:** Compare `.explore(how="ame")` with and without unused reserved columns, on all four model classes, with missing rows, weights, an offset and `y ~ .`. Expected: identical tables.
-- [ ] **Step 7:** Run `pixi run tests-all`, `pixi run docs-execute` and `pixi run docs-build`. Expected: PASS, with no notebook output changed and no new warning in the notebooks.
+- [ ] **Step 7:** Run `pixi run tests-all`, `pixi run docs-execute` and `pixi run docs-build`. Expected: PASS, with no notebook output changed.
 
-**STOP: Task 8b review.** Suggested commit: `explore(): ignore unused columns with names marginaleffects reserves; warn when a formula uses one`
+**STOP: Task 8b review.** Suggested commit: `explore(): ignore unused columns with names marginaleffects reserves; clear error when a formula uses one`
 
 ### Task 8c: `weights` for averaging over other factors
 

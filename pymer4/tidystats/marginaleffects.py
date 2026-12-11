@@ -20,9 +20,18 @@ _averages_on_link_scale = ro.r(
 )
 
 
+def _with_used_columns(model):
+    """The model with only its formula's columns as its data, set with `marginaleffects::set_modeldata() <https://marginaleffects.com/man/r/set_modeldata.html>`_. marginaleffects refuses data with columns named like those of its results, e.g. ``group``, even if the model does not use them."""
+    data = lib_marginaleffects.get_modeldata(model)
+    # terms() replaces the . in y ~ . with the columns it stands for
+    formula = lib_stats.terms(lib_stats.formula(model), data=data)
+    used = lib_base.intersect(lib_base.names(data), lib_base.all_vars(formula))
+    return lib_marginaleffects.set_modeldata(model, data.rx(True, used, drop=False))
+
+
 def _rows_used(model):
     """The rows of the data the model was fit on. marginaleffects finds them itself unless the weights are a vector instead of a column, as pymer4 passes them; then it also averages over rows without a weight."""
-    data = lib_marginaleffects.get_modeldata(model, additional_variables=True)
+    data = lib_marginaleffects.get_modeldata(model)
     used = lib_base.match(
         lib_base.rownames(lib_stats.model_frame(model)), lib_base.rownames(data)
     )
@@ -43,6 +52,7 @@ def avg_predictions(model, variables: dict, link_intervals: bool = False, **kwar
     Returns:
         DataFrame: averages or contrasts, with tests and intervals
     """
+    model = _with_used_columns(model)
     kwargs.setdefault("newdata", _rows_used(model))
     averages = as_tibble(
         lib_marginaleffects.avg_predictions(model, variables=variables, **kwargs)
@@ -76,6 +86,7 @@ def avg_slopes(model, variables: str, counterfactual: dict | None = None, **kwar
     Returns:
         DataFrame: averages or contrasts, with tests and intervals
     """
+    model = _with_used_columns(model)
     kwargs.setdefault("newdata", _rows_used(model))
     if counterfactual:
         # ensure_r_input made the dict an R list; datagrid() takes one argument per predictor

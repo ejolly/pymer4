@@ -170,9 +170,9 @@ Add `r-marginaleffects >=1.0.0,<2` to the pixi dependencies and `"marginaleffect
 
 New `tidystats/marginaleffects.py` wraps `avg_predictions()`, `avg_slopes()` and `datagrid()`.
 
-marginaleffects refuses data with columns named like those of its results, e.g. `group`, `term`, `contrast`, `estimate` or `by`, even if the model does not use them. The wrappers pass it only the formula's columns, with its `set_modeldata()`, so unused columns do not matter. If the formula of a `glm` or `glmer` uses such a name, creating the model gives a warning, because their default is `"ame"` and renaming is easiest before fitting. It is not an error, because everything except `"ame"` works. `.explore()` does not switch to `"mem"` by itself: the quantity it returns should not depend on a column's name.
+marginaleffects refuses data with columns named like those of its results, e.g. `group`, `term`, `contrast`, `estimate` or `by`, even if the model does not use them. The wrappers pass it only the formula's columns, with its `set_modeldata()`, so unused columns do not matter. If the formula uses such a name, `"ame"` raises an error that names the column and `how="mem"`. Nothing is shown when the model is created, because everything except `"ame"` works and a warning there would be noise. `.explore()` does not switch to `"mem"` by itself: the quantity it returns should not depend on a column's name.
 
-A predictor named `model` gets the same warning. `datagrid()` takes it for its own argument and the means are wrong with no error, so `"ame"` raises an error for its means or conditions.
+`datagrid()` takes a predictor named `model` for its own argument and the means are wrong with no error, so `"ame"` raises the same error for its means or conditions.
 
 `tidystats/stats.py` gains a wrapper for `p.adjust()`. CLAUDE.md's Satterthwaite exception gains: "`explore(how="ame")` uses marginaleffects' z tests."
 

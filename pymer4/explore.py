@@ -11,6 +11,7 @@ from itertools import product
 
 import numpy as np
 from polars import DataFrame, lit
+from rpy2.robjects.packages import importr
 
 from .tidystats.emmeans_lib import (
     contrast_coefs,
@@ -21,6 +22,25 @@ from .tidystats.emmeans_lib import (
 )
 from .tidystats.marginaleffects import avg_predictions, avg_slopes
 from .tidystats.stats import p_adjust as adjust_p_values
+
+lib_base = importr("base")
+lib_stats = importr("stats")
+
+# Names of marginaleffects' own results; it refuses models that use them
+RESERVED_NAMES = [
+    "group",
+    "term",
+    "contrast",
+    "estimate",
+    "by",
+    "statistic",
+    "std.error",
+    "conf.low",
+    "conf.high",
+    "p.value",
+    "p.value.nonsup",
+    "p.value.noninf",
+]
 
 
 @dataclass(frozen=True)
@@ -259,12 +279,18 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
         term.name: levels[term.name] if term.values is None else term.values
         for term in [*specs, *by]
     }
+    variables = list(lib_base.all_vars(lib_stats.formula(model)))
+    reserved = [name for name in RESERVED_NAMES if name in variables]
     if "model" in values:
         # marginaleffects takes the column for its own argument "model" and gives
         # wrong means without an error
+        reserved.append("model")
+    if reserved:
         raise ValueError(
-            "marginaleffects cannot average over a predictor named 'model'. Rename the "
-            'column, or use how="mem"'
+            "Average marginal effects are not available when the formula uses a column "
+            f"named {' or '.join(repr(name) for name in reserved)}, a name R's "
+            'marginaleffects reserves. Use how="mem", or rename the column and fit the '
+            "model again"
         )
     # marginaleffects calls the only scale of a model without a link "response"
     options = {"type": type if has_link else "response"}

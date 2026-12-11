@@ -892,7 +892,7 @@ class model(RConsole):
         ``"... ~ h[C - D]"``              how any of these, except ``pairwise(g)``, differ between ``C`` and ``D``
         ================================  ==============================================
 
-        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word or that start with a number, e.g. ``cyl["6" - "4"]``. Columns have to be renamed first if their names contain dots or spaces, or are Python keywords, e.g. ``class``. With ``"ame"``, R also does not accept data with columns named ``group``, ``term``, ``contrast``, ``estimate`` or ``by``, even if the model does not use them, and a predictor named ``model`` raises an error because R would give wrong means for it.
+        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word or that start with a number, e.g. ``cyl["6" - "4"]``. Columns have to be renamed first if their names contain dots or spaces, or are Python keywords, e.g. ``class``. ``"ame"`` raises an error if the formula uses a column named ``group``, ``term``, ``contrast``, ``estimate`` or ``by``, which R's marginaleffects does not accept, and for means or conditions of a predictor named ``model``, which it gets wrong. Rename the column, or use ``"mem"``.
 
         ``how`` chooses whom the estimates describe:
 

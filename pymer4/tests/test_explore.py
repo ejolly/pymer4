@@ -376,8 +376,31 @@ def test_explore_ame_predictor_named_model(mtcars):
     # marginaleffects mistakes the column for an argument and gives wrong means
     data = mtcars.with_columns(model=col("cyl").cast(str))
     m = glm("am ~ wt + model", data=data, family="binomial").fit(verbose=False)
-    with pytest.raises(ValueError, match="Rename"):
+    with pytest.raises(ValueError, match="rename"):
         m.explore("model")
+
+
+def test_explore_ame_unused_reserved_name(survival, r_table):
+    # marginaleffects refuses data with a column named group
+    data = survival.with_columns(group=col("age") > 30)
+    m = glm("survived ~ sex + age", data=data, family="binomial").fit(verbose=False)
+    expected = r_table(
+        """
+        library(marginaleffects)
+        m <- glm(survived ~ sex + age, data = d, family = binomial)
+        table <- avg_predictions(m, variables = "sex", by = "sex")
+        as.data.frame(table)[c("estimate", "std.error")]
+        """,
+        d=survival,
+    )
+    np.testing.assert_allclose(m.explore("sex").select("prob", "SE"), expected)
+
+
+def test_explore_ame_reserved_name_in_formula(survival):
+    data = survival.rename({"sex": "group"})
+    m = glm("survived ~ group + age", data=data, family="binomial").fit(verbose=False)
+    with pytest.raises(ValueError, match="'group'.*how=\"mem\""):
+        m.explore("age")
 
 
 def test_explore_ame_p_adjust(titanic, r_table):
