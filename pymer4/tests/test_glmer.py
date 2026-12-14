@@ -26,7 +26,7 @@ def test_glmer_basics(titanic):
     assert model.ranef.shape == (num_rfx, 2)  # Intercept + by group
 
     # Intercept var
-    assert model.ranef_var.shape == (1, 5)
+    assert model.ranef_var.shape == (1, 3)
 
     # Test different summary displays
     assert isinstance(model.summary(), GT)

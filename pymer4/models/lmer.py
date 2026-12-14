@@ -99,7 +99,7 @@ class lmer(model):
 
     @property
     def varying_spread_corr(self):
-        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``; alias for ``.ranef_var``"""
+        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``; alias for ``.ranef_var``. Interval columns appear only when R gives intervals, e.g. after ``.fit(conf_method="boot")``"""
         return self.ranef_var
 
     def _initialize(self):
@@ -157,6 +157,10 @@ class lmer(model):
                 schema=self.ranef_var.schema,
             )
             self.ranef_var = concat([self.ranef_var, residual])
+        # Leave out interval columns R left empty, as after a default fit
+        intervals = ["conf_low", "conf_high"]
+        if all(self.ranef_var[name].is_null().all() for name in intervals):
+            self.ranef_var = self.ranef_var.drop(intervals)
         self.ranef = ranef(self.r_model)
         self.fixef = coef(self.r_model)
 
@@ -226,9 +230,9 @@ class lmer(model):
             )
             .select("group", "term", "conf_low", "conf_high")
         )
-        self.ranef_var = self.ranef_var.drop("conf_low", "conf_high").join(
-            ranef_cis, on=["term", "group"]
-        )
+        self.ranef_var = self.ranef_var.drop(
+            "conf_low", "conf_high", strict=False
+        ).join(ranef_cis, on=["term", "group"])
 
         if save_boots:
             self.result_boots = boots

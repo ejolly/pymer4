@@ -27,10 +27,7 @@ def test_lmm_basics(sleep):
     assert lmm.ranef.shape == (num_rfx, 2)
 
     # Intercept & Residual
-    assert lmm.ranef_var.shape == (2, 5)
-    # without bootstrapping CIs are always null
-    assert lmm.ranef_var["conf_low"].is_null().sum() == 2
-    assert lmm.ranef_var["conf_high"].is_null().sum() == 2
+    assert lmm.ranef_var.shape == (2, 3)
     # We augment with fits
     assert lmm.data.width == 14
 
@@ -41,7 +38,7 @@ def test_lmm_basics(sleep):
     assert lmm.fixef.shape == (num_rfx, 3)
     assert lmm.ranef.shape == (num_rfx, 3)
     # Intercept, Slope, Correlation & Residual
-    assert lmm.ranef_var.shape == (4, 5)
+    assert lmm.ranef_var.shape == (4, 3)
 
     # Multiple RFX creates dict of dataframes
     num_days = sleep.select("Days").n_unique()
@@ -60,7 +57,7 @@ def test_lmm_basics(sleep):
     # dayID, intercept deviance
     assert lmm.ranef["Days"].shape == (num_days, 2)
     # 2 intercepts and residual
-    assert lmm.ranef_var.shape == (3, 5)
+    assert lmm.ranef_var.shape == (3, 3)
 
     assert isinstance(lmm.summary(), GT)
 
@@ -72,10 +69,7 @@ def test_lmm_conf_methods(sleep):
     # Bootstrapped CIs
     lmm = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     lmm.fit()
-    # Any non-default CIs will also be calculated for random effects
-    assert lmm.ranef_var.shape == (4, 5)
-    assert lmm.ranef_var["conf_low"].is_null().sum() == 4
-    assert lmm.ranef_var["conf_high"].is_null().sum() == 4
+    assert lmm.ranef_var.shape == (4, 3)
 
     # Lmer supports: satterthwaite, wald, and boot
     standard_ci = lmm.result_fit.select("conf_low", "conf_high").to_numpy()
@@ -703,3 +697,16 @@ def test_lmer_emmeans_weights(mtcars, r_table):
         )
         columns = expected.columns[1:]
         assert_frame_equal(table.select(columns), expected.select(columns))
+
+
+def test_varying_spread_corr_match_r(r_table, sleep):
+    m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit(verbose=False)
+    expected = r_table(
+        """
+        m <- lmerTest::lmer(Reaction ~ Days + (Days | Subject), d)
+        t <- as.data.frame(broom.mixed::tidy(m, effects = "ran_pars", conf.int = TRUE))
+        t[, colSums(!is.na(t)) > 0, drop = FALSE]
+        """,
+        d=sleep,
+    ).drop("effect", strict=False)
+    assert_frame_equal(m.varying_spread_corr, expected)

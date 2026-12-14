@@ -348,9 +348,8 @@ def summary_lmm_table(model, decimals=2):
     if model._fit_kwargs["conf_method"] == "satterthwaite":
         rfx = rfx.select("group", "statistic", "term", "estimate")
     else:
-        rfx = rfx.select(
-            "group", "statistic", "term", "estimate", "conf_low", "conf_high"
-        )
+        intervals = [c for c in ("conf_low", "conf_high") if c in rfx.columns]
+        rfx = rfx.select("group", "statistic", "term", "estimate", *intervals)
     # Sort sds before correlations
     non_resid = rfx.filter(col("group") != "Residual").sort(
         by="statistic", descending=True
@@ -487,9 +486,8 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
     if model._fit_kwargs["conf_method"] == "satterthwaite":
         rfx = rfx.select("group", "statistic", "term", "estimate")
     else:
-        rfx = rfx.select(
-            "group", "statistic", "term", "estimate", "conf_low", "conf_high"
-        )
+        intervals = [c for c in ("conf_low", "conf_high") if c in rfx.columns]
+        rfx = rfx.select("group", "statistic", "term", "estimate", *intervals)
     # Sort sds before correlations
     non_resid = rfx.filter(col("group") != "Residual").sort(
         by="statistic", descending=True
