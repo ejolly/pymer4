@@ -14,6 +14,7 @@ from polars import DataFrame, lit
 from rpy2.robjects.packages import importr
 
 from .tidystats.emmeans_lib import (
+    _r_contrast_method,
     contrast_coefs,
     emmeans,
     emtrends,
@@ -232,6 +233,8 @@ def explore_mem(model, target, conditions, levels, factors, type, p_adjust, **kw
     }
     if by:
         kwargs["by"] = [term.name for term in by]
+    if isinstance(contrasts, str):
+        contrasts = _r_contrast_method(contrasts)  # e.g. trt_vs_ctrl is R's trt.vs.ctrl
     if contrasts is not None:
         kwargs["contrasts"] = contrasts
     if at:

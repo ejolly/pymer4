@@ -323,6 +323,7 @@ class skmer(RegressorMixin, BaseEstimator):
             ValueError: if X has the wrong number of columns
         """
         check_is_fitted(self)
+        X = np.asarray(X)  # as in fit(): numpy arrays, polars or pandas DataFrames
 
         # Handle embedded groups for mixed models
         group = None

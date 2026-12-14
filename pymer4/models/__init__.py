@@ -96,7 +96,9 @@ def compare(*models, pretty=False, test="auto", refit="auto"):
             *models[:first_mixed],
             *models[first_mixed + 1 :],
         ]
-        out = anova(*models, test=test, refit=refit)
+        # Names for R's table; without them lme4 warns that it can't find any
+        names = [f"model{i}" for i in range(1, len(models) + 1)]
+        out = anova(*models, test=test, refit=refit, **{"model.names": names})
         models = sorted(models, key=_n_params)
     else:
         out = anova(*models, test=test)

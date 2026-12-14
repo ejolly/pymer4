@@ -1,5 +1,6 @@
 import numpy as np
 from pymer4.models import lm, glm, lmer, glmer, compare
+from pymer4.tidystats import emtrends
 from great_tables import GT
 import polars as pl
 from polars import DataFrame, String, Float64, Int64, col, selectors as cs
@@ -1142,3 +1143,49 @@ def test_emmeans_weights(mtcars, r_table):
         )
         columns = expected.columns[1:]
         assert_frame_equal(table.select(columns), expected.select(columns))
+
+
+INTERACTION_MODEL = "mpg ~ factor(cyl) * factor(am) + factor(gear)"
+
+
+@pytest.mark.parametrize("by", ["am", ["am", "gear"]])
+def test_emmeans_interaction_contrasts(mtcars, r_table, by):
+    m = lm(INTERACTION_MODEL, data=mtcars).fit()
+    table = m.emmeans("cyl", by=by, contrasts="pairwise", interaction="pairwise")
+    by_r = "c(" + ", ".join(f'"{b}"' for b in ([by] if isinstance(by, str) else by)) + ")"
+    expected = r_table(
+        f"""library(emmeans)
+        m <- lm({INTERACTION_MODEL}, data = d)
+        first <- contrast(emmeans(m, "cyl", by = {by_r}), "pairwise")
+        as.data.frame(summary(contrast(first, "pairwise", by = "contrast"), infer = TRUE))""",
+        d=mtcars,
+    )
+    assert_frame_equal(
+        table.select("estimate", "SE", "p_value"),
+        expected.select("estimate", "SE", "p_value"),
+    )
+
+
+def test_emtrends_interaction_contrasts(mtcars, r_table):
+    model = "mpg ~ wt * factor(cyl) * factor(am)"
+    m = lm(model, data=mtcars).fit()
+    # The model method's by= is R's specs, so call the tidystats function for R's by=
+    table = emtrends(
+        m.r_model,
+        var="wt",
+        specs="cyl",
+        by="am",
+        contrasts="pairwise",
+        interaction="pairwise",
+    )
+    expected = r_table(
+        f"""library(emmeans)
+        m <- lm({model}, data = d)
+        first <- contrast(emtrends(m, "cyl", var = "wt", by = "am"), "pairwise")
+        as.data.frame(summary(contrast(first, "pairwise", by = "contrast"), infer = TRUE))""",
+        d=mtcars,
+    )
+    assert_frame_equal(
+        table.select("estimate", "SE", "p_value"),
+        expected.select("estimate", "SE", "p_value"),
+    )

@@ -183,6 +183,8 @@ class model(RConsole):
 
     The formula can transform continuous predictors: `center(x) <https://easystats.github.io/datawizard/reference/center.html>`_ subtracts the mean, `standardize(x) <https://easystats.github.io/datawizard/reference/standardize.html>`_ z-scores, `normalize(x) <https://easystats.github.io/datawizard/reference/normalize.html>`_ maps to 0-1 and `rescale(x, to = c(0, 10)) <https://easystats.github.io/datawizard/reference/rescale.html>`_ maps to a given range. R applies the mean, SD or range of the training data to new data, so ``.predict()``, ``.empredict()`` and ``.emmeans(at=...)`` take raw values.
 
+    After ``.fit()``, ``.params`` holds only each term's estimate. Its standard error, confidence interval, test statistic, degrees of freedom and p-value are in ``.result_fit``.
+
     Do not use `ranktransform() <https://easystats.github.io/datawizard/reference/ranktransform.html>`_ or center within groups in the formula: R recomputes both from the new data, so predictions are wrong but no error is raised. Add a column with ``pymer4.expressions`` instead, e.g. ``rank("x")`` or ``center("x").over("g")``, and pass new values on that column's scale.
 
     Do not put ``center()``, ``standardize()``, ``normalize()`` or ``rescale()`` inside another call either, e.g. ``I(center(x)^2)``: R then recomputes the mean, SD or range from the new data, so predictions are wrong but no error is raised. Use ``poly(x, 2)`` for a quadratic. Another call inside them works, e.g. ``center(log(x))``.
@@ -695,7 +697,7 @@ class model(RConsole):
 
     @property
     def effects(self):
-        """Result of the last ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` call; alias for ``.result_emmeans``"""
+        """Result of the last ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` call; alias for ``.result_emmeans``"""
         return self.result_emmeans
 
     @property
@@ -752,7 +754,7 @@ class model(RConsole):
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for means, and both for contrasts
             weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When ``at`` keeps only some levels, R counts only the rows at those levels. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
-            **kwargs: passed to ``emmeans()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare the levels of ``marginal_var``; ``interaction`` (str | dict) how to compare those contrasts between levels of ``by``; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula. For a factor made in the formula, e.g. ``factor(cyl)``, ``at`` keeps those rows of R's full grid, so R does not find factors that are nested within the kept levels, as it does for a declared factor; with nesting, the means can differ.
+            **kwargs: passed to ``emmeans()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare the levels of ``marginal_var``; ``interaction`` (str | dict) how to compare each of those contrasts across the levels of ``by``, all combinations of them when ``by`` lists several predictors; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula. For a factor made in the formula, e.g. ``factor(cyl)``, ``at`` keeps those rows of R's full grid, so R does not find factors that are nested within the kept levels, as it does for a declared factor; with nesting, the means can differ.
 
         Returns:
             DataFrame: Table of means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
@@ -917,6 +919,8 @@ class model(RConsole):
         The default, ``"auto"``, is ``"mem"`` for ``lm`` and ``lmer``, and ``"ame"`` for ``glm`` and ``glmer``, where an effect differs from person to person. Adding 1 to the log-odds changes a probability of 0.5 by much more than a probability of 0.95, so no single case stands for everyone. This means ``.explore()`` and ``.emmeans()`` give different numbers for ``glm`` and ``glmer`` unless you pass ``how="mem"``.
 
         **Differences and ratios.** For a logistic model, ``"sex[male - female]"`` is a difference in probability with ``"ame"`` and an odds ratio, in a row R names ``male / female``, with ``"mem"``. Differences can be averaged over people, because the average difference is the difference between the averages. Odds ratios cannot, because the odds ratio of the averages is not the average odds ratio. With ``"mem"``, contrasts between means are ratios for models with a logit or log link, or with ``log(y)`` in the formula. R has no such ratio for other links or outcomes, e.g. probit or ``sqrt(y)``, and leaves those contrasts on the model's scale. ``type="link"`` always gives differences on the model's scale, e.g. log-odds. For a typical case's difference in probability, use ``.emmeans("sex", contrasts={"male - female": [-1, 1]}, regrid="response")``, with one weight per level in the order ``.show_factors()`` lists them.
+
+        **Labels and columns.** Tables keep the names of the R package that made them, so they differ between ``"mem"`` and ``"ame"``. emmeans labels a contrast ``cyl8 - cyl4`` and marginaleffects ``8 - 4``. Means are ``emmean``, or ``prob`` for a logistic model. Intervals and tests are ``lower_CL``, ``upper_CL`` and ``t_ratio`` for ``lm`` and ``lmer`` with ``"mem"``, and ``asymp_LCL``, ``asymp_UCL`` and ``z_ratio`` otherwise.
 
         **Inference with** ``"ame"``. Tests are z tests. Intervals of means are computed on the link scale, e.g. in log-odds, and then converted, as emmeans does, so intervals of probabilities stay between 0 and 1. R's ``avg_predictions()`` gives the same means, but its default intervals are the mean plus or minus 1.96 standard errors, which can go below 0 or above 1. ``"ame"`` leaves a ``log(y)`` outcome in log units.
 

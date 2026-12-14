@@ -138,7 +138,7 @@ def emmeans(model, specs, contrasts: str | dict | None = None, **kwargs):
         model (R model): `lm`, `glm`, `lmer` model
         specs (str): name of predictor
         contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `specs`. Defaults to None.
-        **kwargs: passed to ``emmeans::emmeans()`` and ``emmeans::contrast()``, e.g. ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) contrasts between levels of ``by``
+        **kwargs: passed to ``emmeans::emmeans()`` and ``emmeans::contrast()``, e.g. ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) how to compare each contrast across the levels of ``by``, all combinations of them when ``by`` lists several predictors, as ``contrast(contrasts, interaction, by = "contrast")`` in R
 
     Returns:
         DataFrame: Table of marginal effects and/or means
@@ -166,11 +166,12 @@ def emmeans(model, specs, contrasts: str | dict | None = None, **kwargs):
         if interaction is None:
             return as_tibble(lib_emmeans.contrast(emm_grid, contrasts, **kwargs))
         else:
-            # We make multiple calls to contrast because the recursive nature of interaction kwarg, doesn't seem to be supported by rpy2
+            # Compare each contrast across the cells of by, as R's
+            # contrast(contrast(...), interaction, by = "contrast") does
             marginals = lib_emmeans.contrast(emm_grid, contrasts, **kwargs)
             return as_tibble(
                 lib_emmeans.contrast(
-                    marginals, method=interaction, by=ro.NULL, **kwargs
+                    marginals, method=interaction, by="contrast", **kwargs
                 )
             )
 
@@ -183,7 +184,7 @@ def emtrends(model, contrasts: str | dict | None = None, **kwargs):
     Args:
         model (R model): `lm`, `glm`, `lmer` model
         contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `specs`. Defaults to None.
-        **kwargs: passed to ``emmeans::emtrends()`` and ``emmeans::contrast()``, e.g. ``var`` (str) the predictor whose slopes are estimated, ``specs`` (str) predictor to compute slopes at each level of, ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) contrasts between levels of ``by``
+        **kwargs: passed to ``emmeans::emtrends()`` and ``emmeans::contrast()``, e.g. ``var`` (str) the predictor whose slopes are estimated, ``specs`` (str) predictor to compute slopes at each level of, ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) how to compare each contrast across the levels of ``by``, all combinations of them when ``by`` lists several predictors, as ``contrast(contrasts, interaction, by = "contrast")`` in R
 
     Returns:
         DataFrame: Table of marginal effects and/or means
@@ -213,11 +214,12 @@ def emtrends(model, contrasts: str | dict | None = None, **kwargs):
         if interaction is None:
             return as_tibble(lib_emmeans.contrast(emm_grid, contrasts, **kwargs))
         else:
-            # We make multiple calls to contrast because the recursive nature of interaction kwarg, doesn't seem to be supported by rpy2
+            # Compare each contrast across the cells of by, as R's
+            # contrast(contrast(...), interaction, by = "contrast") does
             marginals = lib_emmeans.contrast(emm_grid, contrasts, **kwargs)
             return as_tibble(
                 lib_emmeans.contrast(
-                    marginals, method=interaction, by=ro.NULL, **kwargs
+                    marginals, method=interaction, by="contrast", **kwargs
                 )
             )
 
@@ -276,6 +278,18 @@ def grid_levels(model):
     return {name: list(values) for name, values in zip(levels.names, levels)}
 
 
+def _r_contrast_method(method: str) -> str:
+    """R's name of one of emmeans' contrast methods, e.g. "trt.vs.ctrl" for "trt_vs_ctrl", from rpy2's table of the names it translated
+
+    Raises:
+        ValueError: if emmeans has no contrast method of that name
+    """
+    r_name = lib_emmeans._rpy2r.get(f"{method}_emmc")
+    if r_name is None:
+        raise ValueError(f"emmeans has no contrast method named {method!r}")
+    return r_name.removesuffix(".emmc")
+
+
 def contrast_coefs(method: str, levels: list):
     """The weight of each factor level in the contrasts made by one of emmeans' `contrast methods <https://rvlenth.github.io/emmeans/reference/contrast-methods.html>`_, e.g. from ``pairwise.emmc()``.
 
@@ -285,9 +299,10 @@ def contrast_coefs(method: str, levels: list):
 
     Returns:
         dict: each contrast's label and its weights, one per level
+
+    Raises:
+        ValueError: if emmeans has no contrast method of that name
     """
-    emmc = lib_emmeans.__dict__.get(f"{method}_emmc")
-    if emmc is None:
-        raise ValueError(f"emmeans has no contrast method named {method!r}")
-    coefs = emmc(ro.StrVector(levels))
+    _r_contrast_method(method)  # raises for a method emmeans doesn't have
+    coefs = lib_emmeans.__dict__[f"{method}_emmc"](ro.StrVector(levels))
     return {label: list(weights) for label, weights in zip(coefs.names, coefs)}

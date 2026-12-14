@@ -560,3 +560,19 @@ def test_explore_ame_intervals(survival, r_table):
         d=survival,
     )
     np.testing.assert_allclose(table.select("prob", "asymp_LCL", "asymp_UCL"), expected)
+
+
+@pytest.mark.parametrize("method, r_method", [("trt_vs_ctrl", "trt.vs.ctrl"), ("del_eff", "del.eff")])
+def test_explore_mem_contrast_with_underscores(mtcars, r_table, method, r_method):
+    model = "mpg ~ factor(cyl)"
+    table = lm(model, data=mtcars).fit(verbose=False).explore(f"{method}(cyl)")
+    call = f'contrast(emmeans(m, "cyl"), "{r_method}")'
+    expected = r_table(fit_in_r(f"lm({model}, data = d)", call), d=mtcars)
+    assert_frame_equal(table.select("estimate", "SE"), expected.select("estimate", "SE"))
+
+
+@pytest.mark.parametrize("how", ["mem", "ame"])
+def test_explore_unknown_contrast_method(mtcars, how):
+    m = lm("mpg ~ factor(cyl)", data=mtcars).fit(verbose=False)
+    with pytest.raises(ValueError, match="no contrast method named 'foo'"):
+        m.explore("foo(cyl)", how=how)

@@ -234,3 +234,14 @@ def test_skmer_predict_unseen_string_groups():
         error_score="raise",
     )
     assert np.isfinite(scores).all()
+
+
+def test_skmer_cross_val_pandas(mtcars):
+    from sklearn.model_selection import KFold, cross_val_predict
+
+    X = mtcars.select("wt", "hp")
+    y = mtcars["mpg"].to_numpy()
+    folds = KFold(5, shuffle=True, random_state=0)
+    predicted = cross_val_predict(skmer("mpg ~ wt + hp"), X.to_pandas(), y, cv=folds)
+    expected = cross_val_predict(skmer("mpg ~ wt + hp"), X.to_numpy(), y, cv=folds)
+    assert np.allclose(predicted, expected)
