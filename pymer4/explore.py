@@ -71,23 +71,26 @@ class Term:
     def weights(self, levels: list) -> np.ndarray:
         """The contrast as one number per level, e.g. ``A - B`` with levels A, B, C is ``[1, -1, 0]``.
 
-        Each level stands for a vector with a 1 in its own position, so the weights are the result of the contrast's arithmetic.
+        Each level stands for a vector with a 1 in its own position, so the weights are the result of the contrast's arithmetic. A bare number that is added or subtracted is a level, e.g. ``1`` and ``0`` in ``am[1 - 0]``; a number that multiplies or divides is a weight, e.g. ``2`` in ``(4 + 6)/2``.
         """
         level_names = [_level_text(level) for level in levels]
         unit_vectors = dict(zip(level_names, np.eye(len(levels))))
         error = ValueError(
             f"Cannot read {self.name}[{ast.unparse(self.contrast)}]. Add and subtract "
             f"levels of {self.name} ({', '.join(level_names)}), and use numbers only to "
-            "multiply or divide them. Put quotes around levels that are numbers, e.g. "
-            f'{self.name}["6" - "4"]'
+            "multiply or divide them. Put quotes around a level that is multiplied or "
+            f'divided, e.g. {self.name}[2*"6" - "4"]'
         )
 
         def is_number(value):
             return np.ndim(value) == 0
 
-        def evaluate(node):
+        def evaluate(node, numbers_are_levels=True):
             if isinstance(node, ast.BinOp):
-                left, right = evaluate(node.left), evaluate(node.right)
+                # Numbers added or subtracted are levels; numbers that multiply or divide are weights
+                adds = isinstance(node.op, (ast.Add, ast.Sub))
+                left = evaluate(node.left, numbers_are_levels=adds)
+                right = evaluate(node.right, numbers_are_levels=adds)
                 same_kind = is_number(left) == is_number(right)
                 if isinstance(node.op, ast.Add) and same_kind:
                     return left + right
@@ -100,10 +103,11 @@ class Term:
                 if isinstance(node.op, ast.Div) and is_number(right) and right != 0:
                     return left / right
             elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-                return -evaluate(node.operand)
+                return -evaluate(node.operand, numbers_are_levels)
             elif isinstance(node, (ast.Name, ast.Constant)):
                 value = _literal(node)
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                numeric = isinstance(value, (int, float)) and not isinstance(value, bool)
+                if numeric and not numbers_are_levels:
                     return value
                 level = _level_text(value)
                 _check_level(self.name, level, level_names)

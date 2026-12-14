@@ -20,5 +20,15 @@ Bugs and wrong translations found while porting the w26 notebooks (`.superpowers
 | `test_explore_unknown_contrast_method`, `how="mem"` and `"ame"` | the same `ValueError` |
 | `test_skmer_cross_val_pandas` | `cross_val_predict` with pandas `X` equals the numpy result |
 
+## Follow-up, approved 2026-12-14
+
+6. **`.emtrends()` keeps its signature.** Eshin considered making `by` mean R's `by`, as in `.emmeans()`, and kept today's meaning: `by` names the groups whose slopes are computed and compared (R's `specs`). Its docstring (base and `lmer`) says so and points to `.explore("x ~ g + h[1 - 0]")` for slope differences across a second factor; the gaps report records the difference as deliberate.
+7. **Numeric levels without quotes in `.explore()` contrasts.** For a factor, a bare number that is added or subtracted is a level (`am[1 - 0]`, `cyl[(4 + 6)/2 - 8]`); a number that multiplies or divides is a weight, as before (`g[2*A - B]`). `cyl[5 - 4]` lists the levels; `cyl[2*4 - 6]` asks for quotes on the level. Quoted levels work as before. The quickstart's `cyl["6" - "4"]` becomes `cyl[6 - 4]`.
+
+| Test | Compared with |
+|---|---|
+| `test_explore_numeric_levels_without_quotes`: `am[1 - 0]`, `cyl[(4 + 6)/2 - 8]` | `contrast(emmeans(m, "am"), list(c(-1, 1)))`, `contrast(emmeans(m, "cyl"), list(c(0.5, 0.5, -1)))` |
+| `test_explore_formula_errors`: `cyl[5 - 4]`, `cyl[2*4 - 6]` | the messages listing the levels and asking for quotes |
+
 ## Done when
 `pixi run ok` and `pixi run tests-all` pass; tutorial 02 re-run with `pixi run docs-execute` shows the same interaction numbers.

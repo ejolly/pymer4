@@ -803,7 +803,7 @@ class model(RConsole):
 
         Args:
             var (str): name of the continuous predictor
-            by (str | list | None, optional): predictor(s) to compute separate slopes for. Defaults to None, which gives one slope averaged over the levels of every factor
+            by (str | list | None, optional): predictor(s) to compute separate slopes for, which ``contrasts`` then compares: R's ``specs``, not its ``by``, unlike ``.emmeans()``, whose ``by`` keeps groups apart. Defaults to None, which gives one slope averaged over the levels of every factor. To compare slope differences across a second factor, use ``.explore()``, e.g. ``.explore("x ~ g + h[1 - 0]")`` for how each group's slope changes from ``h`` = 0 to 1
             p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for slopes, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
             type (str): 'response' for slopes in the units of ``y`` or 'link' for the scale the model was fit on; Default 'response'
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
@@ -909,7 +909,7 @@ class model(RConsole):
         ``"... ~ h[C - D]"``              how any of these, except ``pairwise(g)``, differ between ``C`` and ``D``
         ================================  ==============================================
 
-        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word or that start with a number, e.g. ``cyl["6" - "4"]``. Columns have to be renamed first if their names contain dots or spaces, or are Python keywords, e.g. ``class``. ``"ame"`` raises an error if the formula uses a column with a name R's marginaleffects reserves: it refuses ``group``, ``term``, ``contrast``, ``estimate`` or ``by``, and returns wrong numbers for ``type``, ``model`` or names starting with ``contrast``. Rename the column, or use ``"mem"``.
+        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word, e.g. ``Ethnicity["African American" - Asian]``. Levels that are numbers need no quotes when they are added or subtracted, e.g. ``cyl[6 - 4]`` or ``cyl[(4 + 6)/2 - 8]``, because a bare number there is a level; a number that multiplies or divides is a weight, so quote a level there, e.g. ``cyl[2*"4" - 6]``. Columns have to be renamed first if their names contain dots or spaces, or are Python keywords, e.g. ``class``. ``"ame"`` raises an error if the formula uses a column with a name R's marginaleffects reserves: it refuses ``group``, ``term``, ``contrast``, ``estimate`` or ``by``, and returns wrong numbers for ``type``, ``model`` or names starting with ``contrast``. Rename the column, or use ``"mem"``.
 
         ``how`` chooses whom the estimates describe:
 

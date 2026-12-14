@@ -435,7 +435,7 @@ class lmer(model):
 
         Args:
             var (str): name of the continuous predictor
-            by (str | list | None, optional): predictor(s) to compute separate slopes for. Defaults to None, which gives one slope averaged over the levels of every factor
+            by (str | list | None, optional): predictor(s) to compute separate slopes for, which ``contrasts`` then compares: R's ``specs``, not its ``by``, unlike ``.emmeans()``, whose ``by`` keeps groups apart. Defaults to None, which gives one slope averaged over the levels of every factor. To compare slope differences across a second factor, use ``.explore()``, e.g. ``.explore("x ~ g + h[1 - 0]")`` for how each group's slope changes from ``h`` = 0 to 1
             p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for slopes, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
             type (str): 'response' for slopes in the units of ``y`` or 'link' for the scale the model was fit on; Default 'response'
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False

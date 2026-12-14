@@ -38,7 +38,14 @@ def fit_in_r(model, call):
     """
 
 
-def test_explore_formula_errors(credit):
+def test_explore_formula_errors(credit, mtcars):
+    cars = lm("mpg ~ factor(cyl)", data=mtcars).fit(verbose=False)
+    for formula, message in [
+        ("cyl[5 - 4]", "4, 6, 8"),  # a number that is not a level: lists the levels
+        ("cyl[2*4 - 6]", 'quotes'),  # two numbers multiplied: which is the level?
+    ]:
+        with pytest.raises(ValueError, match=re.escape(message)):
+            cars.explore(formula)
     m = lm(CREDIT, data=credit).fit(verbose=False)
     for formula, message in [
         ("Incme", "Income"),  # misspelled: lists the predictors
@@ -576,3 +583,20 @@ def test_explore_unknown_contrast_method(mtcars, how):
     m = lm("mpg ~ factor(cyl)", data=mtcars).fit(verbose=False)
     with pytest.raises(ValueError, match="no contrast method named 'foo'"):
         m.explore("foo(cyl)", how=how)
+
+
+@pytest.mark.parametrize(
+    "model, formula, call",
+    [
+        ("mpg ~ factor(am)", "am[1 - 0]", 'contrast(emmeans(m, "am"), list(c(-1, 1)))'),
+        (
+            "mpg ~ factor(cyl)",
+            "cyl[(4 + 6)/2 - 8]",
+            'contrast(emmeans(m, "cyl"), list(c(0.5, 0.5, -1)))',
+        ),
+    ],
+)
+def test_explore_numeric_levels_without_quotes(mtcars, r_table, model, formula, call):
+    table = lm(model, data=mtcars).fit(verbose=False).explore(formula)
+    expected = r_table(fit_in_r(f"lm({model}, data = d)", call), d=mtcars)
+    assert_frame_equal(table.select("estimate", "SE"), expected.select("estimate", "SE"))

@@ -34,19 +34,15 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 
 ## Sharp edges
 
-- **`.params` has only estimates** (01, 02, 04); students need `.result_fit` for standard errors and tests. Fix: say so in the `.params` docstring, or point the first teaching examples at `.result_fit`.
-- **Column names differ between MEM and AME tables** (03): `lower_CL`/`upper_CL` and `t_ratio` from emmeans for `lm`; `asymp_LCL`/`asymp_UCL` and `z_ratio` for `glm` and for any `how="ame"`; means are `emmean`, or `prob` for a logistic model. Code that reads the tables, like 03's `plot_explore()`, has to handle each. Contrast labels differ too: emmeans writes `cyl8 - cyl6`, marginaleffects `8 - 6`. Fix: document the columns per model type in `.explore()`; renaming them would hide R's names.
+- **Column names differ between MEM and AME tables** (03): `lower_CL`/`upper_CL` and `t_ratio` from emmeans for `lm`; `asymp_LCL`/`asymp_UCL` and `z_ratio` for `glm` and for any `how="ame"`; means are `emmean`, or `prob` for a logistic model. Code that reads the tables, like 03's `plot_explore()`, has to handle each. Contrast labels differ too: emmeans writes `cyl8 - cyl6`, marginaleffects `8 - 6`. Now documented under "Labels and columns" in `.explore()`; renaming would hide R's names.
 - **`.diagnostics` mixes two naming styles and repeats statistics** (01, 04). It joins `broom::glance()` and `performance::model_performance()`, so an `lm` has both `r_squared` and `R2`, and both `sigma` and `Sigma`; an `lmer` has `ICC` and `RMSE` in capitals. 04's text had `icc` and `rmse`. Fix: drop the duplicates, keeping one source for each statistic.
 - **Odds ratios come only as a formatted table** (03). `.summary(exponentiate=True)` returns a great_tables table, so students can't compute with the exponentiated estimates without doing it themselves in polars. Fix: an `exponentiate=` option on `.result_fit`, or a method that returns the table.
 - **`.design_matrix` is `None` before `.fit()`**, with no message (07, 08). 07 and 08 now fit where they create a model and say why the design matrix is still read before the estimates. Fix: raise a "fit the model first" error, as `@requires_fit` methods do.
+- **`by` means different things in `.emmeans()` and `.emtrends()`, deliberately.** In `.emmeans("cyl", by="am")`, `by` is R's `by`: groups kept apart, with `contrasts` comparing cyl inside each am. In `.emtrends("wt", by="cyl")`, `by` is R's `specs`: the groups whose slopes are compared, which reads naturally. So `.emtrends()` cannot pass R's `by`, and slope differences across a second factor go through `.explore("wt ~ cyl + am[1 - 0]")`. Eshin chose to keep this (2026-12-14) over a `.emtrends(var, marginal_var, by)` signature; both docstrings say it.
 - **`.vif()` needs at least two terms** (08). 08 compared the VIFs of sum and polynomial coding for `Balance ~ Ethnicity`, one term. It now shows the correlation between the design matrix's columns instead (sum 0.63, polynomial 0.18, treatment -0.58). This is R's rule; fix only in the docs.
 - **`.varying_spread_corr` has `conf_low` and `conf_high` columns that are always empty** unless intervals were requested (04). Uncorrelated terms from `||` show up as groups `replicate.1`, `replicate.2` (R's names). Fix: drop the empty columns.
-- **`compare()` leaves R's warning "failed to find model names, assigning generic names"** in the first model's log (04), next to pymer4's note about REML fits. Fix: pass model names to `anova()`.
 - **Silent mistakes, which come from R:** a misspelled predictor in `at`, or a misspelled argument to `.emmeans()`, is ignored. Fix: document it; checking would mean second-guessing R.
-- **`interaction` with two or more `by` predictors** fails in `.emmeans()`.
-- **`skmer` fails in cross-validation when given a DataFrame;** numpy arrays work (05 uses arrays).
 - **Nesting:** with `at=` on a `factor()` term, R doesn't find factors nested within the kept levels, as it does for a declared factor, so the means can differ (documented in `.emmeans()`).
-- **`del_eff()` and `trt_vs_ctrl()`** contrasts fail with `how="mem"`.
 - **`factor()` of decimals of 100,000 or more** gives a `KeyError` with `how="ame"`.
 - **Column names:** `y ~ . - group` raises the reserved-name error though `group` is excluded. Means and conditions of columns named `response`, `df`, `newdata`, `conf_low`, `std_error` or `p_value` fail with R's errors under `how="ame"`.
 - **Inputs that fail as R or earlier versions did:** `y ~ . + (1|g)` in `.explore()`; tuples or polars Series in `at=`; `at=` on `cut()` terms; quoted levels inside `factor()` in a formula.
@@ -55,3 +51,12 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 
 - **04, step 3** says the temperature slopes are "near-zero" in the maximal and additive models. Their SD is about 0.04 per degree, roughly 2 degrees of breakage angle across the 50° range: small next to the intercept SD (6-7) but not zero. The comparison (p = .62) is what actually says to drop them.
 - **challenge** had no cell importing `marimo as mo`, so every text cell failed; the setup cell now imports it.
+
+## Fixed after porting (pymer4 `3b91c26` and the follow-up)
+
+- `interaction=` in `.emmeans()` compared every contrast with every other; it now compares each contrast across the levels of `by`, so two or more `by` predictors work.
+- `.explore("trt_vs_ctrl(g)")` and `"del_eff(g)"` failed with `how="mem"`; an unknown contrast method now raises the same error with both methods.
+- `skmer` failed in cross-validation with a pandas DataFrame (it was pandas, not polars).
+- `compare()` of mixed models no longer leaves R's "failed to find model names" warning.
+- `.params` having only estimates is now in the model class docstring, and `.explore()` documents its MEM and AME labels and columns.
+- Levels that are numbers no longer need quotes in `.explore()` contrasts: `am[1 - 0]`.
