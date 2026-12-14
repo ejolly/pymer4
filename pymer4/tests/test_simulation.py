@@ -47,7 +47,7 @@ def test_recover_lm():
     m = lm("y ~ x", data=d)
     m.fit()
     assert_estimates_near(m.result_fit, {"(Intercept)": 1, "x": 0.5})
-    assert m.diagnostics["sigma"].item() == pytest.approx(2, rel=0.2)
+    assert m.diagnostics["Sigma"].item() == pytest.approx(2, rel=0.2)
 
 
 def test_recover_glm_binomial():

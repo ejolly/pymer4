@@ -303,29 +303,46 @@ def test_anova_summary_matches_r(r_table, sleep, model_class, formula, family, r
 
 
 @pytest.mark.parametrize(
-    "model_class, formula, kwargs, r_model",
+    "model_class, formula, kwargs, r_model, performance_args",
     [
         (
             lm,
             "Balance ~ Income",
             {"weights": "Education"},
             "lm(Balance ~ Income, d, weights = Education)",
+            "",
         ),
         (
             glm,
             "Cards ~ Income",
             {"family": "quasipoisson"},
             "glm(Cards ~ Income, quasipoisson, d)",
+            "",
+        ),
+        (
+            lmer,
+            "Balance ~ Income + (1 | Ethnicity)",
+            {},
+            "lmerTest::lmer(Balance ~ Income + (1 | Ethnicity), d)",
+            ', estimator = "REML"',
         ),
     ],
 )
-def test_diagnostics_match_r(r_table, credit, model_class, formula, kwargs, r_model):
+def test_diagnostics_match_r(
+    r_table, credit, model_class, formula, kwargs, r_model, performance_args
+):
     m = model_class(formula, data=credit, **kwargs)
     m.fit()
 
     glance = r_table(f"as.data.frame(broom::glance({r_model}))", d=credit)
     performance = r_table(
-        f"as.data.frame(performance::model_performance({r_model}))", d=credit
+        f"as.data.frame(performance::model_performance({r_model}{performance_args}))",
+        d=credit,
+    )
+    duplicates = {"r_squared": "R2", "adj_r_squared": "R2_adjusted", "sigma": "Sigma"}
+    glance = glance.drop(
+        [name for name, kept in duplicates.items() if kept in performance.columns],
+        strict=False,
     )
     expected = glance.hstack(performance.drop("AIC", "BIC", strict=False))
     assert_frame_equal(m.diagnostics, expected, check_column_order=False)
@@ -1152,7 +1169,9 @@ INTERACTION_MODEL = "mpg ~ factor(cyl) * factor(am) + factor(gear)"
 def test_emmeans_interaction_contrasts(mtcars, r_table, by):
     m = lm(INTERACTION_MODEL, data=mtcars).fit()
     table = m.emmeans("cyl", by=by, contrasts="pairwise", interaction="pairwise")
-    by_r = "c(" + ", ".join(f'"{b}"' for b in ([by] if isinstance(by, str) else by)) + ")"
+    by_r = (
+        "c(" + ", ".join(f'"{b}"' for b in ([by] if isinstance(by, str) else by)) + ")"
+    )
     expected = r_table(
         f"""library(emmeans)
         m <- lm({INTERACTION_MODEL}, data = d)

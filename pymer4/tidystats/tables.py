@@ -39,6 +39,12 @@ def _format_p_values(column, decimals):
     )
 
 
+def _diagnostic(model, name, fallback):
+    """A statistic from ``.diagnostics`` under ``performance``'s name, or ``glance``'s when ``performance`` gives none, e.g. ``sigma`` for a model with no residual degrees of freedom"""
+    column = name if name in model.diagnostics.columns else fallback
+    return model.diagnostics[column].item()
+
+
 def _format_stat(value, decimals=None):
     """Format a statistic for a summary header: whole numbers unless ``decimals`` is given, and "null" if R reports none."""
     if value is None:
@@ -88,13 +94,13 @@ def summary_lm_table(model, decimals=2):
     fstat_p = _format_stat(fstat_p, decimals + 1)
     fstat_p = "<.001" if not isinstance(fstat_p, str) and fstat_p < 0.001 else fstat_p
 
-    resid_error = model.diagnostics["sigma"].item()
+    resid_error = _diagnostic(model, "Sigma", "sigma")
     resid_error = _format_stat(resid_error, decimals)
 
-    r_squared = model.diagnostics["r_squared"].item()
+    r_squared = model.diagnostics["R2"].item()
     r_squared = _format_stat(r_squared, decimals + 1)
 
-    adj_r_squared = model.diagnostics["adj_r_squared"].item()
+    adj_r_squared = _diagnostic(model, "R2_adjusted", "adj_r_squared")
     adj_r_squared = _format_stat(adj_r_squared, decimals + 1)
 
     log_likelihood = model.diagnostics["logLik"].item()
@@ -319,7 +325,7 @@ def summary_lmm_table(model, decimals=2):
     else:
         reml = "null"
 
-    resid_error = model.diagnostics["sigma"].item()
+    resid_error = _diagnostic(model, "Sigma", "sigma")
     resid_error = _format_stat(resid_error, decimals)
 
     # Fixed effects
@@ -455,7 +461,7 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
     else:
         reml = "null"
 
-    resid_error = model.diagnostics["sigma"].item()
+    resid_error = _diagnostic(model, "Sigma", "sigma")
     resid_error = _format_stat(resid_error, decimals)
 
     # Fixed effects

@@ -106,7 +106,9 @@ class Term:
                 return -evaluate(node.operand, numbers_are_levels)
             elif isinstance(node, (ast.Name, ast.Constant)):
                 value = _literal(node)
-                numeric = isinstance(value, (int, float)) and not isinstance(value, bool)
+                numeric = isinstance(value, (int, float)) and not isinstance(
+                    value, bool
+                )
                 if numeric and not numbers_are_levels:
                     return value
                 level = _level_text(value)

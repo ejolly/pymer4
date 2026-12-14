@@ -42,7 +42,7 @@ def test_explore_formula_errors(credit, mtcars):
     cars = lm("mpg ~ factor(cyl)", data=mtcars).fit(verbose=False)
     for formula, message in [
         ("cyl[5 - 4]", "4, 6, 8"),  # a number that is not a level: lists the levels
-        ("cyl[2*4 - 6]", 'quotes'),  # two numbers multiplied: which is the level?
+        ("cyl[2*4 - 6]", "quotes"),  # two numbers multiplied: which is the level?
     ]:
         with pytest.raises(ValueError, match=re.escape(message)):
             cars.explore(formula)
@@ -569,13 +569,17 @@ def test_explore_ame_intervals(survival, r_table):
     np.testing.assert_allclose(table.select("prob", "asymp_LCL", "asymp_UCL"), expected)
 
 
-@pytest.mark.parametrize("method, r_method", [("trt_vs_ctrl", "trt.vs.ctrl"), ("del_eff", "del.eff")])
+@pytest.mark.parametrize(
+    "method, r_method", [("trt_vs_ctrl", "trt.vs.ctrl"), ("del_eff", "del.eff")]
+)
 def test_explore_mem_contrast_with_underscores(mtcars, r_table, method, r_method):
     model = "mpg ~ factor(cyl)"
     table = lm(model, data=mtcars).fit(verbose=False).explore(f"{method}(cyl)")
     call = f'contrast(emmeans(m, "cyl"), "{r_method}")'
     expected = r_table(fit_in_r(f"lm({model}, data = d)", call), d=mtcars)
-    assert_frame_equal(table.select("estimate", "SE"), expected.select("estimate", "SE"))
+    assert_frame_equal(
+        table.select("estimate", "SE"), expected.select("estimate", "SE")
+    )
 
 
 @pytest.mark.parametrize("how", ["mem", "ame"])
@@ -599,4 +603,6 @@ def test_explore_unknown_contrast_method(mtcars, how):
 def test_explore_numeric_levels_without_quotes(mtcars, r_table, model, formula, call):
     table = lm(model, data=mtcars).fit(verbose=False).explore(formula)
     expected = r_table(fit_in_r(f"lm({model}, data = d)", call), d=mtcars)
-    assert_frame_equal(table.select("estimate", "SE"), expected.select("estimate", "SE"))
+    assert_frame_equal(
+        table.select("estimate", "SE"), expected.select("estimate", "SE")
+    )

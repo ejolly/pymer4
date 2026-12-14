@@ -414,15 +414,23 @@ class model(RConsole):
         return odds
 
     def _get_fit_stats(self):
-        """Sets `.result_fit_stats` (also available as `.diagnostics`) to broom's `glance` and performance's `model_performance` side by side. Where both give a statistic, e.g. AIC, `glance`'s is kept."""
-        self.result_fit_stats = join_on_common_cols(
-            glance(self.r_model),
-            # performance takes "REML" or "ML"; it reads any other value as "ML"
-            model_performance(
-                self.r_model,
-                estimator="REML" if self._init_kwargs.get("REML", True) else "ML",
-            ),
+        """Sets `.result_fit_stats` (also available as `.diagnostics`) to broom's `glance` and performance's `model_performance` side by side. Where both give a statistic, `performance`'s name is kept (`R2`, `R2_adjusted`, `Sigma`); for AIC and BIC, `glance`'s value."""
+        # performance takes "REML" or "ML"; it reads any other value as "ML"
+        performance = model_performance(
+            self.r_model,
+            estimator="REML" if self._init_kwargs.get("REML", True) else "ML",
         )
+        # glance's names for statistics performance also gives
+        duplicates = {
+            "r_squared": "R2",
+            "adj_r_squared": "R2_adjusted",
+            "sigma": "Sigma",
+        }
+        stats = glance(self.r_model).drop(
+            [name for name, kept in duplicates.items() if kept in performance.columns],
+            strict=False,
+        )
+        self.result_fit_stats = join_on_common_cols(stats, performance)
         self.result_fit_stats = self.result_fit_stats.select(
             sorted(self.result_fit_stats.columns)
         )
@@ -715,7 +723,7 @@ class model(RConsole):
 
     @property
     def diagnostics(self):
-        """Model fit statistics from ``broom::glance()`` and ``performance::model_performance()``; alias for ``.result_fit_stats``"""
+        """Model fit statistics from ``broom::glance()`` and ``performance::model_performance()``; alias for ``.result_fit_stats``. Where both give a statistic, it appears once, under ``performance``'s name: ``R2``, ``R2_adjusted``, ``Sigma``. A model with no residual degrees of freedom has ``glance``'s ``adj_r_squared`` and ``sigma`` instead, since ``performance`` gives neither"""
         return self.result_fit_stats
 
     def _emmeans_arguments(self, kwargs, p_adjust, normalize, infer):

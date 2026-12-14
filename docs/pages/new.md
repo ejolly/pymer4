@@ -28,6 +28,7 @@
 
 ### Changes
 
+- `.diagnostics` no longer repeats statistics that both R sources give: `r_squared`, `adj_r_squared` and `sigma` are gone; use `R2`, `R2_adjusted` and `Sigma`, which every model type has. A model with no residual degrees of freedom keeps `adj_r_squared` and `sigma`, since `performance` gives neither
 - **`.emmeans()` always gives means.** `.emmeans("x")` for a continuous `x` now returns the mean outcome at the average `x`. It previously returned the slope of `x`. Old code still runs without an error, so change it to `.emtrends("x")` where you want slopes. Factors not set with `.set_factors()`, such as string columns and `factor(cyl)`, also get means, where they previously got slopes or failed
 - `at={"cyl": [4, 6]}` now gives the right levels when the formula has `factor(cyl)`, in `.emmeans()`, `.emtrends()` and `.empredict()`. R's `emmeans` can round or drop those levels, and its `emtrends` returns wrong slopes for them
 - calls in a formula belong to R. `factor()`, `C()`, `relevel()`, `scale()` and any other call reach R as written and change only the term they are in. See the [factors & codings tutorial](../tutorials/06_factors_contrasts.ipynb)
