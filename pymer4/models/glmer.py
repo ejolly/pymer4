@@ -100,7 +100,7 @@ class glmer(lmer):
         Args:
             pretty (bool): return a ``great_tables`` table; otherwise print R's summary. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` places. Defaults to 3
-            exponentiate (bool): show fixed effects exponentiated by `parameters::model_parameters(exponentiate = TRUE) <https://easystats.github.io/parameters/reference/model_parameters.html>`_, e.g. odds ratios for logistic models. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False
+            exponentiate (bool): show fixed effects exponentiated by `parameters::model_parameters(exponentiate = TRUE) <https://easystats.github.io/parameters/reference/model_parameters.html>`_, e.g. odds ratios for logistic models. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.model_params(model.r_model, exponentiate=True)`` (add ``effects="fixed"``)
 
         Raises:
             ValueError: if ``exponentiate=True`` and ``pretty=False``, because R's ``summary()`` printout has no exponentiated form
