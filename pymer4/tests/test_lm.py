@@ -1189,3 +1189,8 @@ def test_emtrends_interaction_contrasts(mtcars, r_table):
         table.select("estimate", "SE", "p_value"),
         expected.select("estimate", "SE", "p_value"),
     )
+
+
+def test_design_matrix_before_fit(mtcars):
+    with pytest.raises(ValueError, match="fit"):
+        lm("mpg ~ wt", data=mtcars).design_matrix

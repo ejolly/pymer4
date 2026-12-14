@@ -256,7 +256,7 @@ class model(RConsole):
         self.result_emmeans = None
         self.result_vif = None
         self.r_model = None
-        self.design_matrix = None
+        self._design_matrix = None
         self.params = None
         self.fitted = False
         self._init_kwargs = kwargs
@@ -447,7 +447,7 @@ class model(RConsole):
 
     def _get_design(self):
         """Sets `.design_matrix` using `stats` `model_matrix` function: one row per observation used in the fit."""
-        self.design_matrix = model_matrix(self.r_model, unique=False)
+        self._design_matrix = model_matrix(self.r_model, unique=False)
 
     @enable_logging
     def fit(
@@ -699,6 +699,19 @@ class model(RConsole):
     def effects(self):
         """Result of the last ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` call; alias for ``.result_emmeans``"""
         return self.result_emmeans
+
+    @property
+    def design_matrix(self):
+        """The model's design matrix from R's ``model.matrix()``: one row per observation used in the fit.
+
+        Raises:
+            ValueError: if the model has not been fit yet
+        """
+        if self._design_matrix is None:
+            raise ValueError(
+                "The design matrix is made when the model is fit; call .fit() first"
+            )
+        return self._design_matrix
 
     @property
     def diagnostics(self):
