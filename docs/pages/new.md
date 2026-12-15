@@ -88,6 +88,7 @@
 - `lmer.anova()` and `lmer.emmeans()` keep Satterthwaite degrees of freedom on data with more than 3000 rows. Both previously fell back to asymptotic tests because pymer4 passed the arguments that lift `emmeans`' row limit under names R ignores
 - `lm.fit()` and `glm.fit()` pass `parallel`, `ncpus`, and `conf_type` to the bootstrap instead of silently ignoring them
 - bootstrapping a weighted `lm` or `glm` resamples the weights with their rows; replicates previously kept them in their original order
+- `lmer` and `glmer` summaries after `.fit(conf_method="boot")` report the number of bootstrap iterations run; they previously always said 1000
 - bootstrapping an `lm` or `glm` with an aliased coefficient no longer fails
 - `.summary(exponentiate=True)` after a bootstrap fit exponentiates the bootstrap intervals, so they match the estimates' scale
 - `compare()` of mixed models reports AIC, BIC, and log-likelihood from the fits R compares (ML refits, or the REML fits when `refit` says so), on the correct rows for any argument order. It also accepts `lm`/`glm` and `lmer`/`glmer` models mixed in any order
