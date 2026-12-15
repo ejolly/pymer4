@@ -1213,3 +1213,89 @@ def test_emtrends_interaction_contrasts(mtcars, r_table):
 def test_design_matrix_before_fit(mtcars):
     with pytest.raises(ValueError, match="fit"):
         lm("mpg ~ wt", data=mtcars).design_matrix
+
+
+@pytest.mark.parametrize(
+    "model_class, formula, data, kwargs, conf_method, r_call",
+    [
+        (
+            lm,
+            "Balance ~ Income + Student",
+            "credit",
+            {},
+            "wald",
+            "lm(Balance ~ Income + Student, d)",
+        ),
+        (
+            glm,
+            "survived ~ sex + age",
+            "titanic",
+            {"family": "binomial"},
+            "wald",
+            "glm(survived ~ sex + age, binomial, d)",
+        ),
+        (
+            glm,
+            "survived ~ sex + age",
+            "titanic",
+            {"family": "binomial"},
+            "profile",
+            "glm(survived ~ sex + age, binomial, d)",
+        ),
+        (
+            glm,
+            "mpg ~ wt",
+            "mtcars",
+            {"family": "Gamma"},
+            "wald",
+            "glm(mpg ~ wt, Gamma, d)",
+        ),
+    ],
+)
+def test_result_fit_matches_broom(
+    request, r_table, model_class, formula, data, kwargs, conf_method, r_call
+):
+    d = request.getfixturevalue(data)
+    m = model_class(formula, data=d, **kwargs).fit(conf_method=conf_method)
+    wald_glm = conf_method == "wald" and model_class is glm
+    expected = r_table(
+        f"""
+        m <- {r_call}
+        t <- as.data.frame(broom::tidy(m, conf.int = TRUE))
+        if ({"TRUE" if wald_glm else "FALSE"}) {{
+            ci <- confint.default(m); t$conf.low <- ci[, 1]; t$conf.high <- ci[, 2]
+        }}
+        t$df <- df.residual(m)
+        t
+        """,
+        d=d,
+    )
+    for column in ["estimate", "std_error", "p_value", "conf_low", "conf_high"]:
+        np.testing.assert_allclose(m.result_fit[column], expected[column])
+    if kwargs.get("family") == "binomial":
+        assert "z_stat" in m.result_fit.columns and "df" not in m.result_fit.columns
+    else:
+        assert "t_stat" in m.result_fit.columns
+        np.testing.assert_allclose(m.result_fit["df"], expected["df"])
+
+
+def test_result_fit_keeps_aliased_terms(mtcars, r_table):
+    m = lm("mpg ~ wt + I(wt * 2)", data=mtcars).fit()
+    expected = r_table(
+        "as.data.frame(broom::tidy(lm(mpg ~ wt + I(wt * 2), d), conf.int = TRUE))",
+        d=mtcars,
+    )
+    assert m.result_fit["term"].to_list() == expected["term"].to_list()
+    assert (
+        m.result_fit["estimate"].is_null().to_list()
+        == expected["estimate"].is_null().to_list()
+    )
+
+
+@pytest.mark.parametrize(
+    "model_class, kwargs, conf_method",
+    [(lm, {}, "satterthwaite"), (glm, {"family": "binomial"}, "normal")],
+)
+def test_unknown_conf_method(mtcars, model_class, kwargs, conf_method):
+    with pytest.raises(ValueError, match="wald"):
+        model_class("am ~ wt", data=mtcars, **kwargs).fit(conf_method=conf_method)

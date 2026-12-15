@@ -13,7 +13,7 @@ def test_glmer_basics(titanic):
     titanic = load_dataset("titanic")
     model = glmer("survived ~ fare + (1 | pclass)", data=titanic, family="binomial")
     model.fit()
-    assert model.result_fit.shape == (2, 8)
+    assert model.result_fit.shape == (2, 7)
 
     # Check that we have the right attributes
     assert model.family == "binomial"
@@ -298,15 +298,20 @@ def test_glmer_control_options(titanic):
         from_func.fit(control={"optimizer": "bobyqa"})
 
 
-def test_glmer_summary_exponentiate_uses_r_odds_ratios(titanic):
-    from pymer4.tidystats.easystats import model_params
-
+def test_glmer_summary_exponentiate_uses_r_odds_ratios(titanic, r_table):
     model = glmer("survived ~ fare + (1 | pclass)", data=titanic, family="binomial")
     model.fit()
-    expected = model_params(model.r_model, exponentiate=True, effects="fixed")
+    expected = r_table(
+        """
+        m <- lme4::glmer(survived ~ fare + (1 | pclass), d, family = binomial)
+        as.data.frame(broom.mixed::tidy(m, effects = "fixed", conf.int = TRUE, exponentiate = TRUE))
+        """,
+        d=titanic,
+    )
     odds = model._result_fit_odds()
-    for column in ["estimate", "std_error", "conf_low", "conf_high", "p_value"]:
-        np.testing.assert_allclose(odds[column], expected[column])
+    for column in ["estimate", "conf_low", "conf_high", "p_value"]:
+        np.testing.assert_allclose(odds[column], expected[column], rtol=1e-5)
+    assert "std_error" not in odds.columns
     assert isinstance(model.summary(exponentiate=True), GT)
 
 
@@ -337,3 +342,37 @@ def test_mixed_summary_shows_icc_r2(which, sleep, titanic, r_table):
     header = m.summary(decimals=2)._heading.subtitle.text
     for column in ["ICC", "R2_marginal", "R2_conditional"]:
         assert f"{expected[column].item():.2f}" in header
+
+
+@pytest.mark.parametrize(
+    "formula, kwargs, r_family",
+    [
+        (
+            "mpg ~ wt + (1 | cyl)",
+            {"family": "Gamma", "link": "log"},
+            'Gamma(link = "log")',
+        ),
+        ("am ~ wt + (1 | cyl)", {"family": "binomial"}, "binomial"),
+    ],
+)
+def test_glmer_result_fit_matches_broom_mixed(
+    mtcars, r_table, formula, kwargs, r_family
+):
+    m = glmer(formula, data=mtcars, **kwargs).fit()
+    expected = r_table(
+        f"""
+        m <- lme4::glmer({formula}, d, family = {r_family})
+        as.data.frame(broom.mixed::tidy(m, effects = "fixed", conf.int = TRUE))
+        """,
+        d=mtcars,
+    )
+    assert "z_stat" in m.result_fit.columns and "df" not in m.result_fit.columns
+    for column in ["estimate", "std_error", "p_value", "conf_low", "conf_high"]:
+        np.testing.assert_allclose(m.result_fit[column], expected[column], rtol=1e-5)
+
+
+def test_glmer_unknown_conf_method(mtcars):
+    with pytest.raises(ValueError, match="wald"):
+        glmer("am ~ wt + (1 | cyl)", data=mtcars, family="binomial").fit(
+            conf_method="satterthwaite"
+        )

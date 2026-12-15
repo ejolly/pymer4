@@ -93,15 +93,22 @@ def test_link_functions(titanic):
     assert poisson.link != poisson_identity.link
 
 
-def test_summary_exponentiate_uses_r_odds_ratios(titanic):
-    from pymer4.tidystats.easystats import model_params
-
+def test_summary_exponentiate_uses_r_odds_ratios(titanic, r_table):
     model = glm("survived ~ fare", data=titanic, family="binomial")
     model.fit()
-    expected = model_params(model.r_model, exponentiate=True, ci_method="wald")
+    expected = r_table(
+        """
+        m <- glm(survived ~ fare, binomial, d)
+        t <- as.data.frame(broom::tidy(m, exponentiate = TRUE))
+        ci <- exp(confint.default(m)); t$conf.low <- ci[, 1]; t$conf.high <- ci[, 2]
+        t
+        """,
+        d=titanic,
+    )
     odds = model._result_fit_odds()
-    for column in ["estimate", "std_error", "conf_low", "conf_high", "p_value"]:
+    for column in ["estimate", "conf_low", "conf_high", "p_value"]:
         np.testing.assert_allclose(odds[column], expected[column])
+    assert "std_error" not in odds.columns
     assert isinstance(model.summary(exponentiate=True), GT)
 
 

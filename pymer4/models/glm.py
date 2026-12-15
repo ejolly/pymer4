@@ -34,6 +34,8 @@ class glm(lm):
         >>> model.empredict({"x": [1, 2]})  # raw values of x
     """
 
+    _conf_methods = ("wald", "profile", "boot")
+
     def __init__(self, formula, data, family="gaussian", link="default", **kwargs):
         super().__init__(formula, data, family=family, link=link, **kwargs)
         self._r_func = glm_
@@ -49,20 +51,20 @@ class glm(lm):
         ncpus=4,
         conf_type="perc",
         seed=None,
-        **kwargs,
+        verbose=True,
     ):
         """Fit a GLM using ``glm()`` in R.
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False
-            conf_method (str, optional): Method for confidence interval calculation. Defaults to "wald". Alternatively, ``"boot"`` for bootstrap CIs.
+            conf_method (str, optional): ``"wald"`` for R's `confint.default() <https://www.rdocumentation.org/packages/stats/topics/confint>`_ (normal intervals), ``"profile"`` for R's ``confint()`` (profile likelihood, as ``broom::tidy(conf.int = TRUE)``), or ``"boot"`` for bootstrap intervals. Defaults to "wald"
             nboot (int, optional): Number of bootstrap samples. Defaults to 1000
             save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True
             parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
             seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
-            **kwargs: Additional arguments passed to ``parameters::model_parameters()``
+            verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True
 
         Returns:
             glm | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
@@ -76,7 +78,7 @@ class glm(lm):
             ncpus=ncpus,
             conf_type=conf_type,
             seed=seed,
-            **kwargs,
+            verbose=verbose,
         )
         if summary:
             return self.summary()
@@ -89,7 +91,7 @@ class glm(lm):
         Args:
             pretty (bool): return a ``great_tables`` table; otherwise print R's summary. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` places. Defaults to 3
-            exponentiate (bool): show fixed effects exponentiated by `parameters::model_parameters(exponentiate = TRUE) <https://easystats.github.io/parameters/reference/model_parameters.html>`_, e.g. odds ratios for logistic models. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.model_params(model.r_model, exponentiate=True)``
+            exponentiate (bool): show fixed effects exponentiated by `broom::tidy(exponentiate = TRUE) <https://broom.tidymodels.org/reference/tidy.glm.html>`_, e.g. odds ratios for logistic models, without the SE column, which R leaves on the link scale. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.fixed_effects(model, exponentiate=True)``
 
         Raises:
             ValueError: if ``exponentiate=True`` and ``pretty=False``, because R's ``summary()`` printout has no exponentiated form

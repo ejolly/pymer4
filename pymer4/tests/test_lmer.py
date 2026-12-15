@@ -710,3 +710,32 @@ def test_varying_spread_corr_match_r(r_table, sleep):
         d=sleep,
     ).drop("effect", strict=False)
     assert_frame_equal(m.varying_spread_corr, expected)
+
+
+@pytest.mark.parametrize("conf_method", ["satterthwaite", "profile", "wald"])
+def test_result_fit_matches_broom_mixed(sleep, r_table, conf_method):
+    m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit(
+        conf_method=conf_method
+    )
+    r_conf_method = {"profile": "profile", "wald": "Wald"}.get(conf_method)
+    expected = r_table(
+        f"""
+        m <- lmerTest::lmer(Reaction ~ Days + (Days | Subject), d)
+        t <- as.data.frame(broom.mixed::tidy(m, effects = "fixed", conf.int = TRUE))
+        if ({"TRUE" if r_conf_method else "FALSE"}) {{
+            ci <- broom.mixed::tidy(as(m, "lmerMod"), effects = "fixed", conf.int = TRUE,
+                                    conf.method = "{r_conf_method}")
+            t$conf.low <- ci$conf.low; t$conf.high <- ci$conf.high
+        }}
+        t
+        """,
+        d=sleep,
+    )
+    for column in ["estimate", "std_error", "df", "p_value", "conf_low", "conf_high"]:
+        np.testing.assert_allclose(m.result_fit[column], expected[column], rtol=1e-5)
+
+
+@pytest.mark.parametrize("conf_method", ["ml1", "normal"])
+def test_lmer_unknown_conf_method(sleep, conf_method):
+    with pytest.raises(ValueError, match="satterthwaite"):
+        lmer("Reaction ~ Days + (1 | Subject)", data=sleep).fit(conf_method=conf_method)

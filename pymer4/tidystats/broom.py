@@ -1,12 +1,15 @@
+import numpy as np
+import polars as pl
 from rpy2.robjects.packages import importr
 from .bridge import ensure_py_output, to_dict, ensure_r_input
 import rpy2.robjects as ro
 
-__all__ = ["tidy", "tidy_anova", "glance", "augment"]
+__all__ = ["tidy", "fixed_effects", "tidy_anova", "glance", "augment"]
 
 lib_broom = importr("broom")
 lib_broom_mixed = importr("broom.mixed")
 lib_stats = importr("stats")
+lib_base = importr("base")
 
 
 @ensure_py_output
@@ -31,6 +34,87 @@ def tidy(model, **kwargs):
             func = lib_broom.tidy_lm
 
     return func(model, **kwargs)
+
+
+def _is_glm(model):
+    """Whether an R model from ``lm()``/``glm()`` was fit by ``glm()``"""
+    method = to_dict(model).get("method", None)
+    return bool(method) and method[0] == "glm.fit"
+
+
+def _tested_with_t(model):
+    """Whether R's ``summary()`` tests the coefficients of an ``lm()``/``glm()`` model with t (column ``t value``) rather than z"""
+    coefficients = lib_stats.coef(lib_base.summary(model))
+    return "t value" in list(lib_base.colnames(coefficients))
+
+
+def _mixed_fixed_effects(model, conf_method, exponentiate):
+    """``fixed_effects()`` for ``lmer()``/``glmer()`` models: ``broom.mixed::tidy(effects = "fixed")``"""
+    table = tidy(model, effects="fixed", conf_int=True, exponentiate=exponentiate)
+    if conf_method not in ("wald", "profile"):
+        return table
+    # lmerTest's tidy() always gives Satterthwaite intervals; lme4's confint()
+    # gives Wald or profile intervals for the same fit
+    lme4_model = (
+        ro.r("methods::as")(model, "lmerMod") if _is_lmer_test(model) else model
+    )
+    intervals = tidy(
+        lme4_model,
+        effects="fixed",
+        conf_int=True,
+        conf_method="Wald" if conf_method == "wald" else "profile",
+        exponentiate=exponentiate,
+    )
+    return table.with_columns(
+        conf_low=intervals["conf_low"], conf_high=intervals["conf_high"]
+    )
+
+
+def _is_lmer_test(model):
+    """Whether an R mixed model was fit by ``lmerTest::lmer()``"""
+    return "lmerModLmerTest" in list(ro.r["class"](model))
+
+
+@ensure_r_input
+def fixed_effects(model, conf_method="default", exponentiate=False):
+    """Fixed-effects table with confidence intervals, from `broom::tidy() <https://broom.tidymodels.org/reference/tidy.lm.html>`_ for ``lm()`` and ``glm()`` models and `broom.mixed::tidy(effects = "fixed") <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_ for ``lmer()`` and ``glmer()`` models.
+
+    Intervals by ``conf_method``:
+
+    - ``lm()``: ``"default"`` or ``"wald"``, R's `confint() <https://www.rdocumentation.org/packages/stats/topics/confint>`_ (t intervals)
+    - ``glm()``: ``"default"`` or ``"wald"``, R's `confint.default() <https://www.rdocumentation.org/packages/stats/topics/confint>`_ (normal intervals); ``"profile"``, R's ``confint()`` (profile likelihood)
+    - ``lmer()`` (lmerTest): ``"default"``, Satterthwaite t intervals; ``"wald"`` or ``"profile"``, lme4's `confint.merMod() <https://www.rdocumentation.org/packages/lme4/topics/confint.merMod>`_, with Satterthwaite tests
+    - ``glmer()``: ``"default"`` or ``"wald"``, lme4's Wald intervals; ``"profile"``, lme4's profile intervals
+
+    Mixed models keep lmerTest's Satterthwaite ``df`` for ``lmer()``; lme4 tests ``glmer()`` coefficients with the normal distribution, without ``df``.
+
+    Models whose coefficients R tests with t also get a ``df`` column, R's `df.residual() <https://www.rdocumentation.org/packages/stats/topics/df.residual>`_. Coefficients R cannot estimate (aliased terms) are rows of missing values, as in R's ``coef()``.
+
+    Args:
+        model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        conf_method (str, optional): ``"default"``, ``"wald"`` or ``"profile"``. Defaults to "default"
+        exponentiate (bool, optional): whether R exponentiates estimates and intervals; ``std_error`` stays on the link scale. Defaults to False
+
+    Returns:
+        DataFrame: one row per coefficient, columns named as R's with ``.`` as ``_``
+    """
+    if isinstance(model, ro.methods.RS4):
+        return _mixed_fixed_effects(model, conf_method, exponentiate)
+    if _is_glm(model) and conf_method in ("default", "wald"):
+        table = tidy(model, exponentiate=exponentiate)
+        intervals = np.asarray(lib_stats.confint_default(model))
+        if exponentiate:
+            intervals = np.exp(intervals)
+        table = table.with_columns(
+            conf_low=pl.Series(intervals[:, 0]), conf_high=pl.Series(intervals[:, 1])
+        )
+    else:
+        table = tidy(model, conf_int=True, exponentiate=exponentiate)
+    if _tested_with_t(model):
+        table = table.with_columns(
+            df=pl.lit(lib_stats.df_residual(model)[0], dtype=pl.Float64)
+        )
+    return table
 
 
 @ensure_py_output

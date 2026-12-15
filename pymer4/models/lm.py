@@ -29,6 +29,8 @@ class lm(model):
         >>> model.empredict({"x": [1, 2]})  # raw values of x
     """
 
+    _conf_methods = ("wald", "boot")
+
     def __init__(self, formula, data, **kwargs):
         """Initialize the linear model.
 
@@ -65,7 +67,7 @@ class lm(model):
             ncpus=ncpus,
             conf_method=conf_type,
         )
-        # model_parameters() leaves out aliased coefficients, so match by term
+        # match by term: rows R cannot estimate (aliased terms) have no bootstrap interval
         cis = self.result_fit.select("term").join(
             cis, on="term", how="left", maintain_order="left"
         )
@@ -85,20 +87,20 @@ class lm(model):
         ncpus=4,
         conf_type="perc",
         seed=None,
-        **kwargs,
+        verbose=True,
     ):
         """Fit a model using ``lm()`` in R.
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False.
-            conf_method (str, optional): Method for confidence interval calculation. Defaults to "wald". Alternatively, ``"boot"`` for bootstrap CIs.
+            conf_method (str, optional): ``"wald"`` for R's `confint() <https://www.rdocumentation.org/packages/stats/topics/confint>`_ (t intervals, as ``broom::tidy(conf.int = TRUE)``) or ``"boot"`` for bootstrap intervals. Defaults to "wald"
             nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
             save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True.
             parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
             seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
-            **kwargs: Additional arguments to ``easystats::model_parameters()``
+            verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True
 
         Returns:
             lm | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
@@ -106,11 +108,15 @@ class lm(model):
         Examples:
             >>> lm("mpg ~ cyl", data).set_factors("cyl").fit().params
         """
+        if conf_method not in self._conf_methods:
+            raise ValueError(
+                f"conf_method must be one of {self._conf_methods}, not '{conf_method}'"
+            )
         super().fit(
             conf_method=conf_method,
             nboot=nboot,
             save_boots=save_boots,
-            **kwargs,
+            verbose=verbose,
         )
         if conf_method == "boot":
             self.fitted = False  # until the bootstrap finishes

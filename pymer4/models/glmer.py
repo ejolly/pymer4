@@ -51,6 +51,7 @@ class glmer(lmer):
         conf_type="perc",
         bootMer_kwargs={},
         seed=None,
+        verbose=True,
         **kwargs,
     ):
         """Fit a generalized linear mixed effects model using ``glmer()`` in R.
@@ -59,13 +60,11 @@ class glmer(lmer):
             summary (bool, optional): Whether to return the model summary. Defaults to False
             conf_method (str, optional): Method for confidence intervals of fixed effects. Defaults to ``"wald"``. One of:
 
-                - ``"wald"`` or ``"normal"``: Wald intervals using a normal distribution
-                - ``"residual"``: Wald intervals using a t-distribution with residual degrees of freedom
-                - ``"ml1"`` or ``"betwithin"``: Wald intervals using a t-distribution with degrees of freedom from the "m-l-1" or between-within heuristics
-                - ``"profile"``: profile-likelihood intervals
-                - ``"boot"``: bootstrapped intervals using `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, which performs a *parametric* bootstrap by default. p-values are still calculated using ``"wald"``
+                - ``"wald"``: lme4's Wald intervals from the normal distribution, from `broom.mixed::tidy(conf.int = TRUE) <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_
+                - ``"profile"``: lme4's profile-likelihood intervals (`confint.merMod(method = "profile") <https://www.rdocumentation.org/packages/lme4/topics/confint.merMod>`_)
+                - ``"boot"``: bootstrapped intervals using `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, which performs a *parametric* bootstrap by default
 
-                All values except ``"boot"`` are passed to the ``ci_method`` argument of `parameters::model_parameters() <https://easystats.github.io/parameters/reference/model_parameters.merMod.html>`_. Satterthwaite degrees of freedom are only defined for linear mixed models (``lmer``).
+                lme4 computes p-values from the normal distribution (z tests), also for families with a dispersion parameter such as Gamma.
             nboot (int, optional): Number of bootstrap samples when ``conf_method="boot"``. Defaults to 1000
             save_boots (bool, optional): Whether to save bootstrap samples to ``.result_boots``. Defaults to True
             parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
@@ -73,7 +72,7 @@ class glmer(lmer):
             conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"bca"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
             bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"use_u": True}`` to keep random effects fixed at their estimates and only resample responses. Defaults to {}
             seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
-            **kwargs: Additional arguments passed to ``parameters::model_parameters()``
+            verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True
 
         Returns:
             glmer | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
@@ -87,6 +86,7 @@ class glmer(lmer):
             conf_type=conf_type,
             bootMer_kwargs=bootMer_kwargs,
             seed=seed,
+            verbose=verbose,
             **kwargs,
         )
         if summary:
@@ -100,7 +100,7 @@ class glmer(lmer):
         Args:
             pretty (bool): return a ``great_tables`` table; otherwise print R's summary. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` places. Defaults to 3
-            exponentiate (bool): show fixed effects exponentiated by `parameters::model_parameters(exponentiate = TRUE) <https://easystats.github.io/parameters/reference/model_parameters.html>`_, e.g. odds ratios for logistic models. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.model_params(model.r_model, exponentiate=True)`` (add ``effects="fixed"``)
+            exponentiate (bool): show fixed effects exponentiated by `broom.mixed::tidy(exponentiate = TRUE) <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_, e.g. odds ratios for logistic models, without the SE column, which R leaves on the link scale. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.fixed_effects(model, exponentiate=True)``
 
         Raises:
             ValueError: if ``exponentiate=True`` and ``pretty=False``, because R's ``summary()`` printout has no exponentiated form

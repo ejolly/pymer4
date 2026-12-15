@@ -16,27 +16,10 @@ from polars import DataFrame, Float64, col, concat, lit
 from rpy2.rinterface_lib.embedded import RRuntimeError
 from rpy2.robjects import NULL, NA_Real
 
-# conf_method values parameters::model_parameters() supports for each model type,
-# plus "boot", which pymer4 implements itself using lme4::bootMer()
-LMM_CONF_METHODS = (
-    "satterthwaite",
-    "wald",
-    "normal",
-    "residual",
-    "ml1",
-    "betwithin",
-    "profile",
-    "boot",
-)
-GLMM_CONF_METHODS = (
-    "wald",
-    "normal",
-    "residual",
-    "ml1",
-    "betwithin",
-    "profile",
-    "boot",
-)
+# conf_method values for each model type: broom.mixed's intervals, plus "boot",
+# which pymer4 implements itself using lme4::bootMer()
+LMM_CONF_METHODS = ("satterthwaite", "profile", "wald", "boot")
+GLMM_CONF_METHODS = ("wald", "profile", "boot")
 
 
 class lmer(model):
@@ -114,7 +97,7 @@ class lmer(model):
             self._init_kwargs["control"] = make_control(**control)
         super()._initialize()
 
-    def _handle_rfx(self, **kwargs):
+    def _handle_rfx(self):
         """Sets `.ranef_var` using ``broom.mixed::tidy()`` and ``lme4::ranef()`` and ``lme4::coef()`` to get random effects and BLUPs."""
 
         # GLMMs that estimate a dispersion parameter (e.g. Gamma) need special
@@ -127,15 +110,13 @@ class lmer(model):
         has_cis = not has_dispersion
         n_messages = len(self.r_console)
         try:
-            self.ranef_var = tidy(
-                self.r_model, effects="ran_pars", conf_int=has_cis, **kwargs
-            )
+            self.ranef_var = tidy(self.r_model, effects="ran_pars", conf_int=has_cis)
         except RRuntimeError:
             # broom.mixed fails on CIs for structures such as diag(x | g), which have
             # fewer parameters than rows in its table
             has_cis = False
             n_with_error = len(self.r_console)
-            self.ranef_var = tidy(self.r_model, effects="ran_pars", **kwargs)
+            self.ranef_var = tidy(self.r_model, effects="ran_pars")
             self.r_console[n_messages:n_with_error] = [
                 "pymer4: broom.mixed cannot calculate confidence intervals for these "
                 "random effects; only .fit(conf_method='boot') gives them\n"
@@ -249,6 +230,7 @@ class lmer(model):
         conf_type="perc",
         bootMer_kwargs={},
         seed=None,
+        verbose=True,
         **kwargs,
     ):
         """Fit a linear mixed effects model using ``lmer()`` in R with Satterthwaite degrees of freedom and p-values calculated using ``lmerTest``.
@@ -257,14 +239,12 @@ class lmer(model):
             summary (bool, optional): Whether to return the model summary. Defaults to False
             conf_method (str, optional): Method for confidence intervals and degrees of freedom of fixed effects. Defaults to ``"satterthwaite"``. One of:
 
-                - ``"satterthwaite"``: Satterthwaite-approximated degrees of freedom (``lmerTest``)
-                - ``"wald"`` or ``"residual"``: Wald intervals using a t-distribution with residual degrees of freedom
-                - ``"normal"``: Wald intervals using a normal distribution
-                - ``"ml1"`` or ``"betwithin"``: degrees of freedom from the "m-l-1" or between-within heuristics
-                - ``"profile"``: profile-likelihood intervals
-                - ``"boot"``: bootstrapped intervals using `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, which performs a *parametric* bootstrap by default. p-values and degrees of freedom are still calculated using Satterthwaite
+                - ``"satterthwaite"``: Satterthwaite t intervals (``lmerTest``), from `broom.mixed::tidy(conf.int = TRUE) <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_
+                - ``"wald"``: lme4's Wald intervals from the normal distribution (`confint.merMod(method = "Wald") <https://www.rdocumentation.org/packages/lme4/topics/confint.merMod>`_)
+                - ``"profile"``: lme4's profile-likelihood intervals (``confint.merMod(method = "profile")``)
+                - ``"boot"``: bootstrapped intervals using `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, which performs a *parametric* bootstrap by default
 
-                All values except ``"boot"`` are passed to the ``ci_method`` argument of `parameters::model_parameters() <https://easystats.github.io/parameters/reference/model_parameters.merMod.html>`_.
+                Degrees of freedom and p-values are always Satterthwaite.
             nboot (int, optional): Number of bootstrap samples when ``conf_method="boot"``. Defaults to 1000
             save_boots (bool, optional): Whether to save bootstrap samples to ``.result_boots``. Defaults to True
             parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
@@ -272,19 +252,23 @@ class lmer(model):
             conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"bca"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
             bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"type": "semiparametric", "use_u": True}`` for a semiparametric bootstrap that resamples residuals. Defaults to {}
             seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
-            **kwargs: Additional arguments passed to ``parameters::model_parameters()``
+            verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True
 
         Returns:
             lmer | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
 
         Raises:
-            TypeError: if ``control`` is passed; set it when creating the model
+            TypeError: if ``control`` or another unknown argument is passed; set ``control`` when creating the model
             ValueError: if ``conf_method`` is not supported for this model type
         """
 
         if "control" in kwargs:
             raise TypeError(
                 f"Set control options when creating the model, e.g. {type(self).__name__}(formula, data, control={{'optimizer': 'bobyqa'}}), not in .fit()"
+            )
+        if kwargs:
+            raise TypeError(
+                f"fit() got an unexpected keyword argument {next(iter(kwargs))!r}"
             )
 
         valid_conf_methods = (
@@ -295,7 +279,7 @@ class lmer(model):
                 f"conf_method must be one of {valid_conf_methods} for {type(self).__name__} models, not {conf_method!r}"
             )
 
-        # Use super to get fixed effects via easystats::model_parameters()
+        # Fixed effects from broom.mixed; a bootstrap fit replaces their intervals below
         if conf_method == "boot":
             if self.family is None:
                 default_conf_method = "satterthwaite"
@@ -303,9 +287,7 @@ class lmer(model):
                 default_conf_method = "wald"
         super().fit(
             conf_method=conf_method if conf_method != "boot" else default_conf_method,
-            effects="fixed",
-            ci_random=False,
-            **kwargs,
+            verbose=verbose,
         )
         self.fitted = False  # until the steps below finish
 
@@ -315,7 +297,7 @@ class lmer(model):
         self._fit_kwargs["boot_type"] = bootMer_kwargs.get("type", "parametric")
 
         # Get random effects
-        self._handle_rfx(**kwargs)
+        self._handle_rfx()
 
         if conf_method == "boot":
             if seed is not None:

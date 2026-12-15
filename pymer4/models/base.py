@@ -1,4 +1,4 @@
-from ..tidystats.broom import glance, augment, tidy_anova
+from ..tidystats.broom import glance, augment, tidy_anova, fixed_effects
 from ..tidystats.stats import model_matrix, dropped_rows
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import (
@@ -11,7 +11,6 @@ from ..tidystats.emmeans_lib import (
 )
 from ..tidystats.easystats import (
     report as report_,
-    model_params,
     model_performance,
     check_collinearity,
 )
@@ -365,47 +364,51 @@ class model(RConsole):
         if column not in self.data.columns:
             raise ValueError(f"'{column}' is not a column of the data")
 
-    def _get_params(self, conf_method, **kwargs):
-        """Sets `.result_fit` and `.params` using `easystats` `model_parameters()` function."""
-
-        # Don't allow bootstrapping via this call to model_params()
-        # Sub-classes should implement their own bootstrapping and
-        # call it within their .fit() after calling super().fit()
-        self._params_kwargs = dict(
-            ci_method=None if conf_method == "boot" else conf_method,
-            bootstrap=False,
-            **kwargs,
-        )
+    def _get_params(self, conf_method):
+        """Sets `.result_fit` and `.params` from `tidystats.fixed_effects()` (broom's ``tidy()``)."""
+        # Subclasses bootstrap after this and replace the intervals
+        self._params_conf_method = "default" if conf_method == "boot" else conf_method
         self.result_fit = self._param_table()
         self.params = self.result_fit[:, :2]
 
     def _param_table(self, exponentiate=False):
-        """Parameter table from `model_parameters()` with the arguments of the last fit.
+        """Fixed-effects table from `tidystats.fixed_effects()` with the interval method of the last fit, in pymer4's column names and order.
 
         Args:
             exponentiate (bool, optional): whether R exponentiates the estimates and intervals. Defaults to False
 
         Returns:
-            DataFrame: one row per parameter
+            DataFrame: one row per coefficient
         """
-        table = model_params(
-            self.r_model, exponentiate=exponentiate, **self._params_kwargs
+        table = fixed_effects(
+            self.r_model,
+            conf_method=self._params_conf_method,
+            exponentiate=exponentiate,
         )
-        table = table.drop(["effect", "conf_level"], strict=False).rename(
-            {"df_error": "df"}, strict=False
-        )
-        statistic = "t_stat" if self.family in (None, "gaussian") else "z_stat"
-        return table.rename({"statistic": statistic}, strict=False)
+        # R gives df only for t tests
+        statistic = "t_stat" if "df" in table.columns else "z_stat"
+        table = table.rename({"statistic": statistic})
+        order = [
+            "term",
+            "estimate",
+            "std_error",
+            "conf_low",
+            "conf_high",
+            statistic,
+            "df",
+            "p_value",
+        ]
+        return table.select([name for name in order if name in table.columns])
 
     def _result_fit_odds(self):
-        """``.result_fit`` with estimates exponentiated by R, e.g. odds ratios for logistic models.
+        """``.result_fit`` with estimates and intervals exponentiated by R, e.g. odds ratios for logistic models.
 
-        ``parameters::model_parameters(exponentiate = TRUE)`` exponentiates estimates and confidence limits and scales standard errors by the delta method. A bootstrap fit keeps its bootstrap interval, exponentiated.
+        R's ``tidy(exponentiate = TRUE)`` leaves standard errors on the link scale, so the ``std_error`` column is left out. A bootstrap fit keeps its bootstrap interval, exponentiated.
 
         Returns:
             DataFrame: ``.result_fit`` on the exponentiated scale
         """
-        odds = self._param_table(exponentiate=True)
+        odds = self._param_table(exponentiate=True).drop("std_error")
         if self._fit_kwargs["conf_method"] == "boot":
             odds = odds.with_columns(
                 conf_low=self.result_fit["conf_low"].exp(),
@@ -463,15 +466,15 @@ class model(RConsole):
         conf_method="wald",
         nboot=1000,
         save_boots=True,
-        **kwargs,
+        verbose=True,
     ):
-        """Fit a model. All kwargs are passed to [``model_parameters()``](https://easystats.github.io/parameters/reference/model_parameters.html)
+        """Fit a model: build R's model object, then its fixed-effects table (``tidystats.fixed_effects()``) and augmented columns.
 
         Args:
-            conf_method (str, optional): method for confidence intervals, passed to ``model_parameters()`` as ``ci_method``; "boot" is handled by subclasses that support bootstrapping. Defaults to "wald"
+            conf_method (str, optional): method for confidence intervals, passed to ``tidystats.fixed_effects()``; "boot" is handled by subclasses that support bootstrapping. Defaults to "wald"
             nboot (int, optional): number of bootstrap samples; used only by subclasses that bootstrap. Defaults to 1000
             save_boots (bool, optional): whether to save bootstrap samples; used only by subclasses that bootstrap. Defaults to True
-            **kwargs: passed to ``model_parameters()``
+            verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True
 
         Returns:
             model: the fitted model itself, so calls can be chained
@@ -480,16 +483,11 @@ class model(RConsole):
             ValueError: if the model was saved by a version before 0.10.0, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
         """
 
-        if "exponentiate" in kwargs:
-            raise ValueError(
-                "fit() no longer takes exponentiate; use .summary(exponentiate=True) instead"
-            )
         self.fitted = False  # until every step below finishes
         self._fit_kwargs = dict(
             conf_method=conf_method,
             nboot=nboot,
             save_boots=save_boots,
-            **kwargs,
         )
         # Initialize model which handles weights, contrasts, and family
         # attributes if they exist
@@ -499,7 +497,7 @@ class model(RConsole):
         self._get_design()
 
         # Get parameter estimates and inference statistics
-        self._get_params(conf_method, **kwargs)
+        self._get_params(conf_method)
 
         # Get fit stats from broom
         self._get_fit_stats()

@@ -312,9 +312,10 @@ def summary_glm_table(model, exponentiate=False, decimals=2):
             estimate="Estimate",
             conf_low="CI-low",
             conf_high="CI-high",
-            std_error="SE",
             p_value="p",
             **_statistic_label(model.result_fit),
+            # an exponentiated table has no SE column
+            **({"std_error": "SE"} if "std_error" in table.columns else {}),
         )
         .sub_missing(missing_text="")
         .tab_source_note(source_note=sig_codes)
@@ -589,7 +590,7 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
             estimate="Estimate",
             conf_low="CI-low",
             conf_high="CI-high",
-            std_error="SE",
+            **({"std_error": "SE"} if "std_error" in table.columns else {}),
             **_statistic_label(model.result_fit),
             param="",
             stars="",
