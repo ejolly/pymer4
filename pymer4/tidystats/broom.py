@@ -102,7 +102,8 @@ def fixed_effects(model, conf_method="default", exponentiate=False):
         return _mixed_fixed_effects(model, conf_method, exponentiate)
     if _is_glm(model) and conf_method in ("default", "wald"):
         table = tidy(model, exponentiate=exponentiate)
-        intervals = np.asarray(lib_stats.confint_default(model))
+        # copy: np.asarray() would point at R memory that R frees later
+        intervals = np.array(lib_stats.confint_default(model), copy=True)
         if exponentiate:
             intervals = np.exp(intervals)
         table = table.with_columns(

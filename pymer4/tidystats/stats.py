@@ -117,18 +117,25 @@ def _matrix_to_polars(r_matrix):
 
 
 @ensure_r_input
-def design_matrix(formula, data):
+def design_matrix(formula, data, weights=None):
     """Design matrix of a model formula and data without fitting the model: R's `model.matrix() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_ of the fixed-effects part of the formula (`lme4::nobars() <https://www.rdocumentation.org/packages/lme4/topics/nobars>`_) over `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_ of all its variables (``lme4::subbars()``), so rows with missing values in any of them, grouping columns included, are dropped as fitting drops them.
 
     Args:
         formula (str): model formula, random-effect terms allowed
         data (DataFrame): data with the formula's columns
+        weights (array, optional): observation weights; rows with a missing weight are dropped, as fitting drops them. Defaults to None
 
     Returns:
         DataFrame: one row per observation a fit would use; columns named as in R, e.g. ``hand.L``
     """
     r_formula = ro.Formula(formula)
-    frame = lib_stats.model_frame(lib_lme4.subbars(r_formula), data=data)
+    frame = (
+        lib_stats.model_frame(lib_lme4.subbars(r_formula), data=data)
+        if weights is None
+        else lib_stats.model_frame(
+            lib_lme4.subbars(r_formula), data=data, weights=weights
+        )
+    )
     return _matrix_to_polars(
         lib_stats.model_matrix(lib_lme4.nobars(r_formula), data=frame)
     )

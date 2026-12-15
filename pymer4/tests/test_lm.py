@@ -7,6 +7,7 @@ from polars import DataFrame, String, Float64, Int64, col, selectors as cs
 from polars.testing import assert_frame_equal
 import pytest
 from rpy2.rinterface_lib.embedded import RRuntimeError
+import rpy2.robjects as ro
 
 
 def test_model_basics(credit):
@@ -1330,3 +1331,32 @@ def test_diagnostics_follow_refit(mtcars, r_table):
         "as.data.frame(broom::glance(lm(mpg ~ factor(cyl), d)))", d=mtcars
     )
     assert m.diagnostics["AIC"].item() == pytest.approx(expected["AIC"].item())
+
+
+def test_glm_intervals_survive_r_garbage_collection(mtcars, r_table):
+    m = glm("am ~ wt", data=mtcars, family="binomial").fit()
+    for _ in range(3):
+        glm("vs ~ wt", data=mtcars, family="binomial").fit()
+    ro.r("gc()")
+    expected = r_table(
+        "as.data.frame(confint.default(glm(am ~ wt, binomial, d)))", d=mtcars
+    )
+    np.testing.assert_allclose(m.result_fit["conf_low"], expected.to_series(0))
+
+
+def test_glm_fit_logs_r_warnings_to_its_own_model(mtcars):
+    separated = mtcars.with_columns(y=(col("wt") > 3.2).cast(Int64))
+    m = glm("y ~ wt", data=separated, family="binomial")
+    lm("mpg ~ wt", data=mtcars).fit()
+    m.fit()
+    assert any("fitted probabilities" in line for line in m.r_console)
+
+
+def test_design_matrix_drops_rows_without_weights(mtcars, r_table):
+    weights = [None] + [1.0] * 31
+    m = lm("mpg ~ wt", data=mtcars, weights=weights)
+    expected = r_table(
+        "w <- c(NA, rep(1, 31)); as.data.frame(model.matrix(lm(mpg ~ wt, d, weights = w)))",
+        d=mtcars,
+    )
+    assert m.design_matrix.height == expected.height

@@ -1,5 +1,5 @@
 from ..tidystats.broom import glance, augment, tidy_anova, fixed_effects
-from ..tidystats.stats import design_matrix, dropped_rows
+from ..tidystats.stats import design_matrix, model_matrix, dropped_rows
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import (
     emmeans,
@@ -454,6 +454,7 @@ class model(RConsole):
             _align_rows(augmented, used_rows, self.data.height)
         )
 
+    @enable_logging
     def fit(
         self,
         conf_method="wald",
@@ -703,11 +704,14 @@ class model(RConsole):
 
     @property
     def design_matrix(self):
-        """The model's design matrix: R's ``model.matrix()`` of the formula and data, one row per observation a fit uses, with the levels and codings set by ``.set_factors()`` and ``.set_contrasts()`` (``tidystats.design_matrix()``). Available before ``.fit()``."""
+        """The model's design matrix: R's ``model.matrix()`` of the formula and data, one row per observation a fit uses, with the levels and codings set by ``.set_factors()`` and ``.set_contrasts()`` (``tidystats.design_matrix()``). Available before ``.fit()``; after a fit, the fitted R model's ``model.matrix()``."""
         if self._design_matrix is None:
             self._route_r_output()
-            formula, data = self._r_formula_and_data()
-            self._design_matrix = design_matrix(formula, data)
+            if self.fitted:
+                self._design_matrix = model_matrix(self.r_model, unique=False)
+            else:
+                formula, data = self._r_formula_and_data()
+                self._design_matrix = design_matrix(formula, data, weights=self.weights)
         return self._design_matrix
 
     @property
