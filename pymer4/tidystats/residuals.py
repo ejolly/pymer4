@@ -41,6 +41,12 @@ function(x) {
         ends <- range(x, na.rm = TRUE)
         layer(panel, "qqline", ends, int + slope * ends)
     }
+    # R's axis labels, one c(xlab, ylab) per panel caption
+    with_axis_labels <- function(out, labs) {
+        out$xlab <- vapply(out$panel, function(p) labs[[p]][1], "")
+        out$ylab <- vapply(out$panel, function(p) labs[[p]][2], "")
+        out
+    }
     points_layer <- function(panel, x, y, labels, show) {
         label <- rep(NA_character_, length(y))
         label[show] <- labels[show]
@@ -58,12 +64,17 @@ function(x) {
         p2 <- "Q-Q Residuals"
         qx <- stats::qnorm(stats::ppoints(length(values)))
         qy <- sort(values)
-        return(rbind(
+        out <- rbind(
             layer(p1, "points", f, r),
             zero(p1, f),
             layer(p2, "points", qx, qy),
             quartile_line(p2, qx, values, stats::qnorm)
-        ))
+        )
+        # plot.merMod's labels deparse its formula; qqmath.merMod's are fixed
+        return(with_axis_labels(out, setNames(list(
+            c("fitted(.)", 'resid(., type = "pearson")'),
+            c("Standard normal quantiles", "Standardized residuals")
+        ), c(p1, p2))))
     }
 
     # stats:::plot.lm(), which = c(1, 2, 3, 5), id.n = 3
@@ -180,7 +191,19 @@ function(x) {
             out <- c(out, list(layer(p5, name, hh, cl.h), layer(p5, name, hh, -cl.h)))
         }
     }
-    do.call(rbind, out)
+    # plot.lm's axis labels; R draws sqrt() and abs() as symbols
+    l.fit <- if (isGlm) "Predicted values" else "Fitted values"
+    ylab1 <- if (isGlm) "Pearson Residuals" else "Residuals"
+    ylab5 <- ylab3 <- if (isGlm) "Std. Pearson resid." else "Standardized residuals"
+    ylab2 <- if (isGlm) "|Std. Deviance resid.|" else ylab3
+    labs <- list(
+        "Residuals vs Fitted" = c(l.fit, ylab1),
+        "Q-Q Residuals" = c("Theoretical Quantiles", ylab2),
+        "Scale-Location" = c(l.fit, paste0("\u221a|", ylab3, "|")),
+        "Residuals vs Leverage" = c("Leverage", ylab5),
+        "Constant Leverage: Residuals vs Factor Levels" = c("Factor Level Combinations", ylab5)
+    )
+    with_axis_labels(do.call(rbind, out), labs)
 }
 """
 )
@@ -197,6 +220,6 @@ def residual_panels(model):
         model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
-        DataFrame: columns ``panel`` (R's caption), ``layer`` (``points``, ``smoother``, ``qqline``, ``zero``, ``cook_0.5``, ``cook_1``), ``x``, ``y`` and ``label`` (R's row name for the points R labels, else null)
+        DataFrame: columns ``panel`` (R's caption), ``layer`` (``points``, ``smoother``, ``qqline``, ``zero``, ``cook_0.5``, ``cook_1``), ``x``, ``y``, ``label`` (R's row name for the points R labels, else null), and ``xlab`` and ``ylab`` (R's axis labels for the panel)
     """
     return _residual_panels_r(model)

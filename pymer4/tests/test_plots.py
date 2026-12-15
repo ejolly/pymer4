@@ -273,6 +273,10 @@ def test_plot_resid_draws_residual_panels(mtcars):
     assert [ax.get_title() for ax in grid.axes.flat] == names
     for name, ax in zip(names, grid.axes.flat):
         points = panels.filter(panel=name, layer="points")
+        assert (ax.get_xlabel(), ax.get_ylabel()) == (
+            points["xlab"][0],
+            points["ylab"][0],
+        )
         np.testing.assert_allclose(_points(ax), points.select("x", "y"))
         labels = points["label"].drop_nulls().to_list()
         annotations = [t.get_text() for t in ax.texts if isinstance(t, Annotation)]

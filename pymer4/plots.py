@@ -180,7 +180,7 @@ def resid(table, interval_kws=None, ref_kws=None, **kwargs):
     """R's residual plots from ``tidystats.residual_panels()``: one panel per plot R draws, titled with R's caption, with R's points, smoother, reference lines and labelled rows.
 
     Args:
-        table (DataFrame): columns ``panel``, ``layer``, ``x``, ``y``, ``label``
+        table (DataFrame): columns ``panel``, ``layer``, ``x``, ``y``, ``label``, ``xlab``, ``ylab``
         interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
         ref_kws (dict, optional): style of the zero line, Q-Q line and Cook's distance contours
         **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...), or point styles (``ax.scatter``)
@@ -239,7 +239,11 @@ def resid(table, interval_kws=None, ref_kws=None, **kwargs):
 
     grid.map_dataframe(draw, **draw_kws)
     grid.set_titles("{col_name}")
-    grid.set_axis_labels("", "")
+    for panel, ax in grid.axes_dict.items():
+        labels = table.filter(pl.col("panel") == panel).row(0, named=True)
+        ax.set_xlabel(labels["xlab"])
+        ax.set_ylabel(labels["ylab"])
+    grid.tight_layout()
     return grid
 
 
