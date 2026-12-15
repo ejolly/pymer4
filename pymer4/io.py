@@ -67,6 +67,9 @@ def load_model(filepath):
 
     # Load python object
     model = load(filepath)
+    # .result_fit_stats is now a property reading _fit_stats
+    if "result_fit_stats" in model.__dict__:
+        model._fit_stats = model.__dict__.pop("result_fit_stats")
     if "_user_formula" not in model.__dict__:
         model.fitted = False
         # .design_matrix is now a property reading _design_matrix

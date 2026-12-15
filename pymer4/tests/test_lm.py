@@ -1299,3 +1299,16 @@ def test_result_fit_keeps_aliased_terms(mtcars, r_table):
 def test_unknown_conf_method(mtcars, model_class, kwargs, conf_method):
     with pytest.raises(ValueError, match="wald"):
         model_class("am ~ wt", data=mtcars, **kwargs).fit(conf_method=conf_method)
+
+
+def test_diagnostics_follow_refit(mtcars, r_table):
+    m = lm("mpg ~ cyl", data=mtcars).fit()
+    m.diagnostics
+    m.set_factors("cyl")
+    with pytest.raises(ValueError, match="fit"):
+        m.diagnostics
+    m.fit()
+    expected = r_table(
+        "as.data.frame(broom::glance(lm(mpg ~ factor(cyl), d)))", d=mtcars
+    )
+    assert m.diagnostics["AIC"].item() == pytest.approx(expected["AIC"].item())

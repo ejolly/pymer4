@@ -249,7 +249,7 @@ class model(RConsole):
         self.family = family.capitalize() if family == "gamma" else family
         self.link = link
         self.result_fit = None
-        self.result_fit_stats = None
+        self._fit_stats = None
         self.result_anova = None
         self.result_boots = None
         self.result_emmeans = None
@@ -417,7 +417,7 @@ class model(RConsole):
         return odds
 
     def _get_fit_stats(self):
-        """Sets `.result_fit_stats` (also available as `.diagnostics`) to broom's `glance` and performance's `model_performance` side by side. Where both give a statistic, `performance`'s name is kept (`R2`, `R2_adjusted`, `Sigma`); for AIC and BIC, `glance`'s value."""
+        """Fit statistics for `.result_fit_stats` (also available as `.diagnostics`): broom's `glance` and performance's `model_performance` side by side. Where both give a statistic, `performance`'s name is kept (`R2`, `R2_adjusted`, `Sigma`); for AIC and BIC, `glance`'s value."""
         # performance takes "REML" or "ML"; it reads any other value as "ML"
         performance = model_performance(
             self.r_model,
@@ -433,10 +433,8 @@ class model(RConsole):
             [name for name, kept in duplicates.items() if kept in performance.columns],
             strict=False,
         )
-        self.result_fit_stats = join_on_common_cols(stats, performance)
-        self.result_fit_stats = self.result_fit_stats.select(
-            sorted(self.result_fit_stats.columns)
-        )
+        fit_stats = join_on_common_cols(stats, performance)
+        return fit_stats.select(sorted(fit_stats.columns))
 
     def _get_fits_resids(self):
         """Updates `.data` with model predictions and residuals using broom's `augment` function. Only the columns R names with a leading dot (``.fitted``, ``.resid``, ...) are added, so they never overwrite data columns; the rest of what ``augment`` returns is the data R fitted, e.g. ``scale(wt)``. ``.fitted`` is on the link scale for ``glm`` and ``glmer``, as ``augment`` gives it. Rows R dropped because of missing values get nulls."""
@@ -484,6 +482,7 @@ class model(RConsole):
         """
 
         self.fitted = False  # until every step below finishes
+        self._fit_stats = None  # computed on first read
         self._fit_kwargs = dict(
             conf_method=conf_method,
             nboot=nboot,
@@ -498,9 +497,6 @@ class model(RConsole):
 
         # Get parameter estimates and inference statistics
         self._get_params(conf_method)
-
-        # Get fit stats from broom
-        self._get_fit_stats()
 
         # Add fits and residuals
         self._get_fits_resids()
@@ -539,6 +535,7 @@ class model(RConsole):
             new_factors[column] = factor_levels(self.data, column, levels)
         self._factors = {**(self._factors or {}), **new_factors}
         self.fitted = False
+        self._fit_stats = None
         return self
 
     def unset_factors(self, factors: str | list | None = None):
@@ -564,6 +561,7 @@ class model(RConsole):
                 for column in factors:
                     declared.pop(column, None)
         self.fitted = False
+        self._fit_stats = None
         return self
 
     def _factors_in_use(self):
@@ -649,6 +647,7 @@ class model(RConsole):
             new_contrasts[column] = coding
         self._contrasts = {**(self._contrasts or {}), **new_contrasts}
         self.fitted = False
+        self._fit_stats = None
         return self
 
     def show_contrasts(self):
@@ -720,8 +719,24 @@ class model(RConsole):
         return self._design_matrix
 
     @property
+    def result_fit_stats(self):
+        """Model fit statistics from ``broom::glance()`` and ``performance::model_performance()``, computed when first read after a fit. Where both give a statistic, it appears once, under ``performance``'s name: ``R2``, ``R2_adjusted``, ``Sigma``. A model with no residual degrees of freedom has ``glance``'s ``adj_r_squared`` and ``sigma`` instead, since ``performance`` gives neither
+
+        Raises:
+            ValueError: before the model is fit, and after ``.set_factors()``, ``.unset_factors()`` or ``.set_contrasts()`` until it is fit again
+        """
+        if self._fit_stats is None:
+            if not self.fitted:
+                raise ValueError(
+                    "Fit statistics describe a fitted model; call .fit() first"
+                )
+            self._route_r_output()
+            self._fit_stats = self._get_fit_stats()
+        return self._fit_stats
+
+    @property
     def diagnostics(self):
-        """Model fit statistics from ``broom::glance()`` and ``performance::model_performance()``; alias for ``.result_fit_stats``. Where both give a statistic, it appears once, under ``performance``'s name: ``R2``, ``R2_adjusted``, ``Sigma``. A model with no residual degrees of freedom has ``glance``'s ``adj_r_squared`` and ``sigma`` instead, since ``performance`` gives neither"""
+        """Model fit statistics; alias for ``.result_fit_stats``"""
         return self.result_fit_stats
 
     def _emmeans_arguments(self, kwargs, p_adjust, normalize, infer):
