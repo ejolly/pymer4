@@ -11,7 +11,7 @@ from ..tidystats.multimodel import coef
 from ..tidystats.stats import sigma
 from ..tidystats.base import set_seed
 from ..tidystats.easystats import get_param_names, is_converged
-from ..tidystats.tables import summary_lmm_table
+from ..tidystats.tables import FAMILIES_WITHOUT_DISPERSION, summary_lmm_table
 from polars import DataFrame, Float64, col, concat, lit
 from rpy2.rinterface_lib.embedded import RRuntimeError
 from rpy2.robjects import NULL, NA_Real
@@ -123,7 +123,7 @@ class lmer(model):
         # conf_int=True. These models have no random-effect CIs to report anyway
         # (Wald gives NA and lme4 can't profile them), so skip CIs and add the
         # residual SD from sigma() if it's missing.
-        has_dispersion = self.family not in (None, "binomial", "poisson")
+        has_dispersion = self.family not in (None, *FAMILIES_WITHOUT_DISPERSION)
         has_cis = not has_dispersion
         n_messages = len(self.r_console)
         try:

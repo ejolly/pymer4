@@ -13,6 +13,9 @@ __all__ = [
     "compare_anova_table",
 ]
 
+# Families whose residual SD lme4 fixes at 1 instead of estimating it
+FAMILIES_WITHOUT_DISPERSION = ("binomial", "poisson")
+
 
 def _sig_stars(val):
     """Adds sig stars to coef table prettier output."""
@@ -52,11 +55,14 @@ def _mixed_fit_line(model, decimals):
         "R2_marginal": "R² marginal",
         "R2_conditional": "conditional",
     }
+    if "R2_marginal" not in model.diagnostics.columns:
+        labels["R2_conditional"] = "R² conditional"
     parts = []
     for column, label in labels.items():
         if column in model.diagnostics.columns:
             value = model.diagnostics[column].item()
-            text = "NA" if value is None else f"{value:.{decimals}f}"
+            missing = value is None or np.isnan(value)
+            text = "NA" if missing else f"{value:.{decimals}f}"
             parts.append(f"{label}: *{text}*")
     return " | ".join(parts) + "  \n" if parts else ""
 
@@ -352,6 +358,7 @@ def summary_lmm_table(model, decimals=2):
     resid_error = _diagnostic(model, "Sigma", "sigma")
     resid_error = _format_stat(resid_error, decimals)
     fit_line = _mixed_fit_line(model, decimals)
+    fit_line += f"Residual error: *{resid_error}*  \n"
 
     # Fixed effects
     table = model.result_fit
@@ -401,7 +408,7 @@ def summary_lmm_table(model, decimals=2):
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
             AIC: *{aic}* | BIC: *{bic}*  
-            {fit_line}Residual error: *{resid_error}*  
+            {fit_line}
         """
         )
     else:
@@ -411,7 +418,7 @@ def summary_lmm_table(model, decimals=2):
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
             AIC: *{aic}* | BIC: *{bic}*  
-            {fit_line}Residual error: *{resid_error}*  
+            {fit_line}
         """
         )
 
@@ -488,8 +495,7 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
     resid_error = _diagnostic(model, "Sigma", "sigma")
     resid_error = _format_stat(resid_error, decimals)
     fit_line = _mixed_fit_line(model, decimals)
-    # lme4 reports sigma = 1 for families without a dispersion parameter
-    if model.family not in ("binomial", "poisson"):
+    if model.family not in FAMILIES_WITHOUT_DISPERSION:
         fit_line += f"Residual error: *{resid_error}*  \n"
 
     # Fixed effects
