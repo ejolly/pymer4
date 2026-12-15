@@ -480,6 +480,9 @@ class model(RConsole):
         self.fitted = False  # until every step below finishes
         self._fit_stats = None  # computed on first read
         self._design_matrix = None  # computed on first read
+        # results of an earlier fit; a boot fit stores new draws below
+        self.result_boots = None
+        self.result_emmeans = None
         self._fit_kwargs = dict(
             conf_method=conf_method,
             nboot=nboot,
@@ -531,6 +534,8 @@ class model(RConsole):
         self.fitted = False
         self._fit_stats = None
         self._design_matrix = None
+        self.result_boots = None
+        self.result_emmeans = None
         return self
 
     def unset_factors(self, factors: str | list | None = None):
@@ -558,6 +563,8 @@ class model(RConsole):
         self.fitted = False
         self._fit_stats = None
         self._design_matrix = None
+        self.result_boots = None
+        self.result_emmeans = None
         return self
 
     def _factors_in_use(self):
@@ -645,6 +652,8 @@ class model(RConsole):
         self.fitted = False
         self._fit_stats = None
         self._design_matrix = None
+        self.result_boots = None
+        self.result_emmeans = None
         return self
 
     def show_contrasts(self):

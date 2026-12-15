@@ -1378,3 +1378,13 @@ def test_fixed_effects_unknown_conf_method(mtcars):
     m = glm("am ~ wt", data=mtcars, family="binomial").fit()
     with pytest.raises(ValueError, match="profile"):
         fixed_effects(m, conf_method="Wald")
+
+
+@pytest.mark.slow
+def test_refit_clears_boots_and_emmeans(mtcars):
+    model = lm("mpg ~ wt", data=mtcars)
+    model.fit(conf_method="boot", nboot=50)
+    model.explore("wt")
+    model.fit()
+    assert model.result_boots is None
+    assert model.result_emmeans is None
