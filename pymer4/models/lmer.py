@@ -311,6 +311,7 @@ class lmer(model):
 
         # Store the conf_method in the fit_kwargs since we overwrite it in the super call
         self._fit_kwargs["conf_method"] = conf_method
+        self._fit_kwargs["nboot"] = nboot
         self._fit_kwargs["boot_type"] = bootMer_kwargs.get("type", "parametric")
 
         # Get random effects
