@@ -1141,6 +1141,34 @@ class model(RConsole):
         """
         return plots.fit(self.result_fit, **kwargs)
 
+    @requires_result("result_emmeans")
+    def plot_explore(self, x=None, hue=None, col=None, **kwargs):
+        """Plot the table of the last ``.explore()``, ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` call (``plots.explore()``): each row's estimate and interval, numeric ``x`` as a line with a band, categories and contrasts as points with error bars.
+
+        Columns whose values vary become ``x``, ``hue`` and ``col`` in the table's order (the explore formula's order), unless set by name; constant ones go in the title. Columns the model uses as factors (``factor(cyl)``, ``.set_factors()``) are drawn as categories.
+
+        Args:
+            x (str, optional): column on the x axis
+            hue (str, optional): column drawn in colours
+            col (str, optional): column drawn in panels
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ``palette``, ...), point and line styles, ``interval_kws`` and ``ref_kws``
+
+        Returns:
+            FacetGrid: the plot
+
+        Raises:
+            ValueError: if more than three columns vary, or a varying column is not one of ``x``, ``hue`` or ``col``
+        """
+        self._route_r_output()
+        return plots.explore(
+            self.result_emmeans,
+            x=x,
+            hue=hue,
+            col=col,
+            factors=self._factor_columns(),
+            **kwargs,
+        )
+
     @requires_fit
     def plot_vif(self, **kwargs):
         """Bar plot of each term's variance inflation factor from ``.vif()``, with lines at 5 and 10 (``plots.vif()``).

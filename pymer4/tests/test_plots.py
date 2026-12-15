@@ -8,7 +8,7 @@ import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 import rpy2.robjects as ro  # noqa: E402
 import seaborn as sns  # noqa: E402
-from matplotlib.collections import LineCollection, PathCollection  # noqa: E402
+from matplotlib.collections import LineCollection, PathCollection, PolyCollection  # noqa: E402
 from matplotlib.colors import to_rgba  # noqa: E402
 
 import pymer4.tidystats as ts  # noqa: E402
@@ -125,7 +125,7 @@ def test_plot_ranef_draws_random_effects(sleep):
 
 METHODS = [
     (method, model_type)
-    for method in ["plot_fit", "plot_vif", "plot_design", "plot_ranef"]
+    for method in ["plot_fit", "plot_vif", "plot_design", "plot_ranef", "plot_explore"]
     for model_type in ["lm", "glm", "lmer", "glmer"]
     if not (method == "plot_ranef" and model_type in ["lm", "glm"])
 ] + [
@@ -141,6 +141,10 @@ def test_plot_methods_return_grid(method, model_type, models):
         model.fit(conf_method="boot", nboot=20)
     elif method != "plot_design":
         model.fit()
+    if method == "plot_explore":
+        model.explore(
+            {"lm": "wt", "glm": "wt", "lmer": "Days", "glmer": "period"}[model_type]
+        )
     assert isinstance(getattr(model, method)(), sns.FacetGrid)
 
 
@@ -154,3 +158,100 @@ def test_plot_kwargs_customize(mtcars):
     points = [c for c in grid.ax.collections if isinstance(c, PathCollection)][0]
     assert tuple(points.get_facecolor()[0]) == to_rgba("red")
     assert to_rgba(grid.ax.lines[0].get_color()) == to_rgba("black")
+
+
+EXPLORE_MODELS = {
+    "titanic_glm": lambda d: glm(
+        "survived ~ age * sex", data=d["titanic"], family="binomial"
+    ),
+    "credit_eth": lambda d: lm("Balance ~ Ethnicity", data=d["credit"]),
+    "mtcars_factor": lambda d: lm("mpg ~ factor(cyl) + wt", data=d["mtcars"]),
+    "poker": lambda d: lm("balance ~ skill * hand * limit", data=d["poker"]),
+}
+
+
+def _title(grid):
+    return (
+        grid.figure._suptitle.get_text()
+        if grid.figure._suptitle
+        else grid.ax.get_title()
+    )
+
+
+def _drawn_y(ax):
+    """y of every point and line vertex drawn on ``ax``, reference lines excluded"""
+    points = [
+        c.get_offsets()[:, 1] for c in ax.collections if isinstance(c, PathCollection)
+    ]
+    lines = [line.get_ydata() for line in ax.lines if len(set(line.get_ydata())) > 1]
+    return np.concatenate(points + lines)
+
+
+def _interval_y(ax):
+    """y of every interval end drawn on ``ax``: error bar ends and band vertices"""
+    bars = [
+        s[:, 1]
+        for c in ax.collections
+        if isinstance(c, LineCollection)
+        for s in c.get_segments()
+    ]
+    bands = [
+        p.vertices[:, 1]
+        for c in ax.collections
+        if isinstance(c, PolyCollection)
+        for p in c.get_paths()
+    ]
+    return np.concatenate(bars + bands)
+
+
+@pytest.mark.parametrize(
+    "model, spec, expected",
+    [
+        (
+            "titanic_glm",
+            "age[0, 10, 20, 30, 40, 50, 60, 70, 80] ~ sex",
+            {"x": "age", "hue": "sex", "kind": "line"},
+        ),
+        ("credit_eth", "pairwise(Ethnicity)", {"x": "contrast", "kind": "point"}),
+        ("titanic_glm", "age", {"x": None, "kind": "point", "label": "age_trend"}),
+        ("mtcars_factor", "cyl", {"x": "cyl", "kind": "point"}),
+        (
+            "poker",
+            "skill ~ hand[bad] + limit",
+            {"x": "skill", "hue": "limit", "kind": "point", "title": "hand = bad"},
+        ),
+    ],
+)
+def test_plot_explore_layout(model, spec, expected, titanic, credit, mtcars, poker):
+    data = {"titanic": titanic, "credit": credit, "mtcars": mtcars, "poker": poker}
+    fitted = EXPLORE_MODELS[model](data).fit()
+    table = fitted.explore(spec)
+    grid = fitted.plot_explore()
+    ax = grid.ax
+    estimate = table.columns[table.columns.index("SE") - 1]
+    low, high = [c for c in table.columns if c.endswith(("_CL", "LCL", "UCL"))]
+
+    np.testing.assert_allclose(np.sort(_drawn_y(ax)), np.sort(table[estimate]))
+    assert np.isin(
+        np.round(table[[low, high]].to_numpy(), 8), np.round(_interval_y(ax), 8)
+    ).all()
+    assert ax.get_xlabel() == (expected["x"] or "")
+    assert grid._hue_var == expected.get("hue")
+    has_band = any(isinstance(c, PolyCollection) for c in ax.collections)
+    assert has_band == (expected["kind"] == "line")
+    if "label" in expected:
+        assert [t.get_text() for t in ax.get_xticklabels()] == [expected["label"]]
+    if "title" in expected:
+        assert _title(grid) == expected["title"]
+
+
+def test_plot_explore_too_many_varying(penguins):
+    model = lm(
+        "body_mass_g ~ sex * species * flipper_length_mm * bill_length_mm",
+        data=penguins,
+    ).fit()
+    model.explore(
+        "flipper_length_mm[180, 200] ~ bill_length_mm[40, 50] + sex + species"
+    )
+    with pytest.raises(ValueError, match="species"):
+        model.plot_explore()

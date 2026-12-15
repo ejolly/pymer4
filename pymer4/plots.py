@@ -16,7 +16,7 @@ import numpy as np
 import polars as pl
 import seaborn as sns
 
-__all__ = ["fit", "ranef", "vif", "design", "boots"]
+__all__ = ["fit", "ranef", "explore", "vif", "design", "boots"]
 
 # Size of each facet
 GRID_DEFAULTS = {"height": 4, "aspect": 1.3}
@@ -173,6 +173,138 @@ def ranef(table, interval_kws=None, ref_kws=None, **kwargs):
     )
     grid.refline(x=0, **ref_kws)
     grid.set_axis_labels("Estimate", "Level")
+    return grid
+
+
+INTERVAL_PAIRS = [
+    ("lower_CL", "upper_CL"),
+    ("asymp_LCL", "asymp_UCL"),
+    ("conf_low", "conf_high"),
+]
+
+
+def _explore_layout(table, x, hue, col):
+    """Estimate column, interval columns, plot variables and title of an ``.explore()`` table"""
+    if "SE" not in table.columns:
+        raise ValueError(
+            "The table has no SE column; the estimate is the column before it"
+        )
+    estimate = table.columns[table.columns.index("SE") - 1]
+    interval = next(
+        (pair for pair in INTERVAL_PAIRS if set(pair) <= set(table.columns)), None
+    )
+    descriptors = table.columns[: table.columns.index(estimate)]
+    varying = [c for c in descriptors if table[c].n_unique() > 1]
+    constant = [c for c in descriptors if c not in varying]
+
+    chosen = {"x": x, "hue": hue, "col": col}
+    remaining = [c for c in varying if c not in chosen.values()]
+    for role in chosen:
+        if chosen[role] is None and remaining:
+            chosen[role] = remaining.pop(0)
+    if remaining:
+        raise ValueError(
+            f"The table varies in {remaining} besides x={chosen['x']!r}, hue={chosen['hue']!r}, "
+            f"col={chosen['col']!r}; drawing them on top of each other would mislead. "
+            "Pick x, hue and col, and filter the table (e.g. explore() with fewer variables)"
+        )
+    # a single contrast labels its point instead
+    in_title = [c for c in constant if not (c == "contrast" and not varying)]
+    title = ", ".join(f"{c} = {table[c][0]}" for c in in_title)
+    return estimate, interval, chosen, title
+
+
+def explore(
+    table,
+    x=None,
+    hue=None,
+    col=None,
+    factors=None,
+    interval_kws=None,
+    ref_kws=None,
+    **kwargs,
+):
+    """Plot of an ``.explore()``, ``.emmeans()`` or ``.emtrends()`` table: each row's estimate and interval.
+
+    The estimate is the column before ``SE``, the interval ``lower_CL``/``upper_CL``, ``asymp_LCL``/``asymp_UCL`` or ``conf_low``/``conf_high``. The columns before the estimate describe each row: those whose values vary become ``x``, ``hue`` and ``col`` in table order unless set, and constant ones go in the title. A numeric ``x`` is drawn as a line with an interval band, anything else as points with error bars; a table with no varying column as one point. Contrast and slope tables get a reference line at the table's ``null`` value, or 0.
+
+    Args:
+        table (DataFrame): table to plot
+        x (str, optional): column on the x axis
+        hue (str, optional): column drawn in colours
+        col (str, optional): column drawn in panels
+        factors (set, optional): numeric columns to treat as categories, e.g. ``cyl`` of ``factor(cyl)``
+        interval_kws (dict, optional): style of the bands (``ax.fill_between``) or error bars (``ax.vlines``)
+        ref_kws (dict, optional): style of the reference line
+        **kwargs: ``sns.FacetGrid`` arguments, or point and line styles
+
+    Returns:
+        FacetGrid: the plot
+
+    Raises:
+        ValueError: if more than three columns vary, or a varying column is not one of ``x``, ``hue`` or ``col``
+    """
+    estimate, interval, chosen, title = _explore_layout(table, x, hue, col)
+    x, hue, col = chosen["x"], chosen["hue"], chosen["col"]
+    is_line = (
+        x is not None and table[x].dtype.is_numeric() and x not in (factors or set())
+    )
+    if x is None:
+        label = table["contrast"][0] if "contrast" in table.columns else estimate
+        table = table.with_columns(pl.lit(label).alias("_label"))
+    x_column = x or "_label"
+    x_order = table[x_column].unique(maintain_order=True).to_list()
+    hue_order = table[hue].unique(maintain_order=True).to_list() if hue else [None]
+    layout = {"hue": hue, "col": col, "hue_order": hue_order if hue else None}
+    grid, draw_kws, interval_kws, ref_kws = _grid(
+        table, interval_kws, ref_kws, **{**layout, **kwargs}
+    )
+
+    def draw(data, color=COLOR, **kws):
+        ax = plt.gca()
+        if is_line:
+            data = data.sort_values(x)
+            if interval:
+                ax.fill_between(
+                    data[x],
+                    data[interval[0]],
+                    data[interval[1]],
+                    color=color,
+                    **{**BAND_KWS, **interval_kws},
+                )
+            ax.plot(data[x], data[estimate], color=color, **kws)
+            return
+        # categories at 0, 1, ...; hues side by side within each
+        width = 0.4 if len(hue_order) > 1 else 0
+        offset = (
+            hue_order.index(data[hue].iloc[0]) / (len(hue_order) - 1) - 0.5
+            if hue
+            else 0
+        )
+        position = [x_order.index(v) + offset * width for v in data[x_column]]
+        if interval:
+            ax.vlines(
+                position,
+                data[interval[0]],
+                data[interval[1]],
+                color=color,
+                **{**INTERVAL_KWS, **interval_kws},
+            )
+        ax.scatter(position, data[estimate], color=color, zorder=3, **kws)
+        ax.set_xticks(range(len(x_order)), [str(v) for v in x_order])
+
+    grid.map_dataframe(draw, **draw_kws)
+    if hue:
+        grid.add_legend()
+    if "contrast" in table.columns or estimate.endswith("_trend"):
+        null = table["null"][0] if "null" in table.columns else 0
+        grid.refline(y=null, **ref_kws)
+    grid.set_axis_labels(x or "", estimate)
+    if title:
+        if col:
+            grid.figure.suptitle(title, y=1.02)
+        else:
+            grid.ax.set_title(title)
     return grid
 
 
