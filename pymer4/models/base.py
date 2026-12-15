@@ -1,5 +1,5 @@
 from ..tidystats.broom import glance, augment, tidy_anova, fixed_effects
-from ..tidystats.stats import model_matrix, dropped_rows
+from ..tidystats.stats import design_matrix, dropped_rows
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import (
     emmeans,
@@ -454,11 +454,6 @@ class model(RConsole):
             _align_rows(augmented, used_rows, self.data.height)
         )
 
-    def _get_design(self):
-        """Sets `.design_matrix` using `stats` `model_matrix` function: one row per observation used in the fit."""
-        self._design_matrix = model_matrix(self.r_model, unique=False)
-
-    @enable_logging
     def fit(
         self,
         conf_method="wald",
@@ -483,6 +478,7 @@ class model(RConsole):
 
         self.fitted = False  # until every step below finishes
         self._fit_stats = None  # computed on first read
+        self._design_matrix = None  # computed on first read
         self._fit_kwargs = dict(
             conf_method=conf_method,
             nboot=nboot,
@@ -491,9 +487,6 @@ class model(RConsole):
         # Initialize model which handles weights, contrasts, and family
         # attributes if they exist
         self._initialize()
-
-        # Get model design matrix
-        self._get_design()
 
         # Get parameter estimates and inference statistics
         self._get_params(conf_method)
@@ -536,6 +529,7 @@ class model(RConsole):
         self._factors = {**(self._factors or {}), **new_factors}
         self.fitted = False
         self._fit_stats = None
+        self._design_matrix = None
         return self
 
     def unset_factors(self, factors: str | list | None = None):
@@ -562,6 +556,7 @@ class model(RConsole):
                     declared.pop(column, None)
         self.fitted = False
         self._fit_stats = None
+        self._design_matrix = None
         return self
 
     def _factors_in_use(self):
@@ -648,6 +643,7 @@ class model(RConsole):
         self._contrasts = {**(self._contrasts or {}), **new_contrasts}
         self.fitted = False
         self._fit_stats = None
+        self._design_matrix = None
         return self
 
     def show_contrasts(self):
@@ -707,15 +703,11 @@ class model(RConsole):
 
     @property
     def design_matrix(self):
-        """The model's design matrix from R's ``model.matrix()``: one row per observation used in the fit.
-
-        Raises:
-            ValueError: if the model has not been fit yet
-        """
+        """The model's design matrix: R's ``model.matrix()`` of the formula and data, one row per observation a fit uses, with the levels and codings set by ``.set_factors()`` and ``.set_contrasts()`` (``tidystats.design_matrix()``). Available before ``.fit()``."""
         if self._design_matrix is None:
-            raise ValueError(
-                "The design matrix is made when the model is fit; call .fit() first"
-            )
+            self._route_r_output()
+            formula, data = self._r_formula_and_data()
+            self._design_matrix = design_matrix(formula, data)
         return self._design_matrix
 
     @property

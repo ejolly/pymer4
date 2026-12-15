@@ -1210,9 +1210,27 @@ def test_emtrends_interaction_contrasts(mtcars, r_table):
     )
 
 
-def test_design_matrix_before_fit(mtcars):
-    with pytest.raises(ValueError, match="fit"):
-        lm("mpg ~ wt", data=mtcars).design_matrix
+@pytest.mark.parametrize("which", ["lmer", "lm"])
+def test_design_matrix_before_fit(which, sleep_missing, mtcars, r_table):
+    if which == "lmer":
+        f, d = "Reaction ~ center(Days) + (Days | Subject)", sleep_missing
+        m = lmer(f, data=d)
+        prepare = ""
+    else:
+        f, d = "mpg ~ wt * cyl", mtcars
+        m = lm(f, data=d)
+        m.set_factors("cyl")
+        m.set_contrasts({"cyl": "contr.sum"})
+        prepare = "d$cyl <- factor(d$cyl); contrasts(d$cyl) <- contr.sum(3)"
+    expected = r_table(
+        f"""
+        {prepare}
+        f <- {f}
+        as.data.frame(model.matrix(lme4::nobars(f), model.frame(lme4::subbars(f), d)))
+        """,
+        d=d,
+    )
+    np.testing.assert_allclose(m.design_matrix.to_numpy(), expected.to_numpy())
 
 
 @pytest.mark.parametrize(

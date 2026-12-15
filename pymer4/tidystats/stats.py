@@ -12,6 +12,7 @@ __all__ = [
     "anova",
     "resid",
     "model_matrix",
+    "design_matrix",
     "dropped_rows",
     "sigma",
     "boot_lm",
@@ -24,6 +25,7 @@ lib_stats = importr("stats")
 lib_boot = importr("boot")
 lib_insight = importr("insight")
 lib_base = importr("base")
+lib_lme4 = importr("lme4")
 lib_broom = importr("broom")
 
 
@@ -101,12 +103,35 @@ def model_matrix(model, unique=True):
     Returns:
         DataFrame: design matrix; its columns are named as in R, e.g. ``hand.L``
     """
-    r_matrix = lib_stats.model_matrix(model)
+    out = _matrix_to_polars(lib_stats.model_matrix(model))
+    out = out.unique(maintain_order=True) if unique else out
+    return out
+
+
+def _matrix_to_polars(r_matrix):
+    """An R design matrix as a polars DataFrame with R's column names"""
     out = as_tibble(r_matrix)
     if out.width:  # R has no column names for a model without fixed effects
         out.columns = list(lib_base.colnames(r_matrix))
-    out = out.unique(maintain_order=True) if unique else out
     return out
+
+
+@ensure_r_input
+def design_matrix(formula, data):
+    """Design matrix of a model formula and data without fitting the model: R's `model.matrix() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_ of the fixed-effects part of the formula (`lme4::nobars() <https://www.rdocumentation.org/packages/lme4/topics/nobars>`_) over `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_ of all its variables (``lme4::subbars()``), so rows with missing values in any of them, grouping columns included, are dropped as fitting drops them.
+
+    Args:
+        formula (str): model formula, random-effect terms allowed
+        data (DataFrame): data with the formula's columns
+
+    Returns:
+        DataFrame: one row per observation a fit would use; columns named as in R, e.g. ``hand.L``
+    """
+    r_formula = ro.Formula(formula)
+    frame = lib_stats.model_frame(lib_lme4.subbars(r_formula), data=data)
+    return _matrix_to_polars(
+        lib_stats.model_matrix(lib_lme4.nobars(r_formula), data=frame)
+    )
 
 
 _r_dropped_rows = ro.r(
