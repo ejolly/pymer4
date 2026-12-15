@@ -72,7 +72,8 @@ class lm(model):
             cis, on="term", how="left", maintain_order="left"
         )
         self.result_fit = self.result_fit.with_columns(
-            conf_low=cis["conf_low"], conf_high=cis["conf_high"]
+            conf_low=cis["conf_low"].fill_nan(None),
+            conf_high=cis["conf_high"].fill_nan(None),
         )
         if save_boots:
             self.result_boots = boots

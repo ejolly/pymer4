@@ -1298,17 +1298,27 @@ def test_result_fit_matches_broom(
         np.testing.assert_allclose(m.result_fit["df"], expected["df"])
 
 
-def test_result_fit_keeps_aliased_terms(mtcars, r_table):
-    m = lm("mpg ~ wt + I(wt * 2)", data=mtcars).fit()
+@pytest.mark.parametrize(
+    "model_class, r_call",
+    [(lm, "lm(mpg ~ wt + I(wt * 2), d)"), (glm, "glm(mpg ~ wt + I(wt * 2), data = d)")],
+)
+def test_result_fit_keeps_aliased_terms(mtcars, r_table, model_class, r_call):
+    m = model_class("mpg ~ wt + I(wt * 2)", data=mtcars).fit()
     expected = r_table(
-        "as.data.frame(broom::tidy(lm(mpg ~ wt + I(wt * 2), d), conf.int = TRUE))",
+        f"""
+        m <- {r_call}
+        t <- as.data.frame(broom::tidy(m, conf.int = TRUE))
+        if (inherits(m, "glm")) {{
+            ci <- confint.default(m); t$conf.low <- ci[, 1]; t$conf.high <- ci[, 2]
+        }}
+        t
+        """,
         d=mtcars,
     )
     assert m.result_fit["term"].to_list() == expected["term"].to_list()
-    assert (
-        m.result_fit["estimate"].is_null().to_list()
-        == expected["estimate"].is_null().to_list()
-    )
+    aliased = m.result_fit.filter(pl.col("term") == "I(wt * 2)").drop("term")
+    assert all(aliased[name].is_null().all() for name in aliased.columns)
+    assert expected.filter(pl.col("term") == "I(wt * 2)")["conf_low"].is_null().all()
 
 
 @pytest.mark.parametrize(
@@ -1360,3 +1370,11 @@ def test_design_matrix_drops_rows_without_weights(mtcars, r_table):
         d=mtcars,
     )
     assert m.design_matrix.height == expected.height
+
+
+def test_fixed_effects_unknown_conf_method(mtcars):
+    from pymer4.tidystats import fixed_effects
+
+    m = glm("am ~ wt", data=mtcars, family="binomial").fit()
+    with pytest.raises(ValueError, match="profile"):
+        fixed_effects(m, conf_method="Wald")

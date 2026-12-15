@@ -367,7 +367,7 @@ class model(RConsole):
     def _get_params(self, conf_method):
         """Sets `.result_fit` and `.params` from `tidystats.fixed_effects()` (broom's ``tidy()``)."""
         # Subclasses bootstrap after this and replace the intervals
-        self._params_conf_method = "default" if conf_method == "boot" else conf_method
+        self._params_conf_method = None if conf_method == "boot" else conf_method
         self.result_fit = self._param_table()
         self.params = self.result_fit[:, :2]
 

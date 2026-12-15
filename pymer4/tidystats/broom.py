@@ -1,7 +1,7 @@
 import numpy as np
 import polars as pl
 from rpy2.robjects.packages import importr
-from .bridge import ensure_py_output, to_dict, ensure_r_input
+from .bridge import convert_argkwarg_model, ensure_py_output, to_dict, ensure_r_input
 import rpy2.robjects as ro
 
 __all__ = ["tidy", "fixed_effects", "tidy_anova", "glance", "augment"]
@@ -50,19 +50,25 @@ def _tested_with_t(model):
 
 def _mixed_fixed_effects(model, conf_method, exponentiate):
     """``fixed_effects()`` for ``lmer()``/``glmer()`` models: ``broom.mixed::tidy(effects = "fixed")``"""
+    r_conf_method = "Wald" if conf_method == "wald" else "profile"
+    if not _is_lmer_test(model):
+        return tidy(
+            model,
+            effects="fixed",
+            conf_int=True,
+            conf_method=r_conf_method,
+            exponentiate=exponentiate,
+        )
     table = tidy(model, effects="fixed", conf_int=True, exponentiate=exponentiate)
-    if conf_method not in ("wald", "profile"):
+    if conf_method == "satterthwaite":
         return table
     # lmerTest's tidy() always gives Satterthwaite intervals; lme4's confint()
     # gives Wald or profile intervals for the same fit
-    lme4_model = (
-        ro.r("methods::as")(model, "lmerMod") if _is_lmer_test(model) else model
-    )
     intervals = tidy(
-        lme4_model,
+        ro.r("methods::as")(model, "lmerMod"),
         effects="fixed",
         conf_int=True,
-        conf_method="Wald" if conf_method == "wald" else "profile",
+        conf_method=r_conf_method,
         exponentiate=exponentiate,
     )
     return table.with_columns(
@@ -70,21 +76,31 @@ def _mixed_fixed_effects(model, conf_method, exponentiate):
     )
 
 
+def _conf_methods(model):
+    """``conf_method`` values ``fixed_effects()`` takes for an R model; the first is the default"""
+    if isinstance(model, ro.methods.RS4):
+        if _is_lmer_test(model):
+            return ("satterthwaite", "wald", "profile")
+        return ("wald", "profile")
+    if _is_glm(model):
+        return ("wald", "profile")
+    return ("wald",)
+
+
 def _is_lmer_test(model):
     """Whether an R mixed model was fit by ``lmerTest::lmer()``"""
     return "lmerModLmerTest" in list(ro.r["class"](model))
 
 
-@ensure_r_input
-def fixed_effects(model, conf_method="default", exponentiate=False):
+def fixed_effects(model, conf_method=None, exponentiate=False):
     """Fixed-effects table with confidence intervals, from `broom::tidy() <https://broom.tidymodels.org/reference/tidy.lm.html>`_ for ``lm()`` and ``glm()`` models and `broom.mixed::tidy(effects = "fixed") <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_ for ``lmer()`` and ``glmer()`` models.
 
     Intervals by ``conf_method``:
 
-    - ``lm()``: ``"default"`` or ``"wald"``, R's `confint() <https://www.rdocumentation.org/packages/stats/topics/confint>`_ (t intervals)
-    - ``glm()``: ``"default"`` or ``"wald"``, R's `confint.default() <https://www.rdocumentation.org/packages/stats/topics/confint>`_ (normal intervals); ``"profile"``, R's ``confint()`` (profile likelihood)
-    - ``lmer()`` (lmerTest): ``"default"``, Satterthwaite t intervals; ``"wald"`` or ``"profile"``, lme4's `confint.merMod() <https://www.rdocumentation.org/packages/lme4/topics/confint.merMod>`_, with Satterthwaite tests
-    - ``glmer()``: ``"default"`` or ``"wald"``, lme4's Wald intervals; ``"profile"``, lme4's profile intervals
+    - ``lm()``: ``"wald"``, R's `confint() <https://www.rdocumentation.org/packages/stats/topics/confint>`_ (t intervals)
+    - ``glm()``: ``"wald"``, R's `confint.default() <https://www.rdocumentation.org/packages/stats/topics/confint>`_ (normal intervals); ``"profile"``, R's ``confint()`` (profile likelihood)
+    - ``lmer()`` (lmerTest): ``"satterthwaite"``, Satterthwaite t intervals; ``"wald"`` or ``"profile"``, lme4's `confint.merMod() <https://www.rdocumentation.org/packages/lme4/topics/confint.merMod>`_, with Satterthwaite tests
+    - ``glmer()``: ``"wald"``, lme4's Wald intervals; ``"profile"``, lme4's profile intervals
 
     Mixed models keep lmerTest's Satterthwaite ``df`` for ``lmer()``; lme4 tests ``glmer()`` coefficients with the normal distribution, without ``df``.
 
@@ -92,15 +108,25 @@ def fixed_effects(model, conf_method="default", exponentiate=False):
 
     Args:
         model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
-        conf_method (str, optional): ``"default"``, ``"wald"`` or ``"profile"``. Defaults to "default"
+        conf_method (str, optional): one of the values above for the model type. Defaults to None, the first value listed for it
         exponentiate (bool, optional): whether R exponentiates estimates and intervals; ``std_error`` stays on the link scale. Defaults to False
 
     Returns:
         DataFrame: one row per coefficient, columns named as R's with ``.`` as ``_``
+
+    Raises:
+        ValueError: if ``conf_method`` is not one of the values for the model type
     """
+    model = convert_argkwarg_model(model)
+    valid = _conf_methods(model)
+    conf_method = valid[0] if conf_method is None else conf_method
+    if conf_method not in valid:
+        raise ValueError(
+            f"conf_method must be one of {valid} for this model, not {conf_method!r}"
+        )
     if isinstance(model, ro.methods.RS4):
         return _mixed_fixed_effects(model, conf_method, exponentiate)
-    if _is_glm(model) and conf_method in ("default", "wald"):
+    if _is_glm(model) and conf_method == "wald":
         table = tidy(model, exponentiate=exponentiate)
         # copy: np.asarray() would point at R memory that R frees later
         intervals = np.array(lib_stats.confint_default(model), copy=True)
@@ -115,7 +141,13 @@ def fixed_effects(model, conf_method="default", exponentiate=False):
         table = table.with_columns(
             df=pl.lit(lib_stats.df_residual(model)[0], dtype=pl.Float64)
         )
-    return table
+    # Coefficients R cannot estimate (aliased terms) are NA in every column;
+    # numpy turns R's NA in the intervals into NaN
+    aliased = pl.col("estimate").is_null()
+    return table.with_columns(
+        pl.col("conf_low", "conf_high").fill_nan(None),
+        *([pl.when(~aliased).then(pl.col("df"))] if "df" in table.columns else []),
+    )
 
 
 @ensure_py_output
