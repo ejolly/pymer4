@@ -15,7 +15,7 @@ Pymer4 is *not* a reimplementation of R's models — it's a Python interface to 
 | Generalized linear models | `stats::glm()` | `pymer4.models.glm` |
 | Mixed models | `lmerTest::lmer()` (extends `lme4::lmer()`) | `pymer4.models.lmer` |
 | Generalized mixed models | `lme4::glmer()` | `pymer4.models.glmer` |
-| Model summaries | `parameters::model_parameters()`, `broom.mixed::tidy()` (random effects) | `.summary()`, `.result_fit` |
+| Model summaries | `broom::tidy()`, `broom.mixed::tidy()` | `.summary()`, `.result_fit` |
 | Model fit statistics | `broom/broom.mixed::glance()`, `performance::model_performance()` | `.diagnostics` (alias `.result_fit_stats`) |
 | Model predictions, residuals, etc | `broom/broom.mixed::augment()` | `.data` gains extra cols after using `.fit()` |
 | ANOVA (Type-III) | `emmeans::joint_tests()` | `.jointtest()` (alias `.anova()`) |
