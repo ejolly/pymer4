@@ -1,5 +1,5 @@
 import numpy as np
-from pymer4.models import glmer
+from pymer4.models import glmer, lmer
 from great_tables import GT
 import polars.selectors as cs
 import pytest
@@ -317,3 +317,23 @@ def test_exponentiate_after_boot_exponentiates_boot_interval(titanic):
     odds = model._result_fit_odds()
     np.testing.assert_allclose(odds["conf_low"], np.exp(model.result_fit["conf_low"]))
     np.testing.assert_allclose(odds["conf_high"], np.exp(model.result_fit["conf_high"]))
+
+
+@pytest.mark.parametrize("which", ["lmer", "glmer"])
+def test_mixed_summary_shows_icc_r2(which, sleep, titanic, r_table):
+    if which == "lmer":
+        m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
+        call, d = "lmerTest::lmer(Reaction ~ Days + (Days | Subject), d)", sleep
+    else:
+        m = glmer("survived ~ sex + (1 | pclass)", data=titanic, family="binomial")
+        m.set_factors("pclass")
+        call = (
+            "lme4::glmer(survived ~ sex + (1 | pclass), "
+            "transform(d, pclass = factor(pclass)), family = binomial)"
+        )
+        d = titanic
+    m.fit(verbose=False)
+    expected = r_table(f"as.data.frame(performance::model_performance({call}))", d=d)
+    header = m.summary(decimals=2)._heading.subtitle.text
+    for column in ["ICC", "R2_marginal", "R2_conditional"]:
+        assert f"{expected[column].item():.2f}" in header

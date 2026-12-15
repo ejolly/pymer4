@@ -45,6 +45,29 @@ def _diagnostic(model, name, fallback):
     return model.diagnostics[column].item()
 
 
+def _mixed_fit_line(model, decimals):
+    """ICC and R² from ``.diagnostics`` as one header line, e.g. "ICC: *0.72* | R² marginal: *0.28* | conditional: *0.80*". Statistics R leaves out are left out, a missing value is "NA", and the line is empty when R gives none of them"""
+    labels = {
+        "ICC": "ICC",
+        "R2_marginal": "R² marginal",
+        "R2_conditional": "conditional",
+    }
+    parts = []
+    for column, label in labels.items():
+        if column in model.diagnostics.columns:
+            value = model.diagnostics[column].item()
+            text = "NA" if value is None else f"{value:.{decimals}f}"
+            parts.append(f"{label}: *{text}*")
+    return " | ".join(parts) + "  \n" if parts else ""
+
+
+def _drop_infinite_df(table):
+    """Leave out ``df`` when every value is infinite, as R gives it for z tests"""
+    if "df" in table.columns and table["df"].is_infinite().all():
+        return table.drop("df")
+    return table
+
+
 def _format_stat(value, decimals=None):
     """Format a statistic for a summary header: whole numbers unless ``decimals`` is given, and "null" if R reports none."""
     if value is None:
@@ -227,6 +250,7 @@ def summary_glm_table(model, exponentiate=False, decimals=2):
         table = model._result_fit_odds()
     else:
         table = model.result_fit
+    table = _drop_infinite_df(table)
     stars = np.array(list(map(_sig_stars, model.result_fit["p_value"].to_numpy())))
     sig_codes = md("Signif. codes: *0 \\*\\*\\* 0.001 \\*\\* 0.01 \\* 0.05 . 0.1*")
     non_numeric = ["term", "stars", "p_value"]
@@ -327,6 +351,7 @@ def summary_lmm_table(model, decimals=2):
 
     resid_error = _diagnostic(model, "Sigma", "sigma")
     resid_error = _format_stat(resid_error, decimals)
+    fit_line = _mixed_fit_line(model, decimals)
 
     # Fixed effects
     table = model.result_fit
@@ -376,7 +401,7 @@ def summary_lmm_table(model, decimals=2):
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
             AIC: *{aic}* | BIC: *{bic}*  
-            Residual error: *{resid_error}*  
+            {fit_line}Residual error: *{resid_error}*  
         """
         )
     else:
@@ -386,7 +411,7 @@ def summary_lmm_table(model, decimals=2):
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
             AIC: *{aic}* | BIC: *{bic}*  
-            Residual error: *{resid_error}*  
+            {fit_line}Residual error: *{resid_error}*  
         """
         )
 
@@ -462,12 +487,17 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
 
     resid_error = _diagnostic(model, "Sigma", "sigma")
     resid_error = _format_stat(resid_error, decimals)
+    fit_line = _mixed_fit_line(model, decimals)
+    # lme4 reports sigma = 1 for families without a dispersion parameter
+    if model.family not in ("binomial", "poisson"):
+        fit_line += f"Residual error: *{resid_error}*  \n"
 
     # Fixed effects
     if exponentiate:
         table = model._result_fit_odds()
     else:
         table = model.result_fit
+    table = _drop_infinite_df(table)
     stars = np.array(list(map(_sig_stars, model.result_fit["p_value"].to_numpy())))
     pcol = "p_value"
     table = table.with_columns(
@@ -515,7 +545,7 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
             AIC: *{aic}* | BIC: *{bic}*  
-            Residual error: *{resid_error}*  
+            {fit_line}
         """
         )
     else:
@@ -526,7 +556,7 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
             AIC: *{aic}* | BIC: *{bic}*  
-            Residual error: *{resid_error}*  
+            {fit_line}
         """
         )
 
