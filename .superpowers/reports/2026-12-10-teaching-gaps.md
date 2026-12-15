@@ -16,18 +16,7 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
   - `plot_resamples(model)` (01): histograms of `.result_boots`; seaborn's `displot` needs `common_bins=False`, since the terms' estimates are on different scales.
 
   03's plots of one slope, and of one slope for each sex, became tables, since one number per line has nothing to draw. Fix: turn the helpers into model methods (`.plot_resid()`, `.plot_vif()`, `.plot_explore()`, ...) or a `pymer4.plots` module.
-- **Permutation inference** (01). 01 runs the shuffle loop itself: 500 refits of `lm`, then a join of the shuffled t values to `.result_fit` to count. Fix: a `conf_method="perm"` or a `.permute()` method, once fitting is faster (next item).
-- **`.fit()` is slow for resampling loops** (01): about 40 ms per `lm` fit, against 0.4 ms for R's own `lm()`. 01 uses 500 shuffles instead of 1000 to stay near 20 seconds. Profiled over 20 fits of 01's model:
-
-  | Step | Time per fit |
-  |---|---|
-  | `_get_params` (`parameters::model_parameters`) | 23 ms |
-  | `_get_fit_stats` (`glance` plus `model_performance`) | 22 ms |
-  | `_get_fits_resids` (`augment`) | 15 ms |
-  | `_initialize` | 6 ms |
-  | `_get_design` | 4 ms |
-
-  A permutation loop only needs the t values. Fix: a light fit that skips the fit statistics and augmented columns, or a permutation method that computes only what it needs in R.
+- **Permutation inference** (01). 01 runs the shuffle loop itself: 500 refits of `lm`, then a join of the shuffled t values to `.result_fit` to count. At 12 ms per `lm` fit, 500 shuffles take about 6 seconds. Fix: a `conf_method="perm"` or a `.permute()` method; Eshin wants to look at R's `permuco` first.
 - **Cross-validated PRE per term** (05). 05 computes it with `skmer`, `cross_val_predict()` and a loop over models missing one predictor (tv 0.84, radio 0.70, newspaper -0.02). Fix: a helper that takes a formula and folds and returns the table.
 - **Weighted average marginal effects** (marginaleffects' `wts`). A model's `weights` change its fit, but every row counts equally in `.explore(how="ame")`. Passing `wts` through was tried and dropped (2026-12-14): `wts=TRUE` needs the model to name a weights column, but pymer4 gives R the weights as a vector. Passing the vector fails once marginaleffects copies the data for means or slopes at chosen values, and a column name fails for slopes within groups. Fix: send R the weights by column name when they come from a column, so the R model is `lm(..., weights = disp)` and R's `wts=TRUE` works in every case.
 
@@ -47,7 +36,7 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 - **04, step 3** says the temperature slopes are "near-zero" in the maximal and additive models. Their SD is about 0.04 per degree, roughly 2 degrees of breakage angle across the 50° range: small next to the intercept SD (6-7) but not zero. The comparison (p = .62) is what actually says to drop them.
 - **challenge** had no cell importing `marimo as mo`, so every text cell failed; the setup cell now imports it.
 
-## Fixed after porting (pymer4 `3b91c26`, the follow-up, and group 2)
+## Fixed after porting (pymer4 `3b91c26`, the follow-up, group 2 and faster fitting)
 
 - `interaction=` in `.emmeans()` compared every contrast with every other; it now compares each contrast across the levels of `by`, so two or more `by` predictors work.
 - `.explore("trt_vs_ctrl(g)")` and `"del_eff(g)"` failed with `how="mem"`; an unknown contrast method now raises the same error with both methods.
@@ -55,8 +44,9 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 - `compare()` of mixed models no longer leaves R's "failed to find model names" warning.
 - `.params` having only estimates is now in the model class docstring, and `.explore()` documents its MEM and AME labels and columns.
 - Levels that are numbers no longer need quotes in `.explore()` contrasts: `am[1 - 0]`.
-- `.design_matrix` raises "call .fit() first" before the model is fit, instead of returning `None`.
+- `.design_matrix` is available before the model is fit (R's `model.matrix()` of the formula and data), instead of returning `None`.
 - `.diagnostics` no longer repeats statistics: `R2`, `R2_adjusted` and `Sigma` (`performance`'s names) replace `r_squared`, `adj_r_squared` and `sigma`.
 - `.varying_spread_corr` leaves out `conf_low` and `conf_high` when R gives no intervals.
-- Odds ratios as a table: the `glm`/`glmer` `.summary()` docstrings and the glmm tutorial point to `tidystats.model_params(model.r_model, exponentiate=True)`.
+- Odds ratios as a table: the `glm`/`glmer` `.summary()` docstrings and the glmm tutorial point to `tidystats.fixed_effects(model, exponentiate=True)`.
 - Range syntax in `.explore()`: Eshin chose to keep listing values (`age[0, 10, ..., 80]`); no change.
+- `.fit()` takes about 12 ms per `lm` fit, down from 40-48 ms: `.result_fit` comes from `broom::tidy`/`broom.mixed::tidy`, and `.result_fit_stats`, `.diagnostics` and `.design_matrix` are computed on first read. 01 keeps 500 shuffles.
