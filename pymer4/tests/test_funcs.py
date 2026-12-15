@@ -5,6 +5,7 @@ import polars as pl
 import rpy2.robjects as ro
 from numpy import ndarray
 from polars import DataFrame
+from polars.testing import assert_frame_equal
 from polars.datatypes import String, Enum
 from rpy2.robjects.vectors import FactorVector, StrVector
 import pymer4.tidystats as ts
@@ -346,3 +347,125 @@ def test_boot_lm_keeps_transform_values(r_table, mtcars):
     out = cis.filter(pl.col("term") == "scale(wt)")
     assert out["conf_low"].item() == pytest.approx(expected["conf_low"].item())
     assert out["conf_high"].item() == pytest.approx(expected["conf_high"].item())
+
+
+def test_random_effects_matches_broom_mixed(sleep, r_table):
+    model = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit()
+    expected = r_table(
+        "as.data.frame(broom.mixed::tidy(lme4::lmer(Reaction ~ Days + (Days | Subject), d), "
+        "effects = 'ran_vals', conf.int = TRUE))",
+        d=sleep,
+    )
+    assert_frame_equal(ts.random_effects(model), expected, check_dtypes=False)
+
+
+# Each case: the pymer4 model and the same model fit in R on data `d`
+RESIDUAL_CASES = {
+    "lm": ("lm", "mpg ~ wt + hp", {}, "lm(mpg ~ wt + hp, d)"),
+    "lm_missing": ("lm", "Reaction ~ Days", {}, "lm(Reaction ~ Days, d)"),
+    "lm_zero_weight": (
+        "lm",
+        "mpg ~ wt + hp",
+        {"weights": "w"},
+        "lm(mpg ~ wt + hp, d, weights = w)",
+    ),
+    "glm_binomial": (
+        "glm",
+        "am ~ wt",
+        {"family": "binomial"},
+        "glm(am ~ wt, binomial, d)",
+    ),
+    "glm_poisson": (
+        "glm",
+        "carb ~ wt",
+        {"family": "poisson"},
+        "glm(carb ~ wt, poisson, d)",
+    ),
+}
+
+# The points plot.lm() draws, from R's own functions
+RESIDUAL_POINTS_R = """
+m <- {fit}
+w <- weights(m)
+keep <- if (is.null(w)) TRUE else w != 0
+is_glm <- inherits(m, "glm")
+r <- (if (is_glm) residuals(m, type = "pearson") else residuals(m))[keep]
+yh <- predict(m)[keep]
+rs <- if (is_glm) rstandard(m, type = "pearson") else rstandard(m)
+qy <- if (is_glm) abs(rstandard(m, type = "deviance")) else rstandard(m)
+q <- if (is_glm) qnorm((ppoints(length(qy)) + 1) / 2) else qnorm(ppoints(length(qy)))
+sm <- lowess(yh, r, f = 2/3, iter = if (is_glm) 0 else 3)
+data.frame(
+    p1x = yh, p1y = r, p2x = q[order(order(qy))], p2y = qy,
+    p3y = sqrt(abs(rs)), p5x = hatvalues(m), p5y = rs, smx = sm$x, smy = sm$y,
+    label = ifelse(seq_along(r) %in% order(-abs(r))[1:3], names(r), NA)
+)
+"""
+
+
+@pytest.mark.parametrize("case", list(RESIDUAL_CASES))
+def test_residual_panels_lm_matches_r(case, mtcars, sleep_missing, r_table):
+    kind, formula, kwargs, fit = RESIDUAL_CASES[case]
+    data = sleep_missing if case == "lm_missing" else mtcars
+    if case == "lm_zero_weight":
+        data = data.with_row_index("w").with_columns(
+            w=pl.when(pl.col("w") == 3).then(0.0).otherwise(1.0)
+        )
+    model = (lm if kind == "lm" else glm)(formula, data=data, **kwargs).fit()
+    panels = ts.residual_panels(model)
+    expected = r_table(RESIDUAL_POINTS_R.replace("{fit}", fit), d=data)
+
+    def layer(panel, name="points"):
+        return panels.filter(panel=panel, layer=name)
+
+    def check(actual, column):
+        np.testing.assert_allclose(actual, expected[column], rtol=1e-10)
+
+    check(layer("Residuals vs Fitted")["x"], "p1x")
+    check(layer("Residuals vs Fitted")["y"], "p1y")
+    check(layer("Residuals vs Fitted", "smoother")["x"], "smx")
+    check(layer("Residuals vs Fitted", "smoother")["y"], "smy")
+    check(layer("Q-Q Residuals")["x"], "p2x")
+    check(layer("Q-Q Residuals")["y"], "p2y")
+    check(layer("Scale-Location")["x"], "p1x")
+    check(layer("Scale-Location")["y"], "p3y")
+    check(layer("Residuals vs Leverage")["x"], "p5x")
+    check(layer("Residuals vs Leverage")["y"], "p5y")
+    assert layer("Residuals vs Fitted")["label"].to_list() == expected[
+        "label"
+    ].to_list()
+
+
+def test_residual_panels_mixed_matches_lme4(sleep, r_table):
+    cbpp = ts.R2polars(ro.r("lme4::cbpp"))
+    cases = [
+        (
+            lmer("Reaction ~ Days + (Days | Subject)", data=sleep),
+            "lme4::lmer(Reaction ~ Days + (Days | Subject), d)",
+            sleep,
+        ),
+        (
+            glmer(
+                "cbind(incidence, size - incidence) ~ period + (1 | herd)",
+                data=cbpp,
+                family="binomial",
+            ),
+            "lme4::glmer(cbind(incidence, size - incidence) ~ period + (1 | herd), d, binomial)",
+            cbpp,
+        ),
+    ]
+    for model, fit, data in cases:
+        panels = ts.residual_panels(model.fit())
+        expected = r_table(
+            f"m <- {fit}\n"
+            "v <- residuals(m, type = 'pearson', scaled = TRUE)\n"
+            "data.frame(fx = fitted(m), fy = residuals(m, type = 'pearson'), "
+            "qx = qnorm(ppoints(length(v))), qy = sort(v))",
+            d=data,
+        )
+        fitted = panels.filter(panel="Residuals vs Fitted", layer="points")
+        qq = panels.filter(panel="Q-Q Residuals", layer="points")
+        np.testing.assert_allclose(fitted["x"], expected["fx"], rtol=1e-6)
+        np.testing.assert_allclose(fitted["y"], expected["fy"], rtol=1e-6)
+        np.testing.assert_allclose(qq["x"], expected["qx"], rtol=1e-10)
+        np.testing.assert_allclose(qq["y"], expected["qy"], rtol=1e-6)

@@ -30,3 +30,6 @@ from .broom import *
 from .emmeans_lib import *
 from .marginaleffects import *
 from .easystats import *
+
+# Data behind R's residual plots
+from .residuals import *

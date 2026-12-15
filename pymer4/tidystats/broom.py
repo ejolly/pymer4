@@ -4,7 +4,14 @@ from rpy2.robjects.packages import importr
 from .bridge import convert_argkwarg_model, ensure_py_output, to_dict, ensure_r_input
 import rpy2.robjects as ro
 
-__all__ = ["tidy", "fixed_effects", "tidy_anova", "glance", "augment"]
+__all__ = [
+    "tidy",
+    "fixed_effects",
+    "random_effects",
+    "tidy_anova",
+    "glance",
+    "augment",
+]
 
 lib_broom = importr("broom")
 lib_broom_mixed = importr("broom.mixed")
@@ -148,6 +155,20 @@ def fixed_effects(model, conf_method=None, exponentiate=False):
         pl.col("conf_low", "conf_high").fill_nan(None),
         *([pl.when(~aliased).then(pl.col("df"))] if "df" in table.columns else []),
     )
+
+
+@ensure_py_output
+@ensure_r_input
+def random_effects(model):
+    """Random effects of each level with confidence intervals, from `broom.mixed::tidy(effects = "ran_vals", conf.int = TRUE) <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_.
+
+    Args:
+        model (R model | pymer4 model): `lmer` or `glmer` model
+
+    Returns:
+        DataFrame: one row per level and term, columns ``effect``, ``group``, ``level``, ``term``, ``estimate``, ``std_error``, ``conf_low``, ``conf_high``
+    """
+    return lib_broom_mixed.tidy_merMod(model, effects="ran_vals", conf_int=True)
 
 
 @ensure_py_output
