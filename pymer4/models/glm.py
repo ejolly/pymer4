@@ -1,6 +1,7 @@
 from .lm import lm
 from .base import requires_fit
 from polars import DataFrame
+from .. import plots
 from ..tidystats.stats import glm as glm_
 from ..tidystats.tables import summary_glm_table
 from rpy2.robjects.packages import importr
@@ -105,6 +106,22 @@ class glm(lm):
                 self, exponentiate=exponentiate, decimals=decimals
             )
         return super().summary(pretty=False)
+
+    @requires_fit
+    def plot_fit(self, exponentiate=False, **kwargs):
+        """Forest plot of ``.result_fit``: each term's estimate and confidence interval, with a line at 0 (``plots.fit()``).
+
+        Args:
+            exponentiate (bool): plot the estimates and intervals ``.summary(exponentiate=True)`` shows, e.g. odds ratios for logistic models, on a log axis with a line at 1. Defaults to False
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
+
+        Returns:
+            FacetGrid: the plot
+        """
+        if not exponentiate:
+            return plots.fit(self.result_fit, **kwargs)
+        self._route_r_output()
+        return plots.fit(self._result_fit_odds(), null=1, log_scale=True, **kwargs)
 
     def predict(self, data: DataFrame, type_predict="response", **kwargs):
         """Make predictions from the model accounting for the link function.

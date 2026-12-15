@@ -30,6 +30,7 @@ from ..explore import explore_ame, explore_mem, parse_explore
 from ..rfuncs import get_summary
 from polars import DataFrame, Series, col
 from .rconsole import RConsole
+from .. import plots
 from rpy2.robjects.packages import importr
 import inspect
 import numpy as np
@@ -1127,6 +1128,62 @@ class model(RConsole):
         out = table.select(term="Term", vif="VIF", ci_increase_factor="SE_factor")
         self.result_vif = out
         return out
+
+    @requires_fit
+    def plot_fit(self, **kwargs):
+        """Forest plot of ``.result_fit``: each term's estimate and confidence interval, with a line at 0 (``plots.fit()``).
+
+        Args:
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
+
+        Returns:
+            FacetGrid: the plot
+        """
+        return plots.fit(self.result_fit, **kwargs)
+
+    @requires_fit
+    def plot_vif(self, **kwargs):
+        """Bar plot of each term's variance inflation factor from ``.vif()``, with lines at 5 and 10 (``plots.vif()``).
+
+        Args:
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), bar styles (``color``, ...) and ``ref_kws``
+
+        Returns:
+            FacetGrid: the plot
+
+        Raises:
+            ValueError: if the model has fewer than two terms, as ``.vif()`` does
+        """
+        return plots.vif(self.vif(), **kwargs)
+
+    def plot_design(self, **kwargs):
+        """Heatmap of ``.design_matrix``: one row per row R uses, one column per term, values unscaled (``plots.design()``). Available before ``.fit()``.
+
+        Args:
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...) and heatmap styles (``cmap``, ``center``, ...)
+
+        Returns:
+            FacetGrid: the plot
+        """
+        return plots.design(self.design_matrix, **kwargs)
+
+    def plot_boots(self, **kwargs):
+        """Histograms of the bootstrap draws in ``.result_boots``, one panel per statistic (``plots.boots()``).
+
+        Args:
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...) and histogram styles (``bins``, ``color``, ...)
+
+        Returns:
+            FacetGrid: the plot
+
+        Raises:
+            ValueError: if the model was not fit with ``conf_method="boot"``
+        """
+        if self.result_boots is None:
+            raise ValueError(
+                "Fit the model with conf_method='boot' before calling .plot_boots()"
+            )
+        return plots.boots(self.result_boots, **kwargs)
 
     @requires_fit
     def report(self):

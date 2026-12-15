@@ -1,5 +1,6 @@
 from .base import enable_logging, requires_fit, model
-from ..tidystats.broom import tidy
+from ..tidystats.broom import random_effects, tidy
+from .. import plots
 from ..tidystats.lmerTest import (
     ranef,
     lmer as lmer_,
@@ -476,3 +477,16 @@ class lmer(model):
         """
         re_form = NULL if use_rfx else NA_Real
         return super().simulate(nsim, re_form=re_form, **kwargs)
+
+    @requires_fit
+    def plot_ranef(self, **kwargs):
+        """Caterpillar plot of each level's random effects with confidence intervals from ``tidystats.random_effects()``: one panel per grouping factor and term, levels sorted by estimate, with a line at 0 (``plots.ranef()``).
+
+        Args:
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
+
+        Returns:
+            FacetGrid: the plot
+        """
+        self._route_r_output()
+        return plots.ranef(random_effects(self), **kwargs)
