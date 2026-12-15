@@ -10,6 +10,7 @@ import rpy2.robjects as ro  # noqa: E402
 import seaborn as sns  # noqa: E402
 from matplotlib.collections import LineCollection, PathCollection, PolyCollection  # noqa: E402
 from matplotlib.colors import to_rgba  # noqa: E402
+from matplotlib.text import Annotation  # noqa: E402
 
 import pymer4.tidystats as ts  # noqa: E402
 from pymer4 import plots  # noqa: E402
@@ -125,7 +126,14 @@ def test_plot_ranef_draws_random_effects(sleep):
 
 METHODS = [
     (method, model_type)
-    for method in ["plot_fit", "plot_vif", "plot_design", "plot_ranef", "plot_explore"]
+    for method in [
+        "plot_fit",
+        "plot_vif",
+        "plot_design",
+        "plot_ranef",
+        "plot_explore",
+        "plot_resid",
+    ]
     for model_type in ["lm", "glm", "lmer", "glmer"]
     if not (method == "plot_ranef" and model_type in ["lm", "glm"])
 ] + [
@@ -255,3 +263,17 @@ def test_plot_explore_too_many_varying(penguins):
     )
     with pytest.raises(ValueError, match="species"):
         model.plot_explore()
+
+
+def test_plot_resid_draws_residual_panels(mtcars):
+    model = lm("mpg ~ wt + hp", data=mtcars).fit()
+    grid = model.plot_resid()
+    panels = ts.residual_panels(model)
+    names = panels["panel"].unique(maintain_order=True).to_list()
+    assert [ax.get_title() for ax in grid.axes.flat] == names
+    for name, ax in zip(names, grid.axes.flat):
+        points = panels.filter(panel=name, layer="points")
+        np.testing.assert_allclose(_points(ax), points.select("x", "y"))
+        labels = points["label"].drop_nulls().to_list()
+        annotations = [t.get_text() for t in ax.texts if isinstance(t, Annotation)]
+        assert sorted(annotations) == sorted(labels)

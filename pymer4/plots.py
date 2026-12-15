@@ -16,7 +16,7 @@ import numpy as np
 import polars as pl
 import seaborn as sns
 
-__all__ = ["fit", "ranef", "explore", "vif", "design", "boots"]
+__all__ = ["fit", "ranef", "resid", "explore", "vif", "design", "boots"]
 
 # Size of each facet
 GRID_DEFAULTS = {"height": 4, "aspect": 1.3}
@@ -173,6 +173,73 @@ def ranef(table, interval_kws=None, ref_kws=None, **kwargs):
     )
     grid.refline(x=0, **ref_kws)
     grid.set_axis_labels("Estimate", "Level")
+    return grid
+
+
+def resid(table, interval_kws=None, ref_kws=None, **kwargs):
+    """R's residual plots from ``tidystats.residual_panels()``: one panel per plot R draws, titled with R's caption, with R's points, smoother, reference lines and labelled rows.
+
+    Args:
+        table (DataFrame): columns ``panel``, ``layer``, ``x``, ``y``, ``label``
+        interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
+        ref_kws (dict, optional): style of the zero line, Q-Q line and Cook's distance contours
+        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...), or point styles (``ax.scatter``)
+
+    Returns:
+        FacetGrid: the plot
+    """
+    order = table["panel"].unique(maintain_order=True).to_list()
+    layout = {
+        "col": "panel",
+        "col_order": order,
+        "col_wrap": min(len(order), 2),
+        "sharex": False,
+        "sharey": False,
+    }
+    grid, draw_kws, _, ref_kws = _grid(
+        table, interval_kws, ref_kws, **{**layout, **kwargs}
+    )
+
+    def draw(data, color=COLOR, **kws):
+        ax = plt.gca()
+        for name, layer in data.groupby("layer", sort=False):
+            if name == "points":
+                ax.scatter(layer["x"], layer["y"], color=color, **kws)
+                labelled = layer.dropna(subset=["label", "x", "y"])
+                for x, y, label in zip(labelled["x"], labelled["y"], labelled["label"]):
+                    ax.annotate(
+                        label,
+                        (x, y),
+                        xytext=(3, 3),
+                        textcoords="offset points",
+                        fontsize="small",
+                    )
+            elif name == "smoother":
+                ax.plot(layer["x"], layer["y"], color=SMOOTH_COLOR)
+            elif name.startswith("cook_"):
+                # R's contour at +level and -level, each labelled at its right end
+                for branch in [layer[layer["y"] > 0], layer[layer["y"] < 0]]:
+                    ax.plot(branch["x"], branch["y"], **ref_kws)
+                    end = branch.dropna(subset=["x", "y"]).iloc[-1]
+                    ax.text(
+                        end["x"],
+                        end["y"],
+                        name.removeprefix("cook_"),
+                        color=ref_kws["color"],
+                        fontsize="small",
+                        clip_on=True,
+                    )
+            else:  # zero, qqline
+                ax.plot(layer["x"], layer["y"], **ref_kws)
+        if data["layer"].str.startswith("cook_").any():
+            # plot.lm's y limits, extendrange(range(rs), f = 0.08), clip the contours
+            y = data.loc[data["layer"] == "points", "y"]
+            pad = 0.08 * (y.max() - y.min())
+            ax.set_ylim(y.min() - pad, y.max() + pad)
+
+    grid.map_dataframe(draw, **draw_kws)
+    grid.set_titles("{col_name}")
+    grid.set_axis_labels("", "")
     return grid
 
 

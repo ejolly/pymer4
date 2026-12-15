@@ -15,6 +15,7 @@ from ..tidystats.easystats import (
     check_collinearity,
 )
 from ..tidystats.plutils import join_on_common_cols
+from ..tidystats.residuals import residual_panels
 from ..tidystats.tables import anova_table
 from ..tidystats.declarations import (
     _formula_variables,
@@ -1140,6 +1141,19 @@ class model(RConsole):
             FacetGrid: the plot
         """
         return plots.fit(self.result_fit, **kwargs)
+
+    @requires_fit
+    def plot_resid(self, **kwargs):
+        """R's residual plots (``plots.resid()`` of ``tidystats.residual_panels()``): for ``lm`` and ``glm`` the four panels of R's ``plot.lm()``, for ``lmer`` and ``glmer`` residuals against fitted values and the Q-Q plot of lme4's ``plot()`` and ``qqmath()``.
+
+        Args:
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...), point styles (``color``, ``s``, ...) and ``ref_kws``
+
+        Returns:
+            FacetGrid: the plot
+        """
+        self._route_r_output()
+        return plots.resid(residual_panels(self), **kwargs)
 
     @requires_result("result_emmeans")
     def plot_explore(self, x=None, hue=None, col=None, **kwargs):
