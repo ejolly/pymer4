@@ -160,12 +160,20 @@ def test_plot_kwargs_customize(mtcars):
     grid = (
         lm("mpg ~ wt + hp", data=mtcars)
         .fit()
-        .plot_fit(height=2, aspect=2, color="red", ref_kws={"color": "black"})
+        .plot_fit(
+            height=2,
+            aspect=2,
+            color="red",
+            interval_kws={"color": "blue"},
+            ref_kws={"color": "black"},
+        )
     )
     assert tuple(grid.figure.get_size_inches()) == pytest.approx((4, 2))
     points = [c for c in grid.ax.collections if isinstance(c, PathCollection)][0]
     assert tuple(points.get_facecolor()[0]) == to_rgba("red")
     assert to_rgba(grid.ax.lines[0].get_color()) == to_rgba("black")
+    intervals = [c for c in grid.ax.collections if isinstance(c, LineCollection)][0]
+    assert tuple(intervals.get_color()[0]) == to_rgba("blue")
 
 
 EXPLORE_MODELS = {

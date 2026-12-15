@@ -20,6 +20,7 @@ parts:
     - file: tutorials/04_glmms.ipynb
     - file: tutorials/05_simulation.ipynb
     - file: tutorials/06_factors_contrasts.ipynb
+    - file: tutorials/07_plotting.ipynb
   
   - caption: API Reference
     maxdepth: 3
@@ -35,6 +36,7 @@ parts:
       - file: api/config.md
       - file: api/expressions.ipynb
       - file: api/io.md
+      - file: api/plots.md
       - file: api/simulation.md
       - file: api/rfuncs.md
 

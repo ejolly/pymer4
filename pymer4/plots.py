@@ -103,7 +103,7 @@ def _forest(data, label, interval_kws, null=0, top_down=True, color=COLOR, **kwa
                         "linewidth": 0,
                     },
                 )
-    ax.hlines(position, low, high, color=color, **{**INTERVAL_KWS, **interval_kws})
+    ax.hlines(position, low, high, **{"color": color, **INTERVAL_KWS, **interval_kws})
     ax.scatter(data["estimate"], position, color=color, zorder=3, **kwargs)
     ax.set_yticks(position, data[label])
 
@@ -340,8 +340,7 @@ def explore(
                     data[x],
                     data[interval[0]],
                     data[interval[1]],
-                    color=color,
-                    **{**BAND_KWS, **interval_kws},
+                    **{"color": color, **BAND_KWS, **interval_kws},
                 )
             ax.plot(data[x], data[estimate], color=color, **kws)
             return
@@ -358,11 +357,18 @@ def explore(
                 position,
                 data[interval[0]],
                 data[interval[1]],
-                color=color,
-                **{**INTERVAL_KWS, **interval_kws},
+                **{"color": color, **INTERVAL_KWS, **interval_kws},
             )
         ax.scatter(position, data[estimate], color=color, zorder=3, **kws)
-        ax.set_xticks(range(len(x_order)), [str(v) for v in x_order])
+        names = [str(v) for v in x_order]
+        # long names such as contrasts would overlap
+        long_names = max(len(n) for n in names) > 10
+        ax.set_xticks(
+            range(len(names)),
+            names,
+            rotation=30 if long_names else 0,
+            ha="right" if long_names else "center",
+        )
 
     grid.map_dataframe(draw, **draw_kws)
     if hue:

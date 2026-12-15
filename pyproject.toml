@@ -98,6 +98,7 @@ altair = ">=5.5.0,<6"
 scipy = ">=1.15.2,<2"
 ipykernel = ">=6.29.5,<7"
 marimo = ">=0.26.1,<0.27"
+statsmodels = ">=0.14,<0.15"
 
 [tool.pixi.feature.dev.tasks]
 lint = "ruff check"

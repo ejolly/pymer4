@@ -25,6 +25,9 @@
 - `.jointtest()` computes the ANOVA table and stores it in `.result_jointtest`. `.summary_jointtest()` shows it as a formatted table. `.anova()`, `.result_anova` and `.summary_anova()` still work
 - new names for model results: `.diagnostics` (fit statistics), `.varying_params` (each group's coefficients), `.varying_offsets` (each group's random effects), `.varying_spread_corr` (random-effect SDs and correlations) and `.effects` (marginal estimates). The old names `.result_fit_stats`, `.fixef`, `.ranef`, `.ranef_var` and `.result_emmeans` still work
 - `pymer4.simulation` simulates datasets from a design, for teaching and power analysis. See the [simulation tutorial](../tutorials/05_simulation.ipynb)
+- plots: `.plot_fit()` (estimates and intervals; `exponentiate=True` for odds ratios on a log axis), `.plot_resid()` (R's residual plots: `plot.lm()` for `lm`/`glm`, lme4's for `lmer`/`glmer`), `.plot_explore()` (the last `.explore()`, `.emmeans()` or `.emtrends()` table), `.plot_ranef()` (random effects with intervals), `.plot_vif()`, `.plot_design()` and `.plot_boots()`. Each returns a seaborn `FacetGrid` and calls a function in `pymer4.plots` that takes the table, so it also works on `tidystats` output. See the [plotting tutorial](../tutorials/07_plotting.ipynb)
+- `tidystats.random_effects()` wraps `broom.mixed::tidy(effects = "ran_vals", conf.int = TRUE)`, and `tidystats.residual_panels()` returns the points and lines of R's residual plots
+- `seaborn` is a new required dependency (`seaborn-base` and `matplotlib-base` from conda-forge)
 
 ### Changes
 
@@ -33,6 +36,7 @@
 - numbers that change by following R: `glm` families tested with t (gaussian, Gamma, quasi) get Wald intervals from the normal distribution, as R's `confint.default()` gives them; `glmer` families with a dispersion parameter (e.g. Gamma) get lme4's normal p-values and intervals, without `df`, in a `z_stat` column; coefficients R cannot estimate (aliased terms) stay in `.result_fit` as rows of missing values
 - `.fit()` no longer passes extra arguments to `model_parameters()`; an unknown argument raises `TypeError`. For `model_parameters()`' options, such as robust standard errors, call `tidystats.model_params(model.r_model, ...)`
 - `.diagnostics` (`.result_fit_stats`) is computed when first read, so fits that never read it are faster. It raises a `ValueError` before the model is fit and after `.set_factors()`, `.unset_factors()` or `.set_contrasts()` until the next fit, instead of returning `None` or the previous fit's statistics
+- `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` clear `.result_boots` and `.result_emmeans`, so a plot or table never shows results from an earlier fit; refit with `conf_method="boot"` or call `.explore()` again
 - `.design_matrix` is available before `.fit()`: R's `model.matrix()` of the formula and data, with the levels and codings set by `.set_factors()` and `.set_contrasts()`. `tidystats.design_matrix(formula, data)` does the same for any formula
 - Summary tables of mixed models show ICC and R² (marginal and conditional) when R gives them. `glmer` tables leave out the residual error for `binomial` and `poisson` models, where lme4 always reports 1, and `glm` and `glmer` tables leave out the `df` column when every test is a z test
 - `.ranef_var` and `.varying_spread_corr` leave out `conf_low` and `conf_high` when R gives no intervals, as after a default fit

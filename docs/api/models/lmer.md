@@ -72,6 +72,21 @@ Summary methods return nicely formatted outputs of the `.result_*` attributes of
 
 ```
 
+## Plotting Methods
+
+Plots of the tables R computed, drawn with seaborn; see the [plotting tutorial](../../tutorials/07_plotting.ipynb).
+
+```{eval-rst}
+.. autofunction:: pymer4.models.base.model.plot_fit
+.. autofunction:: pymer4.models.base.model.plot_resid
+.. autofunction:: pymer4.models.base.model.plot_explore
+.. autofunction:: pymer4.models.lmer.lmer.plot_ranef
+.. autofunction:: pymer4.models.base.model.plot_vif
+.. autofunction:: pymer4.models.base.model.plot_design
+.. autofunction:: pymer4.models.base.model.plot_boots
+
+```
+
 ## Factor & Contrast Methods
 
 These methods are essential for working with *categorical predictors* (factors) and customizing specific linear hypotheses. To transform continuous predictors (e.g. mean-centering), use functions such as [`center()`](https://easystats.github.io/datawizard/reference/center.html) in the formula, as described for `lmer` above.
