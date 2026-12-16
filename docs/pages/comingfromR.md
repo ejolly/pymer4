@@ -118,7 +118,7 @@ model.summary()
 model.data
 
 # Type-III ANOVA
-model.anova()
+model.jointtest()
 
 # Model fit metrics
 model.diagnostics
