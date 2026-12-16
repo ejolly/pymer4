@@ -27,7 +27,6 @@ If you were using a version of `pymer4` older than `v0.9.X` you can refer to the
 ## Deprecated Features
 
 - Removed support for `Lm2()` models
-- Removed plotting methods (please use `seaborn` or `matplotlib`)
 - Removed permutation-based inference for, e.g. `model.fit(permute=1000)`
 - Removed miscellaneous stats and simulation functions
 

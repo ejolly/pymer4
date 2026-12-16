@@ -4,7 +4,7 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 
 ## Before class
 
-- **Student install** (all notebooks). The class `pyproject.toml` and `README.md` still install bossanova with `uv` (`uv sync`, `uv run poe setup`). pymer4 also needs R and its packages, which `uv` can't install. The notebooks were run here with pymer4's pixi environment (`pixi run --manifest-path .../pymer4/pyproject.toml marimo ...`). **Unresolved; deferred (D7, 2026-12-15).** Fix: switch the class repo to pixi, or to a conda-forge environment with `pymer4`, and rewrite the README setup steps. The plot helpers also need `matplotlib` and `scipy`, which come with seaborn and pymer4.
+- **Student install** (all notebooks). The class `pyproject.toml` and `README.md` still install bossanova with `uv` (`uv sync`, `uv run poe setup`). pymer4 also needs R and its packages, which `uv` can't install. The notebooks were run here with pymer4's pixi environment (`pixi run --manifest-path .../pymer4/pyproject.toml marimo ...`). **Unresolved; deferred (D7, 2026-12-15).** Fix: switch the class repo to pixi, or to a conda-forge environment with `pymer4`, and rewrite the README setup steps.
 
 ## Missing features
 
@@ -14,7 +14,7 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 
 ## Sharp edges
 
-- **`skmer` matches `X` columns to predictors by position** (05). With `X` in a different order from the formula's predictors, predictions are silently wrong. Fix: check `X`'s column names against the formula; a separate API change, deferred (D7). Part 2 adds a sentence near 05's skmer cell.
+- **`skmer` matches `X` columns to predictors by position** (05). With `X` in a different order from the formula's predictors, predictions are silently wrong. Fix: check `X`'s column names against the formula; a separate API change, deferred (D7). 05's skmer cell now says so.
 - **Column names differ between MEM and AME tables** (03): `lower_CL`/`upper_CL` and `t_ratio` from emmeans for `lm`; `asymp_LCL`/`asymp_UCL` and `z_ratio` for `glm` and for any `how="ame"`; means are `emmean`, or `prob` for a logistic model. Code that reads the tables has to handle each; `.plot_explore()` does. Contrast labels differ too: emmeans writes `cyl8 - cyl6`, marginaleffects `8 - 6`. Now documented under "Labels and columns" in `.explore()`; renaming would hide R's names.
 - **`by` means different things in `.emmeans()` and `.emtrends()`, deliberately.** In `.emmeans("cyl", by="am")`, `by` is R's `by`: groups kept apart, with `contrasts` comparing cyl inside each am. In `.emtrends("wt", by="cyl")`, `by` is R's `specs`: the groups whose slopes are compared, which reads naturally. So `.emtrends()` cannot pass R's `by`, and slope differences across a second factor go through `.explore("wt ~ cyl + am[1 - 0]")`. Eshin chose to keep this (2026-12-14) over a `.emtrends(var, marginal_var, by)` signature; both docstrings say it.
 - **`.vif()` needs at least two terms** (08). 08 compared the VIFs of sum and polynomial coding for `Balance ~ Ethnicity`, one term. This is R's rule, and the `.vif()` docstring says so. `.plot_vif()` on a one-term model now draws the correlations between the design matrix's columns (from R's `cor()`) without the VIF panel, so 08 can show sum (0.63), polynomial (0.18) and treatment (-0.58) coding with it.
@@ -26,8 +26,17 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 
 ## Notebook text to look over later
 
-- **04, step 3** says the temperature slopes are "near-zero" in the maximal and additive models. Their SD is about 0.04 per degree, roughly 2 degrees of breakage angle across the 50° range: small next to the intercept SD (6-7) but not zero. The comparison (p = .62) is what actually says to drop them.
 - **challenge** had no cell importing `marimo as mo`, so every text cell failed; the setup cell now imports it.
+
+## Fixed in the notebooks (class repo, 2026-12-15)
+
+- Every notebook uses the plot methods; the helper cells and their "`pymer4` doesn't draw plots yet" text are gone. New plots: 07 `m5.plot_explore()`; 08's "Your turn" hint; 02's slopes by species and sex, the three-way prediction plot and `Income ~ Student`; 03's OLS predictions outside 0-1, age slopes by sex, the probability difference and MEM odds ratios by age; 04's `plot_varying()` both ways and `temperature ~ recipe`.
+- The text next to each plot describes R's panels, the VIF lines and the scaled design heatmap.
+- **04, step 3** no longer calls the temperature slopes "near-zero": their SD is about 0.04 per degree, about 2 angle units across 50°, and the case for dropping them is the singular, non-converged fits and correlations near ±1. `m_cake_add` is said not to converge; "repeated measures ANOVA" now says temperature is a linear trend; "Partial Pooling" is now "No Pooling"; simpson has 11 rows.
+- 08's jointtest text is correct: `anova()`/`aov()` are sequential (Type I) under any coding; Type III needs `car::Anova(type=3)` with sum or polynomial coding.
+- 02 explains the estimate column and t vs z intervals; 02, 03, 04 and the challenge explain emmeans' "involvement in interactions" note. 03 says MEM and AME differ in their intervals (t vs z), not their estimates.
+- 05's Ridge-best uses RidgeCV's alpha; the challenge's leftover solution code, wrong deadline, "cat experiment" and `compare()` ordering claim are gone.
+- 07, 08 and 04 read data from paths built with `mo.notebook_dir()`, so they run from any folder.
 
 ## Fixed after porting: plotting and names (pymer4 `46667b2`..`8d77fbe`, 2026-12-15)
 
@@ -39,7 +48,6 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
   - `.plot_boots()` replaces `plot_resamples(model)`: one histogram per statistic with its own bins, two to a row;
   - new: `.plot_fit()` (forest plot; `exponentiate=True` for odds ratios) and `lmer.plot_varying()` (caterpillar plot of offsets or, with `which="params"`, coefficients, one panel per group and term, two to a row; reference lines only for terms with a fixed effect, which fixed a crash on 04's `dummy()` model).
 
-  03's one-slope plots can come back with `.plot_explore()`, which draws a single estimate as one labelled point. Part 2 of `.superpowers/plans/2026-12-15-class-notebooks-plotting.md` swaps the helpers for the methods.
 - **Convergence message** (04): non-converged `lmer` fits print `Convergence status: FALSE (gradient: NA)` instead of R's raw object.
 - **`compare()` names the models** (D4): its first columns, `model` (1, 2, ... as `pretty=True` numbers them) and `formula`, follow R's row order, so students no longer match rows by `npar`.
 - **`.jointtest()` column `term`** (D5), as in every other table, instead of R's `model term`.
