@@ -267,7 +267,7 @@ def test_model_comparison(sleep):
     # Compare 3 models
     both = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     out4 = compare(intercept_only, slope_only, both)
-    assert out4.shape == (3, 9)
+    assert out4.shape == (3, 10)
 
     # Compare to OLS via LRT
     ols = lm("Reaction ~ Days", data=sleep)
@@ -591,7 +591,7 @@ def test_compare_refit_matches_r(r_table, sleep, small, big, refit, r_refit):
         """,
         d=sleep,
     )
-    out = out.drop("model")
+    out = out.drop("model", "formula")
     assert_frame_equal(
         out.cast(pl.Float64),
         expected.select(out.columns).cast(pl.Float64),
@@ -764,5 +764,6 @@ def test_compare_names_models(sleep, r_table):
         d=sleep,
     )["name"]
     formulas = {"big": big.formula, "small": small.formula}
-    assert out.columns[0] == "model"
-    assert out["model"].to_list() == [formulas[name] for name in order]
+    assert out.columns[:2] == ["model", "formula"]
+    assert out["model"].to_list() == [1, 2]
+    assert out["formula"].to_list() == [formulas[name] for name in order]
