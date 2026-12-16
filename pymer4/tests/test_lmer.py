@@ -23,7 +23,7 @@ def test_lmm_basics(sleep):
     lmm.fit()
 
     # lmms store Blups and deviances as a polars dataframe with rfx level as the first column
-    assert lmm.fixef.shape == (num_rfx, 2)
+    assert lmm.varying_params.shape == (num_rfx, 2)
     assert lmm.ranef.shape == (num_rfx, 2)
 
     # Intercept & Residual
@@ -35,7 +35,7 @@ def test_lmm_basics(sleep):
     lmm = lmer("Reaction ~ 1 + (Days | Subject)", data=sleep)
     lmm.fit()
     # lmms store Blups and deviances as a polars dataframe with rfx level as the first column
-    assert lmm.fixef.shape == (num_rfx, 3)
+    assert lmm.varying_params.shape == (num_rfx, 3)
     assert lmm.ranef.shape == (num_rfx, 3)
     # Intercept, Slope, Correlation & Residual
     assert lmm.ranef_var.shape == (4, 3)
@@ -46,12 +46,12 @@ def test_lmm_basics(sleep):
     lmm.fit()
 
     # now we have a list of 2 dataframes
-    assert len(lmm.fixef.keys()) == 2
+    assert len(lmm.varying_params.keys()) == 2
     assert len(lmm.ranef.keys()) == 2
     # subID, intercept (varies), slope (fixed)
-    assert lmm.fixef["Subject"].shape == (num_rfx, 3)
+    assert lmm.varying_params["Subject"].shape == (num_rfx, 3)
     # dayID, intercept (varies), slope (fixed)
-    assert lmm.fixef["Days"].shape == (num_days, 3)
+    assert lmm.varying_params["Days"].shape == (num_days, 3)
     # subID, intercept deviance
     assert lmm.ranef["Subject"].shape == (num_rfx, 2)
     # dayID, intercept deviance
@@ -91,9 +91,9 @@ def test_lmm_conf_methods(sleep):
     lmm = lmer("Reaction ~ Days + (1 | Subject) + (1 | Days)", data=sleep)
     lmm.fit(conf_method="boot", nboot=100)
     assert lmm.result_boots.shape == (100, 5)
-    assert isinstance(lmm.fixef, dict)
+    assert isinstance(lmm.varying_params, dict)
     assert isinstance(lmm.ranef, dict)
-    assert len(lmm.fixef.keys()) == 2
+    assert len(lmm.varying_params.keys()) == 2
     assert len(lmm.ranef.keys()) == 2
 
     # Unsupported methods fail before calling R with a clear error
@@ -759,3 +759,13 @@ def test_convergence_message_is_readable(formula, cake):
         model.convergence_status
         == f"Convergence status: {status} (gradient: {gradient})"
     )
+
+
+def test_fixef_matches_lme4(sleep, r_table):
+    model = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit()
+    expected = r_table(
+        """f <- lme4::fixef(lme4::lmer(Reaction ~ Days + (Days | Subject), d))
+        data.frame(term = names(f), estimate = unname(f))""",
+        d=sleep,
+    )
+    assert_frame_equal(model.fixef, expected)

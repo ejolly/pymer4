@@ -120,8 +120,8 @@ def test_glmer_link_functions(titanic):
 
     # Should be the same
     assert np.allclose(
-        model_logit.fixef.select(cs.numeric()),
-        model_logit_explicit.fixef.select(cs.numeric()),
+        model_logit.varying_params.select(cs.numeric()),
+        model_logit_explicit.varying_params.select(cs.numeric()),
     )
 
     # Test probit link
@@ -132,7 +132,8 @@ def test_glmer_link_functions(titanic):
 
     # Should be different from logit
     assert not np.allclose(
-        model_logit.fixef.select(cs.numeric()), model_probit.fixef.select(cs.numeric())
+        model_logit.varying_params.select(cs.numeric()),
+        model_probit.varying_params.select(cs.numeric()),
     )
 
     # Test cloglog link
@@ -146,11 +147,12 @@ def test_glmer_link_functions(titanic):
 
     # Should be different from logit and probit
     assert not np.allclose(
-        model_logit.fixef.select(cs.numeric()), model_cloglog.fixef.select(cs.numeric())
+        model_logit.varying_params.select(cs.numeric()),
+        model_cloglog.varying_params.select(cs.numeric()),
     )
     assert not np.allclose(
-        model_probit.fixef.select(cs.numeric()),
-        model_cloglog.fixef.select(cs.numeric()),
+        model_probit.varying_params.select(cs.numeric()),
+        model_cloglog.varying_params.select(cs.numeric()),
     )
 
     # Test poisson with different links
@@ -166,8 +168,8 @@ def test_glmer_link_functions(titanic):
 
     # Default for poisson is log, so these should be the same
     assert np.allclose(
-        model_poisson.fixef.select(cs.numeric()),
-        model_poisson_log.fixef.select(cs.numeric()),
+        model_poisson.varying_params.select(cs.numeric()),
+        model_poisson_log.varying_params.select(cs.numeric()),
     )
 
     # Test poisson with identity link
@@ -181,8 +183,8 @@ def test_glmer_link_functions(titanic):
 
     # Should be different from log link
     assert not np.allclose(
-        model_poisson.fixef.select(cs.numeric()),
-        model_poisson_identity.fixef.select(cs.numeric()),
+        model_poisson.varying_params.select(cs.numeric()),
+        model_poisson_identity.varying_params.select(cs.numeric()),
     )
 
 

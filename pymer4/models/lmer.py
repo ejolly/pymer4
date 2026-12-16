@@ -65,16 +65,16 @@ class lmer(model):
         super().__init__(formula, data, **kwargs)
         self._r_func = lmer_
         self._summary_func = summary_lmm_table
-        self.fixef = None
+        self.varying_params = None
         self.ranef = None
         self.ranef_var = None
         self.convergence_status = None
         self._REML = self._init_kwargs.get("REML", True)
 
     @property
-    def varying_params(self):
-        """Each group's coefficients (BLUPs): fixed effects plus that group's random effects, from ``lme4::coef()``; alias for ``.fixef``"""
-        return self.fixef
+    def fixef(self):
+        """The fixed effects, as R's `lme4::fixef() <https://www.rdocumentation.org/packages/lme4/topics/fixef>`_ returns them; alias for ``.params``. Each group's coefficients are ``.varying_params``"""
+        return self.params
 
     @property
     def varying_offsets(self):
@@ -144,12 +144,12 @@ class lmer(model):
         if all(self.ranef_var[name].is_null().all() for name in intervals):
             self.ranef_var = self.ranef_var.drop(intervals)
         self.ranef = ranef(self.r_model)
-        self.fixef = coef(self.r_model)
+        self.varying_params = coef(self.r_model)
 
         # Ensure multiple rfx are returned as a dict
-        if isinstance(self.fixef, list):
+        if isinstance(self.varying_params, list):
             fixed_names, random_names = get_param_names(self.r_model)
-            self.fixef = dict(zip(random_names.keys(), self.fixef))
+            self.varying_params = dict(zip(random_names.keys(), self.varying_params))
             self.ranef = dict(zip(random_names.keys(), self.ranef))
 
     def _bootstrap(

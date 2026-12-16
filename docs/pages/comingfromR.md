@@ -184,11 +184,11 @@ model = lmer("Reaction ~ Days + (Days | Subject)", data=sleepstudy)
 # Print all-inclusive summary after fit
 model.fit(summary=True)
 
-# Params saved for you
+# Params saved for you; for lmer/glmer also .fixef, i.e. R's fixef(model)
 model.params
 
 # BLUPs: each group's coefficients, i.e. R's coef(model), not fixef(model)
-model.varying_params  # alias .fixef
+model.varying_params
 
 # Random effects, i.e. R's ranef(model)
 model.varying_offsets  # alias .ranef

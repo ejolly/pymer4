@@ -17,9 +17,9 @@ If you were using a version of `pymer4` older than `v0.9.X` you can refer to the
 | Fit a model | `.fit()` | same | 
 | ANOVA table | `.jointtest()` (alias `.anova()`) | `.anova()` | 
 | Marginal estimates & comparisons | `.emmeans()` / `.empredict()` | `.post_hoc()` | 
-| Parameter estimates | `.params`, `.result_fit` | `.coef` | 
+| Parameter estimates | `.params` (alias `.fixef` for LMMs/GLMMs, as R's `fixef()`), `.result_fit` | `.coef` | 
 | Fit statistics | `.diagnostics` (alias `.result_fit_stats`) | `.AIC`, `.BIC`, etc | 
-| Group coefficients (BLUPs) LMMs/GLMMs | `.varying_params` (alias `.fixef`) | `.fixef` | 
+| Group coefficients (BLUPs) LMMs/GLMMs | `.varying_params` | `.fixef` | 
 | Group random effects LMMs/GLMMs | `.varying_offsets` (alias `.ranef`) | `.ranef` | 
 | Random-effect SDs and correlations LMMs/GLMMs | `.varying_spread_corr` (alias `.ranef_var`) | `.ranef_var` | 
 | Use various statistical functions | `pymer4.tidystats` (R-based) | `pymer4.stats` (python-based) |
