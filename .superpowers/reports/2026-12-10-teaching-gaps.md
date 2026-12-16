@@ -4,27 +4,20 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 
 ## Before class
 
-- **Student install** (all notebooks). The class `pyproject.toml` and `README.md` still install bossanova with `uv` (`uv sync`, `uv run poe setup`). pymer4 also needs R and its packages, which `uv` can't install. The notebooks were run here with pymer4's pixi environment (`pixi run --manifest-path .../pymer4/pyproject.toml marimo ...`). **Unresolved.** Fix: switch the class repo to pixi, or to a conda-forge environment with `pymer4`, and rewrite the README setup steps. The plot helpers also need `matplotlib` and `scipy`, which come with seaborn and pymer4.
+- **Student install** (all notebooks). The class `pyproject.toml` and `README.md` still install bossanova with `uv` (`uv sync`, `uv run poe setup`). pymer4 also needs R and its packages, which `uv` can't install. The notebooks were run here with pymer4's pixi environment (`pixi run --manifest-path .../pymer4/pyproject.toml marimo ...`). **Unresolved; deferred (D7, 2026-12-15).** Fix: switch the class repo to pixi, or to a conda-forge environment with `pymer4`, and rewrite the README setup steps. The plot helpers also need `matplotlib` and `scipy`, which come with seaborn and pymer4.
 
 ## Missing features
 
-- **Plots** (07, 08, 03, 01). The notebooks define seaborn helpers of about 10 lines each:
-  - `plot_resid(model)` (07, 01): four residual panels from `.fitted`, `.resid`, `.hat`, `.std_resid` and `.cooksd` in `.data`, with `scipy.stats.norm` for the Q-Q panel;
-  - `plot_design(model)` (07, 08): the design matrix as a heatmap;
-  - `plot_vif(model)` (07, 01): VIF bars with lines at 5 and 10;
-  - `plot_explore(table, x, hue=None)` (03): an `.explore()` table as lines with 95% bands;
-  - `plot_resamples(model)` (01): histograms of `.result_boots`; seaborn's `displot` needs `common_bins=False`, since the terms' estimates are on different scales.
-
-  03's plots of one slope, and of one slope for each sex, became tables, since one number per line has nothing to draw. Fix: turn the helpers into model methods (`.plot_resid()`, `.plot_vif()`, `.plot_explore()`, ...) or a `pymer4.plots` module.
-- **Permutation inference** (01). 01 runs the shuffle loop itself: 500 refits of `lm`, then a join of the shuffled t values to `.result_fit` to count. At 12 ms per `lm` fit, 500 shuffles take about 6 seconds. Fix: a `conf_method="perm"` or a `.permute()` method; Eshin wants to look at R's `permuco` first.
-- **Cross-validated PRE per term** (05). 05 computes it with `skmer`, `cross_val_predict()` and a loop over models missing one predictor (tv 0.84, radio 0.70, newspaper -0.02). Fix: a helper that takes a formula and folds and returns the table.
-- **Weighted average marginal effects** (marginaleffects' `wts`). A model's `weights` change its fit, but every row counts equally in `.explore(how="ame")`. Passing `wts` through was tried and dropped (2026-12-14): `wts=TRUE` needs the model to name a weights column, but pymer4 gives R the weights as a vector. Passing the vector fails once marginaleffects copies the data for means or slopes at chosen values, and a column name fails for slopes within groups. Fix: send R the weights by column name when they come from a column, so the R model is `lm(..., weights = disp)` and R's `wts=TRUE` works in every case.
+- **Permutation inference** (01). 01 runs the shuffle loop itself: 500 refits of `lm`, then a join of the shuffled t values to `.result_fit` to count. At 12 ms per `lm` fit, 500 shuffles take about 6 seconds. Fix: a `conf_method="perm"` or a `.permute()` method; Eshin wants to look at R's `permuco` first. Deferred (D7).
+- **Cross-validated PRE per term** (05). 05 computes it with `skmer`, `cross_val_predict()` and a loop over models missing one predictor (tv 0.84, radio 0.70, newspaper -0.02). Fix: a helper that takes a formula and folds and returns the table. Deferred (D7).
+- **Weighted average marginal effects** (marginaleffects' `wts`). A model's `weights` change its fit, but every row counts equally in `.explore(how="ame")`. Passing `wts` through was tried and dropped (2026-12-14): `wts=TRUE` needs the model to name a weights column, but pymer4 gives R the weights as a vector. Passing the vector fails once marginaleffects copies the data for means or slopes at chosen values, and a column name fails for slopes within groups. Fix: send R the weights by column name when they come from a column, so the R model is `lm(..., weights = disp)` and R's `wts=TRUE` works in every case. Deferred (D7).
 
 ## Sharp edges
 
-- **Column names differ between MEM and AME tables** (03): `lower_CL`/`upper_CL` and `t_ratio` from emmeans for `lm`; `asymp_LCL`/`asymp_UCL` and `z_ratio` for `glm` and for any `how="ame"`; means are `emmean`, or `prob` for a logistic model. Code that reads the tables, like 03's `plot_explore()`, has to handle each. Contrast labels differ too: emmeans writes `cyl8 - cyl6`, marginaleffects `8 - 6`. Now documented under "Labels and columns" in `.explore()`; renaming would hide R's names.
+- **`skmer` matches `X` columns to predictors by position** (05). With `X` in a different order from the formula's predictors, predictions are silently wrong. Fix: check `X`'s column names against the formula; a separate API change, deferred (D7). Part 2 adds a sentence near 05's skmer cell.
+- **Column names differ between MEM and AME tables** (03): `lower_CL`/`upper_CL` and `t_ratio` from emmeans for `lm`; `asymp_LCL`/`asymp_UCL` and `z_ratio` for `glm` and for any `how="ame"`; means are `emmean`, or `prob` for a logistic model. Code that reads the tables has to handle each; `.plot_explore()` does. Contrast labels differ too: emmeans writes `cyl8 - cyl6`, marginaleffects `8 - 6`. Now documented under "Labels and columns" in `.explore()`; renaming would hide R's names.
 - **`by` means different things in `.emmeans()` and `.emtrends()`, deliberately.** In `.emmeans("cyl", by="am")`, `by` is R's `by`: groups kept apart, with `contrasts` comparing cyl inside each am. In `.emtrends("wt", by="cyl")`, `by` is R's `specs`: the groups whose slopes are compared, which reads naturally. So `.emtrends()` cannot pass R's `by`, and slope differences across a second factor go through `.explore("wt ~ cyl + am[1 - 0]")`. Eshin chose to keep this (2026-12-14) over a `.emtrends(var, marginal_var, by)` signature; both docstrings say it.
-- **`.vif()` needs at least two terms** (08). 08 compared the VIFs of sum and polynomial coding for `Balance ~ Ethnicity`, one term. It now shows the correlation between the design matrix's columns instead (sum 0.63, polynomial 0.18, treatment -0.58). This is R's rule, and the `.vif()` docstring already says so.
+- **`.vif()` needs at least two terms** (08). 08 compared the VIFs of sum and polynomial coding for `Balance ~ Ethnicity`, one term. This is R's rule, and the `.vif()` docstring says so. `.plot_vif()` on a one-term model now draws the correlations between the design matrix's columns (from R's `cor()`) without the VIF panel, so 08 can show sum (0.63), polynomial (0.18) and treatment (-0.58) coding with it.
 - **Silent mistakes, which come from R:** a misspelled predictor in `at`, or a misspelled argument to `.emmeans()`, is ignored. The `.emmeans()`, `.emtrends()` and `.empredict()` docstrings now say so; checking would mean second-guessing R.
 - **Nesting:** with `at=` on a `factor()` term, R doesn't find factors nested within the kept levels, as it does for a declared factor, so the means can differ (documented in `.emmeans()`).
 - **`factor()` of decimals of 100,000 or more** gives a `KeyError` with `how="ame"`.
@@ -35,6 +28,22 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 
 - **04, step 3** says the temperature slopes are "near-zero" in the maximal and additive models. Their SD is about 0.04 per degree, roughly 2 degrees of breakage angle across the 50° range: small next to the intercept SD (6-7) but not zero. The comparison (p = .62) is what actually says to drop them.
 - **challenge** had no cell importing `marimo as mo`, so every text cell failed; the setup cell now imports it.
+
+## Fixed after porting: plotting and names (pymer4 `46667b2`..`8d77fbe`, 2026-12-15)
+
+- **Plots** (07, 08, 03, 01, 04). The notebooks' seaborn helpers became model methods, each returning a seaborn `FacetGrid` and calling a function in `pymer4.plots` that takes the table:
+  - `.plot_resid()` replaces `plot_resid(model)`: R's own residual plots (`plot.lm()` for `lm`/`glm`, lme4's for `lmer`/`glmer`), with R's labelled rows;
+  - `.plot_design()` replaces `plot_design(model)`: each column coloured by value ÷ its largest |value|, term brackets and factor codings over the columns, 20 evenly spaced rows labelled with their `.data` row (`max_rows=None` for all), formula, N and group counts in the title;
+  - `.plot_vif()` replaces `plot_vif(model)`: VIF bars with lines at 5 (orange) and 10 (red), beside the correlations between design-matrix columns;
+  - `.plot_explore()` replaces `plot_explore(table, x, hue)`: takes an `.explore()` formula or the last table, handles MEM and AME columns, draws numbers R returns as factors as a line, and ratios on a log axis with a line at 1;
+  - `.plot_boots()` replaces `plot_resamples(model)`: one histogram per statistic with its own bins, two to a row;
+  - new: `.plot_fit()` (forest plot; `exponentiate=True` for odds ratios) and `lmer.plot_varying()` (caterpillar plot of offsets or, with `which="params"`, coefficients, one panel per group and term, two to a row; reference lines only for terms with a fixed effect, which fixed a crash on 04's `dummy()` model).
+
+  03's one-slope plots can come back with `.plot_explore()`, which draws a single estimate as one labelled point. Part 2 of `.superpowers/plans/2026-12-15-class-notebooks-plotting.md` swaps the helpers for the methods.
+- **Convergence message** (04): non-converged `lmer` fits print `Convergence status: FALSE (gradient: NA)` instead of R's raw object.
+- **`compare()` names the models** (D4): its first columns, `model` (1, 2, ... as `pretty=True` numbers them) and `formula`, follow R's row order, so students no longer match rows by `npar`.
+- **`.jointtest()` column `term`** (D5), as in every other table, instead of R's `model term`.
+- **`lmer.fixef` is R's `fixef()`** (D6): an alias of `.params`. Each group's coefficients are `.varying_params` only. A breaking change, noted in "What's New".
 
 ## Fixed after porting (pymer4 `3b91c26`, the follow-up, group 2 and faster fitting)
 
