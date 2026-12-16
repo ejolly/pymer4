@@ -488,3 +488,24 @@ def test_cor_matches_r(mtcars, r_table):
     )
     assert out["term"].to_list() == columns
     assert_frame_equal(out.drop("term"), expected)
+
+
+def test_design_terms_matches_r(mtcars, r_table):
+    formula = "mpg ~ factor(cyl) * wt + hp"
+    out = ts.design_terms(formula, mtcars)
+    expected = r_table(
+        f"""mm <- model.matrix({formula}, d)
+        labels <- c("(Intercept)", attr(terms({formula}), "term.labels"))
+        data.frame(column = colnames(mm), term = labels[attr(mm, "assign") + 1])""",
+        d=mtcars,
+    )
+    assert_frame_equal(out, expected)
+
+
+def test_design_rows_matches_r(sleep_missing, r_table):
+    out = ts.design_rows("Reaction ~ Days + (1 | Subject)", sleep_missing)
+    expected = r_table(
+        "match(rownames(model.matrix(Reaction ~ Days, d)), rownames(d)) - 1",
+        d=sleep_missing,
+    )
+    np.testing.assert_array_equal(out, expected["value"])

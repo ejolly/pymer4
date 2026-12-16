@@ -405,9 +405,8 @@ def test_plot_explore_unknown_column(titanic):
 def _heatmap_values(ax):
     """Cell values of the heatmap on ``ax``, row by row"""
     mesh = [c for c in ax.collections if isinstance(c, QuadMesh)][0]
-    values = mesh.get_array()
-    rows = len(ax.get_yticklabels())
-    return np.asarray(values).reshape(rows, -1)
+    rows, columns = np.array(mesh.get_coordinates().shape[:2]) - 1
+    return np.asarray(mesh.get_array()).reshape(rows, columns)
 
 
 def test_plot_vif_draws_vif_and_correlations(credit):
@@ -442,3 +441,35 @@ def test_plot_boots_wraps_at_two():
     grid = plots.boots(draws)
     assert grid.axes.size == 4
     assert len({ax.get_position().y0 for ax in grid.axes.flat}) == 2
+
+
+def _bracket_labels(ax):
+    """Text of every term label drawn above the heatmap on ``ax``"""
+    return [text.get_text() for text in ax.texts]
+
+
+def test_plot_design_draws_scaled_sample(mtcars):
+    model = lm("mpg ~ factor(cyl) * wt + hp", data=mtcars)
+    grid = model.plot_design()
+    X = model.design_matrix
+    scaled = X.select(col(c) / col(c).abs().max() for c in X.columns)
+    rows = [int(label.get_text()) for label in grid.ax.get_yticklabels()]
+    assert len(rows) == 20
+    np.testing.assert_allclose(_heatmap_values(grid.ax), scaled[rows].to_numpy())
+    # wt, hp and (Intercept) name their own column, so only these are labelled
+    assert _bracket_labels(grid.ax) == [
+        "factor(cyl): contr.treatment",
+        "factor(cyl):wt",
+    ]
+    assert "N = 32" in grid.ax.get_title()
+    every_row = model.plot_design(max_rows=None)
+    assert _heatmap_values(every_row.ax).shape == (32, X.width)
+
+
+def test_plot_design_labels_codings_and_groups(poker, sleep):
+    model = lm("balance ~ hand * skill", data=poker)
+    model.set_contrasts({"hand": "contr.sum"})
+    assert "hand: contr.sum" in _bracket_labels(model.plot_design().ax)
+    mixed = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit()
+    groups = ts.ngrps(mixed.r_model)
+    assert f"Subject: {groups['Subject']}" in mixed.plot_design().ax.get_title()

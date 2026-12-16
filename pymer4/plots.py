@@ -507,27 +507,106 @@ def vif(
     return grid
 
 
-def design(table, interval_kws=None, ref_kws=None, **kwargs):
-    """Heatmap of a design matrix such as ``model.design_matrix``: one row per row R used, one column per term, R's values unscaled on one colour scale.
+def design(
+    table,
+    terms=None,
+    rows=None,
+    max_rows=20,
+    title=None,
+    interval_kws=None,
+    ref_kws=None,
+    **kwargs,
+):
+    """Heatmap of a design matrix such as ``model.design_matrix``: one column per design-matrix column, each coloured by its values divided by its largest absolute value, so 0/1 dummies and -1/0/1 contrast codes keep their values and every column is visible.
 
     Args:
-        table (DataFrame): one column per term
+        table (DataFrame): one column per design-matrix column, one row per observation
+        terms (DataFrame, optional): columns ``column`` and ``term``, as ``tidystats.design_terms()`` returns, and optionally ``coding``; draws each term's name, and its coding when there is one, over its columns
+        rows (array, optional): a label for each row of ``table``, e.g. ``tidystats.design_rows()``; defaults to 0, 1, 2, ...
+        max_rows (int | None, optional): draw this many evenly spaced rows; None draws every row. Evenly spaced rows can line up with a pattern that repeats in the data and make a column look constant. Defaults to 20
+        title (str, optional): title of the plot
         interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
         ref_kws (dict, optional): unused; accepted so every plot takes the same arguments
-        **kwargs: ``sns.FacetGrid`` arguments, or heatmap styles (``sns.heatmap``: ``cmap``, ``center``, ...)
+        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), or heatmap styles (``sns.heatmap``: ``cmap``, ``linewidths``, ...)
 
     Returns:
         FacetGrid: the plot
     """
-    grid, draw_kws, _, _ = _grid(table, interval_kws, ref_kws, **kwargs)
-
-    def heatmap(data, color=None, **kws):
-        # FacetGrid passes a color; heatmaps use a colour map instead
-        sns.heatmap(data, ax=plt.gca(), **{"yticklabels": False, **kws})
-
-    grid.map_dataframe(heatmap, **draw_kws)
-    grid.set_axis_labels("", "Row")
+    grid, draw_kws, _, _ = _grid(pl.DataFrame({"panel": ["design"]}), **kwargs)
+    ax = grid.ax
+    rows = np.arange(table.height) if rows is None else np.asarray(rows)
+    shown = np.arange(table.height)
+    if max_rows is not None and table.height > max_rows:
+        shown = np.unique(np.linspace(0, table.height - 1, max_rows, dtype=int))
+    largest = table.select(pl.all().abs().max()).row(0)
+    scaled = table.select(
+        pl.col(name) / (size if size else 1)
+        for name, size in zip(table.columns, largest)
+    )
+    matrix = scaled[shown].to_pandas()
+    matrix.index = rows[shown]
+    style = {
+        "cmap": "vlag",
+        "vmin": -1,
+        "vmax": 1,
+        "linewidths": 0.5,
+        "linecolor": "white",
+        "cbar_kws": {"label": "value ÷ column's largest |value|"},
+        # label every sampled row; seaborn thins labels of long tables
+        "yticklabels": True
+        if len(shown) < table.height or table.height <= 40
+        else "auto",
+        **draw_kws,
+    }
+    sns.heatmap(matrix, ax=ax, **style)
+    ax.tick_params(axis="x", labelrotation=45)
+    ax.tick_params(axis="y", labelrotation=0)
+    for label in ax.get_xticklabels():
+        label.set_horizontalalignment("right")
+    ax.set_ylabel("Row")
+    longest = _label_terms(ax, table.columns, terms) if terms is not None else 0
+    if title:
+        # clear the angled term labels
+        ax.set_title(title, pad=8 + 4 * longest)
     return grid
+
+
+def _label_terms(ax, columns, terms):
+    """Write each term's name, and coding if any, over its columns, with a bracket over terms that span several. A one-column term named like its column gets no label. Returns the length of the longest label"""
+    position = {name: i for i, name in enumerate(columns)}
+    above = ax.get_xaxis_transform()  # x in columns, y in axes fractions
+    coding = terms["coding"] if "coding" in terms.columns else [None] * terms.height
+    labelled = terms.with_columns(coding=pl.Series(list(coding), dtype=pl.String))
+    longest = 0
+    for (term,), group in labelled.group_by("term", maintain_order=True):
+        spots = [position[name] for name in group["column"]]
+        start, end = min(spots), max(spots) + 1
+        if end - start > 1:
+            ax.plot(
+                [start + 0.1, end - 0.1],
+                [1.02, 1.02],
+                transform=above,
+                clip_on=False,
+                color="0.4",
+                linewidth=1.5,
+            )
+        coding = group["coding"][0]
+        if coding is None and group["column"].to_list() == [term]:
+            continue
+        label = term if coding is None else f"{term}: {coding}"
+        longest = max(longest, len(label))
+        ax.text(
+            (start + end) / 2,
+            1.04,
+            label,
+            transform=above,
+            rotation=45,
+            rotation_mode="anchor",
+            ha="left",
+            va="bottom",
+            fontsize="small",
+        )
+    return longest
 
 
 def boots(table, interval_kws=None, ref_kws=None, **kwargs):

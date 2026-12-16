@@ -1,5 +1,12 @@
 from ..tidystats.broom import glance, augment, tidy_anova, fixed_effects
-from ..tidystats.stats import cor, design_matrix, model_matrix, dropped_rows
+from ..tidystats.stats import (
+    cor,
+    design_matrix,
+    design_rows,
+    design_terms,
+    dropped_rows,
+    model_matrix,
+)
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import (
     emmeans,
@@ -15,6 +22,7 @@ from ..tidystats.easystats import (
     check_collinearity,
 )
 from ..tidystats.plutils import join_on_common_cols
+from ..tidystats.lmerTest import ngrps
 from ..tidystats.residuals import residual_panels
 from ..tidystats.tables import anova_table
 from ..tidystats.declarations import (
@@ -29,6 +37,7 @@ from ..tidystats.declarations import (
 from ..tidystats.bridge import con2R
 from ..explore import explore_ame, explore_mem, parse_explore
 from ..rfuncs import get_summary
+import polars as pl
 from polars import DataFrame, Series, col
 from .rconsole import RConsole
 from .. import plots
@@ -1218,16 +1227,38 @@ class model(RConsole):
         columns = self.design_matrix.drop("(Intercept)", strict=False)
         return plots.vif(table, correlations=cor(columns), **kwargs)
 
-    def plot_design(self, **kwargs):
-        """Heatmap of ``.design_matrix``: one row per row R uses, one column per term, values unscaled (``plots.design()``). Available before ``.fit()``.
+    def plot_design(self, max_rows=20, **kwargs):
+        """Heatmap of ``.design_matrix`` (``plots.design()``): each column coloured by its values divided by its largest absolute value, so dummies and contrast codes keep their values; each term's name over its columns (``tidystats.design_terms()``), with the coding R uses for a factor, as ``.show_contrasts()`` prints it; rows labelled with their row in ``.data``; the formula and number of rows in the title, with lme4's group counts (``ngrps()``) for a fitted mixed model. Available before ``.fit()``.
 
         Args:
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...) and heatmap styles (``cmap``, ``center``, ...)
+            max_rows (int | None, optional): draw this many evenly spaced rows; None draws every row. Evenly spaced rows can line up with a pattern that repeats in the data, e.g. every 10th row of 10 days per subject is the same day, so a column can look constant when it is not; draw every row to check. Defaults to 20
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...) and heatmap styles (``cmap``, ``linewidths``, ...)
 
         Returns:
             FacetGrid: the plot
         """
-        return plots.design(self.design_matrix, **kwargs)
+        self._route_r_output()
+        table = self.design_matrix
+        formula, data = self._r_formula_and_data()
+        _, codings = self._factors_in_use()
+        terms = design_terms(formula, data).with_columns(
+            coding=pl.col("term").replace_strict(
+                {
+                    name: coding if isinstance(coding, str) else "custom"
+                    for name, coding in codings.items()
+                },
+                default=None,
+                return_dtype=pl.String,
+            )
+        )
+        rows = design_rows(formula, data, weights=self.weights)
+        title = f"{self.formula}\nN = {table.height}"
+        if self.fitted and self._is_mixed:
+            groups = ngrps(self.r_model)
+            title += "".join(f" · {name}: {n}" for name, n in groups.items())
+        return plots.design(
+            table, terms=terms, rows=rows, max_rows=max_rows, title=title, **kwargs
+        )
 
     def plot_boots(self, **kwargs):
         """Histograms of the bootstrap draws in ``.result_boots``, one panel per statistic (``plots.boots()``).

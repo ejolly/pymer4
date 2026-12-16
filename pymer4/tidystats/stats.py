@@ -13,6 +13,8 @@ __all__ = [
     "resid",
     "model_matrix",
     "design_matrix",
+    "design_terms",
+    "design_rows",
     "cor",
     "dropped_rows",
     "sigma",
@@ -129,6 +131,12 @@ def design_matrix(formula, data, weights=None):
     Returns:
         DataFrame: one row per observation a fit would use; columns named as in R, e.g. ``hand.L``
     """
+    matrix, _ = _r_design_matrix(formula, data, weights)
+    return _matrix_to_polars(matrix)
+
+
+def _r_design_matrix(formula, data, weights=None):
+    """R's design matrix behind ``design_matrix()``, ``design_terms()`` and ``design_rows()``, with its attributes and row names"""
     r_formula = ro.Formula(formula)
     frame = (
         lib_stats.model_frame(lib_lme4.subbars(r_formula), data=data)
@@ -137,9 +145,48 @@ def design_matrix(formula, data, weights=None):
             lib_lme4.subbars(r_formula), data=data, weights=weights
         )
     )
-    return _matrix_to_polars(
-        lib_stats.model_matrix(lib_lme4.nobars(r_formula), data=frame)
+    fixed = lib_lme4.nobars(r_formula)
+    matrix = lib_stats.model_matrix(fixed, data=frame)
+    return matrix, lib_stats.terms(fixed, data=frame)
+
+
+@ensure_r_input
+def design_terms(formula, data):
+    """The term each design-matrix column belongs to, from the ``assign`` attribute of R's `model.matrix() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_ and the term labels of `terms() <https://www.rdocumentation.org/packages/stats/topics/terms>`__, e.g. ``factor(cyl)6`` and ``factor(cyl)8`` to ``factor(cyl)``. Columns and formula are as in ``design_matrix()``.
+
+    Args:
+        formula (str): model formula, random-effect terms allowed
+        data (DataFrame): data with the formula's columns
+
+    Returns:
+        DataFrame: one row per design-matrix column, with columns ``column`` and ``term``; the intercept's term is ``(Intercept)``
+    """
+    matrix, terms = _r_design_matrix(formula, data)
+    labels = ["(Intercept)", *lib_base.attr(terms, "term.labels")]
+    assign = lib_base.attr(matrix, "assign")
+    return pl.DataFrame(
+        {
+            "column": list(lib_base.colnames(matrix)),
+            "term": [labels[i] for i in assign],
+        }
     )
+
+
+@ensure_r_input
+def design_rows(formula, data, weights=None):
+    """Rows of the data the design matrix of ``design_matrix()`` uses: the positions in ``data`` of the row names of R's `model.matrix() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_, which keeps every row except those with a missing value in a formula variable or weight.
+
+    Args:
+        formula (str): model formula, random-effect terms allowed
+        data (DataFrame): data with the formula's columns
+        weights (array, optional): observation weights. Defaults to None
+
+    Returns:
+        ndarray: 0-based row numbers, one per design-matrix row
+    """
+    matrix, _ = _r_design_matrix(formula, data, weights)
+    positions = lib_base.match(lib_base.rownames(matrix), lib_base.rownames(data))
+    return np.array(positions, dtype=int) - 1
 
 
 @ensure_r_input
