@@ -1243,7 +1243,9 @@ class model(RConsole):
         table = self.design_matrix
         formula, data = self._r_formula_and_data()
         _, codings = self._factors_in_use()
-        terms = design_terms(formula, data).with_columns(
+        # a fit can drop columns of a rank-deficient design; label the ones it kept
+        terms = design_terms(formula, data).filter(col("column").is_in(table.columns))
+        terms = terms.with_columns(
             coding=pl.col("term").replace_strict(
                 {
                     name: coding if isinstance(coding, str) else "custom"

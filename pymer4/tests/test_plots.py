@@ -473,3 +473,16 @@ def test_plot_design_labels_codings_and_groups(poker, sleep):
     mixed = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit()
     groups = ts.ngrps(mixed.r_model)
     assert f"Subject: {groups['Subject']}" in mixed.plot_design().ax.get_title()
+
+
+def test_plot_design_after_lme4_drops_columns(mtcars, r_table):
+    # cyl 8 has no cars with gear 4, so lme4 drops that interaction column
+    model = lmer("mpg ~ factor(cyl) * factor(gear) + (1 | carb)", data=mtcars).fit()
+    grid = model.plot_design()
+    expected = r_table(
+        """m <- lme4::lmer(mpg ~ factor(cyl) * factor(gear) + (1 | carb), d)
+        data.frame(column = colnames(lme4::getME(m, "X")))""",
+        d=mtcars,
+    )["column"]
+    shown = [label.get_text() for label in grid.ax.get_xticklabels()]
+    assert shown == expected.to_list()
