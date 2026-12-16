@@ -133,6 +133,23 @@ def test_plot_varying_draws_random_effects(which, effects, sleep):
         )
 
 
+def test_plot_varying_params_term_without_fixed_effect(cake):
+    # dummy(recipe, "B") varies by replicate but is not a fixed-effect term
+    model = lmer(
+        'angle ~ recipe * temperature + (1 + dummy(recipe, "B") + dummy(recipe, "C") || replicate)',
+        data=cake,
+    ).fit()
+    grid = model.plot_varying(which="params")
+    table = ts.random_effects(model, effects="ran_coefs")
+    fixed = dict(model.result_fit.select("term", "estimate").iter_rows())
+    for (group, term), ax in grid.axes_dict.items():
+        expected = table.filter(group=group, term=term).sort("estimate")["estimate"]
+        np.testing.assert_allclose(_points(ax)[:, 0], expected)
+        assert _vertical_lines(ax) == (
+            [pytest.approx(fixed[term])] if term in fixed else []
+        )
+
+
 METHODS = [
     (method, model_type)
     for method in [

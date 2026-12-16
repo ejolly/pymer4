@@ -160,7 +160,7 @@ def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
 
     Args:
         table (DataFrame): columns ``group``, ``level``, ``term``, ``estimate``, and optionally ``conf_low``, ``conf_high``
-        null (float | dict, optional): where to draw the reference line, or a dict of positions by term, e.g. each term's fixed effect for coefficients. Defaults to 0
+        null (float | dict, optional): where to draw the reference line, or a dict of positions by term, e.g. each term's fixed effect for coefficients; terms missing from the dict get no line. Defaults to 0
         interval_kws (dict, optional): style of the intervals (``ax.hlines``)
         ref_kws (dict, optional): style of the reference line
         **kwargs: ``sns.FacetGrid`` arguments, or point styles (``ax.scatter``)
@@ -182,8 +182,11 @@ def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
     )
 
     def reference(data, color=None, **kws):
-        position = null[data["term"].iloc[0]] if isinstance(null, dict) else null
-        plt.gca().axvline(position, **ref_kws)
+        term = data["term"].iloc[0]
+        if not isinstance(null, dict):
+            plt.gca().axvline(null, **ref_kws)
+        elif term in null:
+            plt.gca().axvline(null[term], **ref_kws)
 
     grid.map_dataframe(reference)
     grid.set_axis_labels("Estimate", "Level")
