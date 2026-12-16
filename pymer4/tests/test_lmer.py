@@ -395,6 +395,7 @@ def test_jointtest_kwargs_keep_satterthwaite(r_table, sleep_g):
         """,
         d=big,
     )
+    expected = expected.rename({"model term": "term"})
     assert_frame_equal(m.result_jointtest, expected, check_dtypes=False)
 
 

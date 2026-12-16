@@ -615,9 +615,9 @@ def anova_table(model, decimals=2):
         GT: great_tables ANOVA table
     """
     table = model.result_anova
-    # joint_tests() gives Type III tests. R's anova(), used with auto_ss_3=False,
-    # gives sequential tests except for lmer, and no p-values for glmer
-    is_type_3 = "model term" in table.columns
+    # joint_tests() gives Type III tests, with F_ratio. R's anova(), used with
+    # auto_ss_3=False, gives sequential tests except for lmer, and no p-values for glmer
+    is_type_3 = "F_ratio" in table.columns
     pcol = "p_value"
     if pcol not in table.columns:
         table = table.with_columns(pl.lit(None, pl.Float64).alias(pcol))

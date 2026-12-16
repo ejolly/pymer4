@@ -379,7 +379,7 @@ def test_unbalanced_anova(poker):
 
     # However order doesn't matter for type III SS
     assert np.allclose(
-        typ3[:, 1:].to_numpy(), typ3_flip.sort(by="model term")[:, 1:].to_numpy()
+        typ3[:, 1:].to_numpy(), typ3_flip.sort(by="term")[:, 1:].to_numpy()
     )
 
 
@@ -1388,3 +1388,14 @@ def test_refit_clears_boots_and_emmeans(mtcars):
     model.fit()
     assert model.result_boots is None
     assert model.result_emmeans is None
+
+
+def test_jointtest_columns(poker, r_table):
+    out = lm("balance ~ hand * skill", data=poker).jointtest()
+    expected = r_table(
+        """m <- lm(balance ~ hand * skill, d)
+        data.frame(term = emmeans::joint_tests(m)[["model term"]])""",
+        d=poker,
+    )
+    assert out.columns[0] == "term"
+    assert out["term"].to_list() == expected["term"].to_list()

@@ -696,12 +696,14 @@ class model(RConsole):
             anova_kwargs (dict): additional arguments to pass to `anova()`
 
         Returns:
-            DataFrame | GT: the ANOVA table, also stored in ``.result_anova`` and ``.result_jointtest``, or the formatted summary table if ``summary=True``
+            DataFrame | GT: the ANOVA table, one row per term with the term's name in column ``term`` (R's ``model term``), also stored in ``.result_anova`` and ``.result_jointtest``, or the formatted summary table if ``summary=True``
         """
         if not self.fitted:
             self.fit()
         if auto_ss_3:
-            self.result_anova = joint_tests(self.r_model, **jointtest_kwargs)
+            table = joint_tests(self.r_model, **jointtest_kwargs)
+            # R calls the column "model term"; every other pymer4 table says "term"
+            self.result_anova = table.rename({"model term": "term"})
         else:
             self.result_anova = tidy_anova(self.r_model, **anova_kwargs)
         if summary:
