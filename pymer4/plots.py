@@ -325,7 +325,7 @@ def explore(
 ):
     """Plot of an ``.explore()``, ``.emmeans()`` or ``.emtrends()`` table: each row's estimate and interval.
 
-    The estimate is the column before ``SE``, the interval ``lower_CL``/``upper_CL``, ``asymp_LCL``/``asymp_UCL`` or ``conf_low``/``conf_high``. The columns before the estimate describe each row: those whose values vary become ``x``, ``hue`` and ``col`` in table order unless set, and constant ones go in the title. A numeric ``x`` is drawn as a line with an interval band, anything else as points with error bars; a table with no varying column as one point. Contrast and slope tables get a reference line at the table's ``null`` value, or 0. Rows R could not estimate (missing estimate) are left out and named in the title.
+    The estimate is the column before ``SE``, the interval ``lower_CL``/``upper_CL``, ``asymp_LCL``/``asymp_UCL`` or ``conf_low``/``conf_high``. The columns before the estimate describe each row: those whose values vary become ``x``, ``hue`` and ``col`` in table order unless set, and constant ones go in the title. A numeric ``x`` is drawn as a line with an interval band, also when R returns its numbers as a factor (as emmeans does in odds-ratio contrasts) and ``x`` is not in ``factors``; anything else as points with error bars; a table with no varying column as one point. Contrast and slope tables get a reference line at the table's ``null`` value, or 0. Rows R could not estimate (missing estimate) are left out and named in the title.
 
     Args:
         table (DataFrame): table to plot
@@ -345,6 +345,17 @@ def explore(
     """
     estimate, interval, chosen, title = _explore_layout(table, x, hue, col)
     x, hue, col = chosen["x"], chosen["hue"], chosen["col"]
+    if (
+        x is not None
+        and x not in (factors or set())
+        and not table[x].dtype.is_numeric()
+    ):
+        # R returns numbers as factors in some tables, e.g. age in emmeans'
+        # odds-ratio contrasts; a predictor the model doesn't use as a factor
+        # is still drawn as numbers
+        as_numbers = table[x].cast(pl.String).cast(pl.Float64, strict=False)
+        if as_numbers.null_count() == table[x].null_count():
+            table = table.with_columns(as_numbers.alias(x))
     is_line = (
         x is not None and table[x].dtype.is_numeric() and x not in (factors or set())
     )

@@ -290,6 +290,16 @@ def test_plot_explore_layout(model, spec, expected, titanic, credit, mtcars, pok
         assert _title(grid) == expected["title"]
 
 
+def test_plot_explore_numbers_r_returns_as_factor(titanic):
+    # emmeans returns age as a factor in odds-ratio contrasts
+    model = glm("survived ~ age * sex", data=titanic, family="binomial").fit()
+    table = model.explore("sex[male - female] ~ age[0, 40, 80]", how="mem")
+    grid = model.plot_explore()
+    line = [line for line in grid.ax.lines if len(set(line.get_ydata())) > 1][0]
+    np.testing.assert_allclose(line.get_xdata(), [0, 40, 80])
+    np.testing.assert_allclose(line.get_ydata(), table["odds_ratio"])
+
+
 def test_plot_explore_too_many_varying(penguins):
     model = lm(
         "body_mass_g ~ sex * species * flipper_length_mm * bill_length_mm",
