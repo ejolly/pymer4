@@ -267,7 +267,7 @@ def test_model_comparison(sleep):
     # Compare 3 models
     both = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     out4 = compare(intercept_only, slope_only, both)
-    assert out4.shape == (3, 8)
+    assert out4.shape == (3, 9)
 
     # Compare to OLS via LRT
     ols = lm("Reaction ~ Days", data=sleep)
@@ -590,6 +590,7 @@ def test_compare_refit_matches_r(r_table, sleep, small, big, refit, r_refit):
         """,
         d=sleep,
     )
+    out = out.drop("model")
     assert_frame_equal(
         out.cast(pl.Float64),
         expected.select(out.columns).cast(pl.Float64),
@@ -769,3 +770,18 @@ def test_fixef_matches_lme4(sleep, r_table):
         d=sleep,
     )
     assert_frame_equal(model.fixef, expected)
+
+
+def test_compare_names_models(sleep, r_table):
+    big = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
+    small = lmer("Reaction ~ 1 + (1 | Subject)", data=sleep)
+    out = compare(big, small)
+    order = r_table(
+        """big <- lme4::lmer(Reaction ~ Days + (Days | Subject), d)
+        small <- lme4::lmer(Reaction ~ 1 + (1 | Subject), d)
+        data.frame(name = rownames(anova(big, small, model.names = c("big", "small"))))""",
+        d=sleep,
+    )["name"]
+    formulas = {"big": big.formula, "small": small.formula}
+    assert out.columns[0] == "model"
+    assert out["model"].to_list() == [formulas[name] for name in order]

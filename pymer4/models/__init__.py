@@ -59,7 +59,7 @@ def compare(*models, pretty=False, test="auto", refit="auto"):
         refit (str | bool, optional): Whether lme4 refits REML fits of mixed models with ML before comparing them, passed to ``anova(refit=)``. ``"auto"`` (default) compares the REML fits when every model is a mixed model fit by REML and all share the same ``model.matrix()``, as when comparing random-effect structures. Otherwise it refits with ML. When ``"auto"`` compares the REML fits, a note says so in the first model's ``r_console`` and in the table's subtitle. ``True`` or ``False`` overrides ``"auto"`` and adds no note. Ignored when no model is mixed
 
     Returns:
-        result (polars.DataFrame or GreatTables): the model-comparison table
+        result (polars.DataFrame or GreatTables): the model-comparison table, one row per model in R's order; the DataFrame's first column, ``model``, holds each model's formula
 
     Raises:
         ValueError: if ``refit`` is not ``"auto"``, ``True`` or ``False``
@@ -116,4 +116,7 @@ def compare(*models, pretty=False, test="auto", refit="auto"):
         when(col(pcol).lt(0.0)).then(None).otherwise(col(pcol)).alias(pcol).cast(float)
     )
 
-    return compare_anova_table(out, *models, note=note) if pretty else out
+    if pretty:
+        return compare_anova_table(out, *models, note=note)
+    # models is in R's row order, which lme4 sorts by number of parameters
+    return out.insert_column(0, Series("model", [m.formula for m in models]))
