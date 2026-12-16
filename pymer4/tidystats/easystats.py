@@ -252,9 +252,11 @@ def is_converged(r_model):
         r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
-        tuple: Whether the model converged and the convergence message
+        tuple: Whether the model converged, and a message with that answer and the gradient R checked, e.g. ``Convergence status: FALSE (gradient: NA)``
     """
     convergence = insight.is_converged(r_model)
     did_converge = R2numpy(convergence).astype(bool)[0]
-    message = f"Convergence status\n: {str(convergence)}"
+    status = "TRUE" if did_converge else "FALSE"
+    gradient = lib_base.format(lib_base.attr(convergence, "gradient"), digits=3)[0]
+    message = f"Convergence status: {status} (gradient: {gradient})"
     return did_converge, message

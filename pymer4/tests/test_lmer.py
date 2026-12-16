@@ -739,3 +739,23 @@ def test_result_fit_matches_broom_mixed(sleep, r_table, conf_method):
 def test_lmer_unknown_conf_method(sleep, conf_method):
     with pytest.raises(ValueError, match="satterthwaite"):
         lmer("Reaction ~ Days + (1 | Subject)", data=sleep).fit(conf_method=conf_method)
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        "angle ~ recipe * temperature + (recipe + temperature | replicate)",  # gradient NA
+        "angle ~ recipe * temperature + (1 | replicate)",  # converges
+    ],
+)
+def test_convergence_message_is_readable(formula, cake):
+    import rpy2.robjects as ro
+
+    model = lmer(formula, data=cake).fit()
+    converged = ro.r("insight::is_converged")(model.r_model)
+    status = "TRUE" if converged[0] else "FALSE"
+    gradient = ro.r("function(x) format(attr(x, 'gradient'), digits = 3)")(converged)[0]
+    assert (
+        model.convergence_status
+        == f"Convergence status: {status} (gradient: {gradient})"
+    )
