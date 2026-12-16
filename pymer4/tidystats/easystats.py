@@ -246,10 +246,10 @@ def is_mixed_model(r_model):
 
 @ensure_r_input
 def is_converged(r_model):
-    """Check if a model is converged using the implementation in `insight::is_converged <https://easystats.github.io/insight/reference/is_converged.html>`_
+    """Check if a mixed model converged using the implementation in `insight::is_converged <https://easystats.github.io/insight/reference/is_converged.html>`_. insight checks only mixed models: it returns nothing usable for ``lm`` and no gradient for ``glm``.
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model): `lmer` or `glmer` model
 
     Returns:
         tuple: Whether the model converged, and a message with that answer and the gradient R checked, e.g. ``Convergence status: FALSE (gradient: NA)``

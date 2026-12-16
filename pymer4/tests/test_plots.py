@@ -486,3 +486,8 @@ def test_plot_design_after_lme4_drops_columns(mtcars, r_table):
     )["column"]
     shown = [label.get_text() for label in grid.ax.get_xticklabels()]
     assert shown == expected.to_list()
+
+
+def test_plot_vif_intercept_only_raises(mtcars):
+    with pytest.raises(ValueError, match="at least two terms"):
+        lm("mpg ~ 1", data=mtcars).fit().plot_vif()

@@ -1220,13 +1220,19 @@ class model(RConsole):
 
         Returns:
             FacetGrid: the plot
+
+        Raises:
+            ValueError: if the model has no terms besides the intercept, as ``.vif()`` does
         """
         self._route_r_output()
+        columns = self.design_matrix.drop("(Intercept)", strict=False)
         try:
             table = self.vif()
         except ValueError:
+            # with no columns besides the intercept there are no correlations either
+            if columns.width == 0:
+                raise
             table = None
-        columns = self.design_matrix.drop("(Intercept)", strict=False)
         return plots.vif(table, correlations=cor(columns), **kwargs)
 
     def plot_design(self, max_rows=20, **kwargs):
