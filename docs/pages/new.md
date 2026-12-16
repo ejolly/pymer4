@@ -96,6 +96,7 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - `glmer` summary tables leave out the residual error for `binomial` and `poisson` models, where lme4 always reports 1, and `glm` and `glmer` tables leave out the `df` column when every test is a z test
 - `.ranef_var` leaves out `conf_low` and `conf_high` when R gives no intervals, as after a default fit
 - a message R repeats within one method call appears once in `r_console`, such as lme4's convergence warning, which lmerTest's Satterthwaite refit emits a second time
+- `glmer` fits log lme4's warning "the hat matrix may not make sense for GLMMs" without printing it; it concerns the `.hat` column, which pymer4 does not use. `.show_logs()` shows it
 - pymer4 sets R's `warn` option to 1 when it is at R's default of 0, so R prints each warning as it occurs and the model whose call raised it logs it
 - `compare()` takes `refit` for mixed models; see [Migrating](#migrating-0-10) for the new default
 - `load_dataset()` adds lme4's `"cake"` dataset

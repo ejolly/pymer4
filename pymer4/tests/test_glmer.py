@@ -378,3 +378,11 @@ def test_glmer_unknown_conf_method(mtcars):
         glmer("am ~ wt + (1 | cyl)", data=mtcars, family="binomial").fit(
             conf_method="satterthwaite"
         )
+
+
+def test_glmer_fit_logs_hat_matrix_warning_without_printing(titanic, capsys):
+    # lme4 warns about the .hat column augment() adds to every glmer fit
+    model = glmer("survived ~ fare + (1 | pclass)", family="binomial", data=titanic)
+    model.fit()
+    assert any("hat matrix may not make sense" in m for m in model.r_console)
+    assert "hat matrix" not in capsys.readouterr().out

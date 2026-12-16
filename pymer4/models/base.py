@@ -100,10 +100,15 @@ def requires_fit(func):
     return wrapper
 
 
+# R messages that stay in r_console but are not printed: lme4 warns on every glmer
+# fit about the .hat column broom.mixed::augment() adds, which pymer4 does not use
+UNPRINTED_R_MESSAGES = ("the hat matrix may not make sense for GLMMs",)
+
+
 def enable_logging(func=None, *, keep_log=False):
     """Handles the verbose argument for model methods that print to the R console.
 
-    Sends R's console output to this model (the rpy2 callbacks are global, so another model may hold them) and clears captured R messages, runs the method, then prints the newly captured messages unless the method was called with ``verbose=False``. ``verbose`` is passed on only to methods that accept it.
+    Sends R's console output to this model (the rpy2 callbacks are global, so another model may hold them) and clears captured R messages, runs the method, then prints the newly captured messages, except those in ``UNPRINTED_R_MESSAGES``, unless the method was called with ``verbose=False``. ``verbose`` is passed on only to methods that accept it.
 
     Use as ``@enable_logging``, or ``@enable_logging(keep_log=True)`` for methods that add to the log of the last fit instead of clearing it.
 
@@ -148,8 +153,13 @@ def enable_logging(func=None, *, keep_log=False):
             new_messages = self.r_console[n_before:]
         else:
             new_messages = self.r_console
-        if verbose and new_messages:
-            print("R messages: \n" + "\n".join(new_messages))
+        shown = [
+            message
+            for message in new_messages
+            if not any(text in message for text in UNPRINTED_R_MESSAGES)
+        ]
+        if verbose and shown:
+            print("R messages: \n" + "\n".join(shown))
         return result
 
     return wrapper
