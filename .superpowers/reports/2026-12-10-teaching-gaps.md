@@ -4,7 +4,8 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 
 ## Before class
 
-- **Student install** (all notebooks). The class `pyproject.toml` and `README.md` still install bossanova with `uv` (`uv sync`, `uv run poe setup`). pymer4 also needs R and its packages, which `uv` can't install. The notebooks were run here with pymer4's pixi environment (`pixi run --manifest-path .../pymer4/pyproject.toml marimo ...`). **Unresolved; deferred (D7, 2026-12-15).** Fix: switch the class repo to pixi, or to a conda-forge environment with `pymer4`, and rewrite the README setup steps.
+- **Student install.** Fixed (2026-12-15): the class `pyproject.toml` is a pixi workspace (conda-forge R, the R packages pymer4 wraps, rpy2) with pymer4 from its GitHub `0.10.0` branch; bossanova, uv, `uv.lock`, the poe tasks and the Jupyter kernel setup are gone. README: install pixi, `pixi install`; `pixi run update` pulls the latest pymer4. `update-assignment.sh` keeps the instructor's `pixi.lock` when the merge conflicts on it, then runs `pixi update pymer4`. The lock pins pymer4 `8cb7a44` (pushed 2026-12-15); push and `pixi run update` again after later pymer4 changes. `update-assignment.sh` needs the `gh` CLI, which nothing installs.
+- **Rendered snapshots** (class repo `562af09`). marimo saves `__marimo__/<name>.ipynb` with outputs whenever a notebook is open in `marimo edit`, and git tracks them (16 MB so far; every plot change adds a new copy to history). Random draws are seeded (02-polars, 03-seaborn, 05-sampling; 03-seaborn's `group_by` keeps its order), so outputs repeat run to run. Still open: `previous-weeks/01-python-fundamentals` can't be exported because its `for ...` exercise placeholder is a syntax error, and the early-week snapshots show errors from blank exercise cells.
 
 ## Missing features
 
@@ -18,25 +19,25 @@ Found while porting the w26 notebooks to pymer4 0.10.0 (plan `.superpowers/plans
 - **Column names differ between MEM and AME tables** (03): `lower_CL`/`upper_CL` and `t_ratio` from emmeans for `lm`; `asymp_LCL`/`asymp_UCL` and `z_ratio` for `glm` and for any `how="ame"`; means are `emmean`, or `prob` for a logistic model. Code that reads the tables has to handle each; `.plot_explore()` does. Contrast labels differ too: emmeans writes `cyl8 - cyl6`, marginaleffects `8 - 6`. Now documented under "Labels and columns" in `.explore()`; renaming would hide R's names.
 - **`by` means different things in `.emmeans()` and `.emtrends()`, deliberately.** In `.emmeans("cyl", by="am")`, `by` is R's `by`: groups kept apart, with `contrasts` comparing cyl inside each am. In `.emtrends("wt", by="cyl")`, `by` is R's `specs`: the groups whose slopes are compared, which reads naturally. So `.emtrends()` cannot pass R's `by`, and slope differences across a second factor go through `.explore("wt ~ cyl + am[1 - 0]")`. Eshin chose to keep this (2026-12-14) over a `.emtrends(var, marginal_var, by)` signature; both docstrings say it.
 - **`.vif()` needs at least two terms** (08). 08 compared the VIFs of sum and polynomial coding for `Balance ~ Ethnicity`, one term. This is R's rule, and the `.vif()` docstring says so. `.plot_vif()` on a one-term model now draws the correlations between the design matrix's columns (from R's `cor()`) without the VIF panel, so 08 can show sum (0.63), polynomial (0.18) and treatment (-0.58) coding with it.
+- **`.plot_design()` samples 20 evenly spaced rows**, which can miss a factor level or alias with a repeating design (sleep's 10-day cycle at `max_rows=10` shows only Day 9). Eshin chose to keep the sampling and document it. 08's credit data misses every African American row at 20, so its heatmaps pass `max_rows=30`.
 - **Silent mistakes, which come from R:** a misspelled predictor in `at`, or a misspelled argument to `.emmeans()`, is ignored. The `.emmeans()`, `.emtrends()` and `.empredict()` docstrings now say so; checking would mean second-guessing R.
 - **Nesting:** with `at=` on a `factor()` term, R doesn't find factors nested within the kept levels, as it does for a declared factor, so the means can differ (documented in `.emmeans()`).
 - **`factor()` of decimals of 100,000 or more** gives a `KeyError` with `how="ame"`.
 - **Column names:** `y ~ . - group` raises the reserved-name error though `group` is excluded. Means and conditions of columns named `response`, `df`, `newdata`, `conf_low`, `std_error` or `p_value` fail with R's errors under `how="ame"`.
 - **Inputs that fail as R or earlier versions did:** `y ~ . + (1|g)` in `.explore()`; tuples or polars Series in `at=`; `at=` on `cut()` terms; quoted levels inside `factor()` in a formula.
 
-## Notebook text to look over later
-
-- **challenge** had no cell importing `marimo as mo`, so every text cell failed; the setup cell now imports it.
-
 ## Fixed in the notebooks (class repo, 2026-12-15)
 
 - Every notebook uses the plot methods; the helper cells and their "`pymer4` doesn't draw plots yet" text are gone. New plots: 07 `m5.plot_explore()`; 08's "Your turn" hint; 02's slopes by species and sex, the three-way prediction plot and `Income ~ Student`; 03's OLS predictions outside 0-1, age slopes by sex, the probability difference and MEM odds ratios by age; 04's `plot_varying()` both ways and `temperature ~ recipe`.
 - The text next to each plot describes R's panels, the VIF lines and the scaled design heatmap.
 - **04, step 3** no longer calls the temperature slopes "near-zero": their SD is about 0.04 per degree, about 2 angle units across 50°, and the case for dropping them is the singular, non-converged fits and correlations near ±1. `m_cake_add` is said not to converge; "repeated measures ANOVA" now says temperature is a linear trend; "Partial Pooling" is now "No Pooling"; simpson has 11 rows.
+- 08's heatmaps show 30 rows so African American rows appear; its sum-coded columns are named (`Ethnicity1` African American, `Ethnicity2` Asian).
+- The challenge's setup cell imports `marimo as mo`; before, every text cell failed.
 - 08's jointtest text is correct: `anova()`/`aov()` are sequential (Type I) under any coding; Type III needs `car::Anova(type=3)` with sum or polynomial coding.
 - 02 explains the estimate column and t vs z intervals; 02, 03, 04 and the challenge explain emmeans' "involvement in interactions" note. 03 says MEM and AME differ in their intervals (t vs z), not their estimates.
 - 05's Ridge-best uses RidgeCV's alpha; the challenge's leftover solution code, wrong deadline, "cat experiment" and `compare()` ordering claim are gone.
 - 07, 08 and 04 read data from paths built with `mo.notebook_dir()`, so they run from any folder.
+- Commits: class repo `562af09` (snapshot config and before-edit snapshots) and `ae07346` (edits and snapshots); a fresh review checked every number in the new text against R's output.
 
 ## Fixed after porting: plotting and names (pymer4 `46667b2`..`8d77fbe`, 2026-12-15)
 
