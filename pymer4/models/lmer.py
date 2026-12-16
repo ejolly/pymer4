@@ -479,14 +479,24 @@ class lmer(model):
         return super().simulate(nsim, re_form=re_form, **kwargs)
 
     @requires_fit
-    def plot_ranef(self, **kwargs):
-        """Caterpillar plot of each level's random effects with confidence intervals from ``tidystats.random_effects()``: one panel per grouping factor and term, levels sorted by estimate, with a line at 0 (``plots.ranef()``).
+    def plot_varying(self, which="offsets", **kwargs):
+        """Caterpillar plot of each group's random effects (``plots.varying()`` of ``tidystats.random_effects()``): one panel per grouping factor and term, levels sorted by estimate.
 
         Args:
+            which (str, optional): ``"offsets"`` for each group's deviation from the fixed effects (``.varying_offsets``), with R's confidence intervals and a line at 0; ``"params"`` for each group's coefficients (``.varying_params``), with a line at the term's fixed effect. R gives no intervals for coefficients, so they are drawn as points. Defaults to "offsets"
             **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
 
         Returns:
             FacetGrid: the plot
+
+        Raises:
+            ValueError: if ``which`` is not ``"offsets"`` or ``"params"``
         """
+        if which not in ("offsets", "params"):
+            raise ValueError(f"which must be 'offsets' or 'params', not {which!r}")
         self._route_r_output()
-        return plots.ranef(random_effects(self), **kwargs)
+        if which == "offsets":
+            return plots.varying(random_effects(self), **kwargs)
+        fixed = dict(zip(self.result_fit["term"], self.result_fit["estimate"]))
+        table = random_effects(self, effects="ran_coefs")
+        return plots.varying(table, null=fixed, **kwargs)

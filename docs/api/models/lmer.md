@@ -80,7 +80,7 @@ Plots of the tables R computed, drawn with seaborn; see the [plotting tutorial](
 .. autofunction:: pymer4.models.base.model.plot_fit
 .. autofunction:: pymer4.models.base.model.plot_resid
 .. autofunction:: pymer4.models.base.model.plot_explore
-.. autofunction:: pymer4.models.lmer.lmer.plot_ranef
+.. autofunction:: pymer4.models.lmer.lmer.plot_varying
 .. autofunction:: pymer4.models.base.model.plot_vif
 .. autofunction:: pymer4.models.base.model.plot_design
 .. autofunction:: pymer4.models.base.model.plot_boots

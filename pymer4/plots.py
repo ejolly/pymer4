@@ -16,7 +16,7 @@ import numpy as np
 import polars as pl
 import seaborn as sns
 
-__all__ = ["fit", "ranef", "resid", "explore", "vif", "design", "boots"]
+__all__ = ["fit", "varying", "resid", "explore", "vif", "design", "boots"]
 
 # Size of each facet
 GRID_DEFAULTS = {"height": 4, "aspect": 1.3}
@@ -72,8 +72,10 @@ def _forest(data, label, interval_kws, null=0, top_down=True, color=COLOR, **kwa
     position = np.arange(len(data))
     if top_down:
         position = position[::-1]
-    low = data["conf_low"].to_numpy(dtype=float)
-    high = data["conf_high"].to_numpy(dtype=float)
+    # tables without intervals, e.g. random_effects(effects="ran_coefs"), draw points only
+    missing = np.full(len(data), np.nan)
+    low = data["conf_low"].to_numpy(dtype=float) if "conf_low" in data else missing
+    high = data["conf_high"].to_numpy(dtype=float) if "conf_high" in data else missing
     low_out, high_out = _unbounded(low, high, ax.get_xscale() == "log")
     if low_out.any() or high_out.any():
         shown = np.concatenate(
@@ -151,11 +153,12 @@ def fit(table, null=0, log_scale=False, interval_kws=None, ref_kws=None, **kwarg
     return grid
 
 
-def ranef(table, interval_kws=None, ref_kws=None, **kwargs):
-    """Caterpillar plot of random effects such as ``tidystats.random_effects()``: one panel per grouping factor and term, levels sorted by estimate, each with its interval, and a line at 0.
+def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
+    """Caterpillar plot of each level's random effects, such as ``tidystats.random_effects()``: one panel per grouping factor and term, levels sorted by estimate, each with its interval when the table has one, and a reference line.
 
     Args:
-        table (DataFrame): columns ``group``, ``level``, ``term``, ``estimate``, ``conf_low``, ``conf_high``
+        table (DataFrame): columns ``group``, ``level``, ``term``, ``estimate``, and optionally ``conf_low``, ``conf_high``
+        null (float | dict, optional): where to draw the reference line, or a dict of positions by term, e.g. each term's fixed effect for coefficients. Defaults to 0
         interval_kws (dict, optional): style of the intervals (``ax.hlines``)
         ref_kws (dict, optional): style of the reference line
         **kwargs: ``sns.FacetGrid`` arguments, or point styles (``ax.scatter``)
@@ -171,7 +174,12 @@ def ranef(table, interval_kws=None, ref_kws=None, **kwargs):
     grid.map_dataframe(
         _forest, label="level", interval_kws=interval_kws, top_down=False, **draw_kws
     )
-    grid.refline(x=0, **ref_kws)
+
+    def reference(data, color=None, **kws):
+        position = null[data["term"].iloc[0]] if isinstance(null, dict) else null
+        plt.gca().axvline(position, **ref_kws)
+
+    grid.map_dataframe(reference)
     grid.set_axis_labels("Estimate", "Level")
     return grid
 

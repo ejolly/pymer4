@@ -5,6 +5,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import polars as pl  # noqa: E402
+from polars.testing import assert_frame_equal  # noqa: E402
 import pytest  # noqa: E402
 import rpy2.robjects as ro  # noqa: E402
 import seaborn as sns  # noqa: E402
@@ -115,13 +116,20 @@ def test_plot_fit_unbounded_interval():
     assert ax.get_title() == "Interval unbounded: (Intercept), wt"
 
 
-def test_plot_ranef_draws_random_effects(sleep):
+@pytest.mark.parametrize(
+    "which, effects", [("offsets", "ran_vals"), ("params", "ran_coefs")]
+)
+def test_plot_varying_draws_random_effects(which, effects, sleep):
     model = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit()
-    grid = model.plot_ranef()
-    table = ts.random_effects(model)
+    grid = model.plot_varying(which=which)
+    table = ts.random_effects(model, effects=effects)
     for (group, term), ax in grid.axes_dict.items():
         expected = table.filter(group=group, term=term).sort("estimate")["estimate"]
         np.testing.assert_allclose(_points(ax)[:, 0], expected)
+        fixed = model.result_fit.filter(term=term)["estimate"].item()
+        assert _vertical_lines(ax) == pytest.approx(
+            [0 if which == "offsets" else fixed]
+        )
 
 
 METHODS = [
@@ -130,12 +138,12 @@ METHODS = [
         "plot_fit",
         "plot_vif",
         "plot_design",
-        "plot_ranef",
+        "plot_varying",
         "plot_explore",
         "plot_resid",
     ]
     for model_type in ["lm", "glm", "lmer", "glmer"]
-    if not (method == "plot_ranef" and model_type in ["lm", "glm"])
+    if not (method == "plot_varying" and model_type in ["lm", "glm"])
 ] + [
     pytest.param("plot_boots", t, marks=pytest.mark.slow)
     for t in ["lm", "glm", "lmer", "glmer"]
@@ -289,3 +297,12 @@ def test_plot_resid_draws_residual_panels(mtcars):
         labels = points["label"].drop_nulls().to_list()
         annotations = [t.get_text() for t in ax.texts if isinstance(t, Annotation)]
         assert sorted(annotations) == sorted(labels)
+
+
+def test_plot_explore_runs_formula(titanic):
+    model = glm("survived ~ age * sex", data=titanic, family="binomial").fit()
+    grid = model.plot_explore("sex", how="mem", height=3)
+    expected = model.explore("sex", how="mem")
+    assert_frame_equal(model.result_emmeans, expected)
+    np.testing.assert_allclose(np.sort(_drawn_y(grid.ax)), np.sort(expected["prob"]))
+    assert grid.figure.get_size_inches()[1] == pytest.approx(3)

@@ -349,14 +349,23 @@ def test_boot_lm_keeps_transform_values(r_table, mtcars):
     assert out["conf_high"].item() == pytest.approx(expected["conf_high"].item())
 
 
-def test_random_effects_matches_broom_mixed(sleep, r_table):
+@pytest.mark.parametrize(
+    "effects, r_args",
+    [
+        ("ran_vals", "effects = 'ran_vals', conf.int = TRUE"),
+        ("ran_coefs", "effects = 'ran_coefs'"),
+    ],
+)
+def test_random_effects_matches_broom_mixed(effects, r_args, sleep, r_table):
     model = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit()
     expected = r_table(
         "as.data.frame(broom.mixed::tidy(lme4::lmer(Reaction ~ Days + (Days | Subject), d), "
-        "effects = 'ran_vals', conf.int = TRUE))",
+        f"{r_args}))",
         d=sleep,
     )
-    assert_frame_equal(ts.random_effects(model), expected, check_dtypes=False)
+    assert_frame_equal(
+        ts.random_effects(model, effects=effects), expected, check_dtypes=False
+    )
 
 
 # Each case: the pymer4 model and the same model fit in R on data `d`
@@ -431,9 +440,9 @@ def test_residual_panels_lm_matches_r(case, mtcars, sleep_missing, r_table):
     check(layer("Scale-Location")["y"], "p3y")
     check(layer("Residuals vs Leverage")["x"], "p5x")
     check(layer("Residuals vs Leverage")["y"], "p5y")
-    assert layer("Residuals vs Fitted")["label"].to_list() == expected[
-        "label"
-    ].to_list()
+    assert (
+        layer("Residuals vs Fitted")["label"].to_list() == expected["label"].to_list()
+    )
 
 
 def test_residual_panels_mixed_matches_lme4(sleep, r_table):

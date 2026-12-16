@@ -159,16 +159,19 @@ def fixed_effects(model, conf_method=None, exponentiate=False):
 
 @ensure_py_output
 @ensure_r_input
-def random_effects(model):
-    """Random effects of each level with confidence intervals, from `broom.mixed::tidy(effects = "ran_vals", conf.int = TRUE) <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_.
+def random_effects(model, effects="ran_vals"):
+    """Each level's random effects, from `broom.mixed::tidy() <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_.
 
     Args:
         model (R model | pymer4 model): `lmer` or `glmer` model
+        effects (str, optional): ``"ran_vals"`` for each level's deviation from the fixed effects (``ranef()``, ``.varying_offsets``), with confidence intervals (``conf.int = TRUE``); ``"ran_coefs"`` for each level's coefficients, fixed effect plus deviation (``coef()``, ``.varying_params``), for which R gives no intervals. Defaults to "ran_vals"
 
     Returns:
-        DataFrame: one row per level and term, columns ``effect``, ``group``, ``level``, ``term``, ``estimate``, ``std_error``, ``conf_low``, ``conf_high``
+        DataFrame: one row per level and term, columns ``effect``, ``group``, ``level``, ``term``, ``estimate``, and for ``"ran_vals"`` ``std_error``, ``conf_low``, ``conf_high``
     """
-    return lib_broom_mixed.tidy_merMod(model, effects="ran_vals", conf_int=True)
+    if effects == "ran_vals":
+        return lib_broom_mixed.tidy_merMod(model, effects="ran_vals", conf_int=True)
+    return lib_broom_mixed.tidy_merMod(model, effects=effects)
 
 
 @ensure_py_output

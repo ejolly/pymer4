@@ -1155,24 +1155,32 @@ class model(RConsole):
         self._route_r_output()
         return plots.resid(residual_panels(self), **kwargs)
 
-    @requires_result("result_emmeans")
-    def plot_explore(self, x=None, hue=None, col=None, **kwargs):
-        """Plot the table of the last ``.explore()``, ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` call (``plots.explore()``): each row's estimate and interval, numeric ``x`` as a line with a band, categories and contrasts as points with error bars.
+    def plot_explore(self, formula=None, x=None, hue=None, col=None, **kwargs):
+        """Plot a ``.explore()`` table (``plots.explore()``): each row's estimate and interval, numeric ``x`` as a line with a band, categories and contrasts as points with error bars.
 
-        Columns whose values vary become ``x``, ``hue`` and ``col`` in the table's order (the explore formula's order), unless set by name; constant ones go in the title. Columns the model uses as factors (``factor(cyl)``, ``.set_factors()``) are drawn as categories.
+        With a ``formula``, runs ``.explore(formula)`` first, which stores its table as usual; without one, plots the table of the last ``.explore()``, ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` call. Columns whose values vary become ``x``, ``hue`` and ``col`` in the table's order (the explore formula's order), unless set by name; constant ones go in the title. Columns the model uses as factors (``factor(cyl)``, ``.set_factors()``) are drawn as categories.
 
         Args:
+            formula (str, optional): a ``.explore()`` formula, e.g. ``"x ~ group"``
             x (str, optional): column on the x axis
             hue (str, optional): column drawn in colours
             col (str, optional): column drawn in panels
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ``palette``, ...), point and line styles, ``interval_kws`` and ``ref_kws``
+            **kwargs: ``.explore()``'s ``how``, ``type``, ``p_adjust`` and ``weights``; otherwise ``sns.FacetGrid`` arguments (``height``, ``aspect``, ``palette``, ...), point and line styles, ``interval_kws`` and ``ref_kws``
 
         Returns:
             FacetGrid: the plot
 
         Raises:
-            ValueError: if more than three columns vary, or a varying column is not one of ``x``, ``hue`` or ``col``
+            ValueError: if there is no formula and no earlier ``.explore()`` result, if more than three columns vary, or if a varying column is not one of ``x``, ``hue`` or ``col``
         """
+        if formula is not None:
+            explore_args = ("how", "type", "p_adjust", "weights")
+            explore_kws = {k: kwargs.pop(k) for k in explore_args if k in kwargs}
+            self.explore(formula, **explore_kws)
+        if self.result_emmeans is None:
+            raise ValueError(
+                "Pass a formula, e.g. .plot_explore('x ~ group'), or call .explore() first"
+            )
         self._route_r_output()
         return plots.explore(
             self.result_emmeans,
