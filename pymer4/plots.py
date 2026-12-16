@@ -29,6 +29,10 @@ BAND_KWS = {"alpha": 0.25, "linewidth": 0}
 INTERVAL_KWS = {"linewidth": 1.5}
 # Reference, zero and guide lines
 REF_KWS = {"color": "0.5", "linestyle": "--", "linewidth": 1}
+# VIF guide lines: moderate and severe collinearity
+VIF_LINES = {5: "tab:orange", 10: "tab:red"}
+VIF_PANEL = "VIF by term"
+CORRELATION_PANEL = "Correlation of design-matrix columns"
 
 _GRID_PARAMS = set(inspect.signature(sns.FacetGrid).parameters) - {"data"}
 
@@ -437,29 +441,63 @@ def explore(
     return grid
 
 
-def vif(table, interval_kws=None, ref_kws=None, **kwargs):
-    """Bar plot of variance inflation factors such as ``model.vif()``, with lines at 5 and 10.
+def vif(
+    table,
+    correlations=None,
+    heatmap_kws=None,
+    interval_kws=None,
+    ref_kws=None,
+    **kwargs,
+):
+    """Variance inflation factors such as ``model.vif()`` as bars with lines at 5 and 10, beside a heatmap of correlations such as ``tidystats.cor()`` of a design matrix.
 
     Args:
-        table (DataFrame): columns ``term`` and ``vif``
+        table (DataFrame | None): columns ``term`` and ``vif``; None draws the correlations alone
+        correlations (DataFrame, optional): column ``term``, then one column per term, as ``tidystats.cor()`` returns; None draws the VIFs alone
+        heatmap_kws (dict, optional): heatmap styles (``sns.heatmap``: ``cmap``, ``annot``, ...)
         interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
-        ref_kws (dict, optional): style of the lines at 5 and 10
+        ref_kws (dict, optional): style of the lines at 5 (orange) and 10 (red); a ``color`` here colours both
         **kwargs: ``sns.FacetGrid`` arguments, or bar styles (``ax.barh``)
 
     Returns:
-        FacetGrid: the plot
+        FacetGrid: the plot, one panel per table drawn, titled ``VIF_PANEL`` and ``CORRELATION_PANEL``
     """
-    grid, draw_kws, _, ref_kws = _grid(table, interval_kws, ref_kws, **kwargs)
-
-    def bars(data, color=COLOR, **kws):
-        position = np.arange(len(data))[::-1]
-        plt.gca().barh(position, data["vif"], color=color, **kws)
-        plt.gca().set_yticks(position, data["term"])
-
-    grid.map_dataframe(bars, **draw_kws)
-    grid.refline(x=5, **ref_kws)
-    grid.refline(x=10, **ref_kws)
-    grid.set_axis_labels("VIF", "")
+    panels = [
+        name
+        for name, data in [(VIF_PANEL, table), (CORRELATION_PANEL, correlations)]
+        if data is not None
+    ]
+    layout = {"col": "panel", "col_order": panels, "sharex": False, "sharey": False}
+    grid, draw_kws, _, _ = _grid(
+        pl.DataFrame({"panel": panels}), **{**layout, **kwargs}
+    )
+    grid.set_titles("{col_name}")
+    if table is not None:
+        ax = grid.axes_dict[VIF_PANEL]
+        position = np.arange(table.height)[::-1]
+        ax.barh(position, table["vif"], **{"color": COLOR, **draw_kws})
+        ax.set_yticks(position, table["term"])
+        for value, color in VIF_LINES.items():
+            ax.axvline(value, **{**REF_KWS, "color": color, **(ref_kws or {})})
+        ax.set_xlabel("VIF")
+    if correlations is not None:
+        ax = grid.axes_dict[CORRELATION_PANEL]
+        matrix = correlations.drop("term").to_pandas()
+        matrix.index = correlations["term"].to_list()
+        style = {
+            "cmap": "coolwarm",
+            "vmin": -1,
+            "vmax": 1,
+            "annot": True,
+            "fmt": ".2f",
+            "square": True,
+            "cbar_kws": {"label": "Pearson r"},
+            **(heatmap_kws or {}),
+        }
+        sns.heatmap(matrix, ax=ax, **style)
+        ax.tick_params(axis="x", labelrotation=45)
+        for label in ax.get_xticklabels():
+            label.set_horizontalalignment("right")
     return grid
 
 

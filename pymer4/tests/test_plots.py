@@ -10,7 +10,12 @@ from polars.testing import assert_frame_equal  # noqa: E402
 import pytest  # noqa: E402
 import rpy2.robjects as ro  # noqa: E402
 import seaborn as sns  # noqa: E402
-from matplotlib.collections import LineCollection, PathCollection, PolyCollection  # noqa: E402
+from matplotlib.collections import (  # noqa: E402
+    LineCollection,
+    PathCollection,
+    PolyCollection,
+    QuadMesh,
+)
 from matplotlib.colors import to_rgba  # noqa: E402
 from matplotlib.text import Annotation  # noqa: E402
 
@@ -391,3 +396,39 @@ def test_plot_explore_unknown_column(titanic):
     model = glm("survived ~ age * sex", data=titanic, family="binomial").fit()
     with pytest.raises(ValueError, match="'nope'.*age.*sex"):
         model.plot_explore("age[0, 40, 80] ~ sex", x="nope")
+
+
+def _heatmap_values(ax):
+    """Cell values of the heatmap on ``ax``, row by row"""
+    mesh = [c for c in ax.collections if isinstance(c, QuadMesh)][0]
+    values = mesh.get_array()
+    rows = len(ax.get_yticklabels())
+    return np.asarray(values).reshape(rows, -1)
+
+
+def test_plot_vif_draws_vif_and_correlations(credit):
+    model = lm("Balance ~ Income * Student + Ethnicity", data=credit).fit()
+    grid = model.plot_vif()
+    bars_ax = grid.axes_dict["VIF by term"]
+    bars = sorted(p.get_width() for p in bars_ax.patches)
+    np.testing.assert_allclose(bars, sorted(model.vif()["vif"]))
+    lines = {line.get_xdata()[0]: to_rgba(line.get_color()) for line in bars_ax.lines}
+    assert lines == {5: to_rgba("tab:orange"), 10: to_rgba("tab:red")}
+    correlations = ts.cor(model.design_matrix.drop("(Intercept)"))
+    heat_ax = grid.axes_dict["Correlation of design-matrix columns"]
+    np.testing.assert_allclose(
+        _heatmap_values(heat_ax), correlations.drop("term").to_numpy()
+    )
+    black = model.plot_vif(ref_kws={"color": "k"}).axes_dict["VIF by term"]
+    assert {to_rgba(line.get_color()) for line in black.lines} == {to_rgba("k")}
+
+
+def test_plot_vif_one_term_draws_correlations(credit):
+    model = lm("Balance ~ Ethnicity", data=credit).fit()
+    grid = model.plot_vif()
+    assert len(grid.axes.flat) == 1
+    correlations = ts.cor(model.design_matrix.drop("(Intercept)"))
+    np.testing.assert_allclose(
+        _heatmap_values(grid.ax), correlations.drop("term").to_numpy()
+    )
+

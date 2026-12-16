@@ -13,6 +13,7 @@ __all__ = [
     "resid",
     "model_matrix",
     "design_matrix",
+    "cor",
     "dropped_rows",
     "sigma",
     "boot_lm",
@@ -139,6 +140,21 @@ def design_matrix(formula, data, weights=None):
     return _matrix_to_polars(
         lib_stats.model_matrix(lib_lme4.nobars(r_formula), data=frame)
     )
+
+
+@ensure_r_input
+def cor(data):
+    """Correlation matrix of a table's columns with R's `stats::cor() <https://www.rdocumentation.org/packages/stats/topics/cor>`_ (Pearson).
+
+    Args:
+        data (DataFrame): numeric columns, e.g. a design matrix
+
+    Returns:
+        DataFrame: column ``term`` naming each row, then one column per input column; names as in R, e.g. ``Income:StudentYes``
+    """
+    r_matrix = lib_stats.cor(data)
+    out = _matrix_to_polars(r_matrix)
+    return out.insert_column(0, pl.Series("term", list(lib_base.rownames(r_matrix))))
 
 
 _r_dropped_rows = ro.r(

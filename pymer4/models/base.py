@@ -1,5 +1,5 @@
 from ..tidystats.broom import glance, augment, tidy_anova, fixed_effects
-from ..tidystats.stats import design_matrix, model_matrix, dropped_rows
+from ..tidystats.stats import cor, design_matrix, model_matrix, dropped_rows
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import (
     emmeans,
@@ -1200,18 +1200,23 @@ class model(RConsole):
 
     @requires_fit
     def plot_vif(self, **kwargs):
-        """Bar plot of each term's variance inflation factor from ``.vif()``, with lines at 5 and 10 (``plots.vif()``).
+        """Each term's variance inflation factor from ``.vif()`` as bars with lines at 5 and 10, beside a heatmap of the correlations between ``.design_matrix`` columns, intercept excluded, from R's ``cor()`` (``plots.vif()`` of ``tidystats.cor()``).
+
+        A model with one term has no VIF in R, so only the correlations are drawn. A factor term has one VIF but one design-matrix column per coefficient, so the heatmap shows which coefficients overlap.
 
         Args:
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), bar styles (``color``, ...) and ``ref_kws``
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), bar styles (``color``, ...), ``heatmap_kws`` (``cmap``, ``annot``, ...) and ``ref_kws``
 
         Returns:
             FacetGrid: the plot
-
-        Raises:
-            ValueError: if the model has fewer than two terms, as ``.vif()`` does
         """
-        return plots.vif(self.vif(), **kwargs)
+        self._route_r_output()
+        try:
+            table = self.vif()
+        except ValueError:
+            table = None
+        columns = self.design_matrix.drop("(Intercept)", strict=False)
+        return plots.vif(table, correlations=cor(columns), **kwargs)
 
     def plot_design(self, **kwargs):
         """Heatmap of ``.design_matrix``: one row per row R uses, one column per term, values unscaled (``plots.design()``). Available before ``.fit()``.

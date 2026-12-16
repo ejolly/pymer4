@@ -478,3 +478,13 @@ def test_residual_panels_mixed_matches_lme4(sleep, r_table):
         np.testing.assert_allclose(fitted["y"], expected["fy"], rtol=1e-6)
         np.testing.assert_allclose(qq["x"], expected["qx"], rtol=1e-10)
         np.testing.assert_allclose(qq["y"], expected["qy"], rtol=1e-6)
+
+
+def test_cor_matches_r(mtcars, r_table):
+    columns = ["mpg", "wt", "hp"]
+    out = ts.cor(mtcars.select(columns))
+    expected = r_table(
+        "as.data.frame(cor(mtcars[c('mpg', 'wt', 'hp')]))", mtcars=mtcars
+    )
+    assert out["term"].to_list() == columns
+    assert_frame_equal(out.drop("term"), expected)
