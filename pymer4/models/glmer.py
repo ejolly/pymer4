@@ -3,7 +3,6 @@ from .base import enable_logging, requires_fit
 from ..tidystats.lmerTest import glmer as glmer_
 from ..tidystats.tables import summary_glmm_table
 from polars import DataFrame
-from .. import plots
 from rpy2.robjects.packages import importr
 
 lib_stats = importr("stats")
@@ -127,10 +126,7 @@ class glmer(lmer):
         Returns:
             FacetGrid: the plot
         """
-        if not exponentiate:
-            return plots.fit(self.result_fit, **kwargs)
-        self._route_r_output()
-        return plots.fit(self._result_fit_odds(), null=1, log_scale=True, **kwargs)
+        return self._plot_fit_exponentiable(exponentiate, **kwargs)
 
     def predict(self, data: DataFrame, use_rfx=True, type_predict="response", **kwargs):
         """Make predictions using new data accounting for the link function.

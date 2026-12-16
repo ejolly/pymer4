@@ -1,7 +1,6 @@
 from .lm import lm
 from .base import requires_fit
 from polars import DataFrame
-from .. import plots
 from ..tidystats.stats import glm as glm_
 from ..tidystats.tables import summary_glm_table
 from rpy2.robjects.packages import importr
@@ -118,10 +117,7 @@ class glm(lm):
         Returns:
             FacetGrid: the plot
         """
-        if not exponentiate:
-            return plots.fit(self.result_fit, **kwargs)
-        self._route_r_output()
-        return plots.fit(self._result_fit_odds(), null=1, log_scale=True, **kwargs)
+        return self._plot_fit_exponentiable(exponentiate, **kwargs)
 
     def predict(self, data: DataFrame, type_predict="response", **kwargs):
         """Make predictions from the model accounting for the link function.

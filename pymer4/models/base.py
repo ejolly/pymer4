@@ -1130,6 +1130,13 @@ class model(RConsole):
         self.result_vif = out
         return out
 
+    def _plot_fit_exponentiable(self, exponentiate, **kwargs):
+        """``plot_fit()`` of ``glm`` and ``glmer``: ``.result_fit``, or with ``exponentiate`` the table ``.summary(exponentiate=True)`` shows, on a log axis with a line at 1"""
+        if not exponentiate:
+            return plots.fit(self.result_fit, **kwargs)
+        self._route_r_output()
+        return plots.fit(self._result_fit_odds(), null=1, log_scale=True, **kwargs)
+
     @requires_fit
     def plot_fit(self, **kwargs):
         """Forest plot of ``.result_fit``: each term's estimate and confidence interval, with a line at 0 (``plots.fit()``).

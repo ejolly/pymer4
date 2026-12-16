@@ -187,6 +187,10 @@ def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
 
     grid.map_dataframe(reference)
     grid.set_axis_labels("Estimate", "Level")
+    # a grouping factor without this term has nothing to show
+    for (row, column, _), subset in grid.facet_data():
+        if subset.empty:
+            grid.facet_axis(row, column).set_visible(False)
     return grid
 
 
@@ -283,6 +287,13 @@ def _explore_layout(table, x, hue, col):
     constant = [c for c in descriptors if c not in varying]
 
     chosen = {"x": x, "hue": hue, "col": col}
+    unknown = [
+        name for name in chosen.values() if name is not None and name not in descriptors
+    ]
+    if unknown:
+        raise ValueError(
+            f"{unknown[0]!r} is not a column describing the rows; choose x, hue and col from {descriptors}"
+        )
     remaining = [c for c in varying if c not in chosen.values()]
     for role in chosen:
         if chosen[role] is None and remaining:

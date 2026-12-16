@@ -330,3 +330,20 @@ def test_plot_explore_names_rows_r_cannot_estimate(mtcars):
         np.sort(_drawn_y(grid.ax)), np.sort(table["emmean"].drop_nulls())
     )
     assert _title(grid) == "Not estimable: cyl = 8, am = 1"
+
+
+def test_plot_varying_shows_only_estimated_panels(chickweight):
+    # Diet has only an intercept, so its Time panel has nothing to show
+    model = lmer("weight ~ Time + (Time | Chick) + (1 | Diet)", data=chickweight).fit()
+    grid = model.plot_varying()
+    estimated = set(
+        ts.random_effects(model).select("group", "term").unique().iter_rows()
+    )
+    shown = {key for key, ax in grid.axes_dict.items() if ax.get_visible()}
+    assert shown == estimated
+
+
+def test_plot_explore_unknown_column(titanic):
+    model = glm("survived ~ age * sex", data=titanic, family="binomial").fit()
+    with pytest.raises(ValueError, match="'nope'.*age.*sex"):
+        model.plot_explore("age[0, 40, 80] ~ sex", x="nope")
