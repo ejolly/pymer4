@@ -5,6 +5,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import polars as pl  # noqa: E402
+from polars import col  # noqa: E402
 from polars.testing import assert_frame_equal  # noqa: E402
 import pytest  # noqa: E402
 import rpy2.robjects as ro  # noqa: E402
@@ -174,11 +175,14 @@ def test_plot_kwargs_customize(mtcars):
             color="red",
             interval_kws={"color": "blue"},
             ref_kws={"color": "black"},
+            label="estimates",
+            zorder=5,
         )
     )
     assert tuple(grid.figure.get_size_inches()) == pytest.approx((4, 2))
     points = [c for c in grid.ax.collections if isinstance(c, PathCollection)][0]
     assert tuple(points.get_facecolor()[0]) == to_rgba("red")
+    assert (points.get_label(), points.get_zorder()) == ("estimates", 5)
     assert to_rgba(grid.ax.lines[0].get_color()) == to_rgba("black")
     intervals = [c for c in grid.ax.collections if isinstance(c, LineCollection)][0]
     assert tuple(intervals.get_color()[0]) == to_rgba("blue")
@@ -306,3 +310,23 @@ def test_plot_explore_runs_formula(titanic):
     assert_frame_equal(model.result_emmeans, expected)
     np.testing.assert_allclose(np.sort(_drawn_y(grid.ax)), np.sort(expected["prob"]))
     assert grid.figure.get_size_inches()[1] == pytest.approx(3)
+
+
+def test_plot_explore_one_level_hue(poker):
+    model = lm("balance ~ skill * hand * limit", data=poker).fit()
+    table = model.explore("skill ~ hand[bad] + limit")
+    grid = model.plot_explore(x="skill", hue="hand", col="limit")
+    drawn = np.concatenate([_drawn_y(ax) for ax in grid.axes.flat])
+    np.testing.assert_allclose(np.sort(drawn), np.sort(table["emmean"]))
+
+
+def test_plot_explore_names_rows_r_cannot_estimate(mtcars):
+    # no manual 8-cylinder cars, so R has no mean for cyl = 8, am = 1
+    data = mtcars.filter(~((col("cyl") == 8) & (col("am") == 1)))
+    model = lm("mpg ~ factor(cyl) * factor(am)", data=data).fit()
+    table = model.explore("cyl ~ am")
+    grid = model.plot_explore()
+    np.testing.assert_allclose(
+        np.sort(_drawn_y(grid.ax)), np.sort(table["emmean"].drop_nulls())
+    )
+    assert _title(grid) == "Not estimable: cyl = 8, am = 1"

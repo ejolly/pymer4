@@ -63,7 +63,9 @@ def _unbounded(low, high, log_scale):
     return low_out, np.isposinf(high)
 
 
-def _forest(data, label, interval_kws, null=0, top_down=True, color=COLOR, **kwargs):
+def _forest(
+    data, label_column, interval_kws, null=0, top_down=True, color=COLOR, **kwargs
+):
     """Draw one point and horizontal interval per row of ``data`` on the current axes, first row on top (``top_down``) or at the bottom.
 
     An interval end with no place on the axis (``_unbounded()``) is drawn to the edge of the axes, ending in an arrow.
@@ -106,8 +108,8 @@ def _forest(data, label, interval_kws, null=0, top_down=True, color=COLOR, **kwa
                     },
                 )
     ax.hlines(position, low, high, **{"color": color, **INTERVAL_KWS, **interval_kws})
-    ax.scatter(data["estimate"], position, color=color, zorder=3, **kwargs)
-    ax.set_yticks(position, data[label])
+    ax.scatter(data["estimate"], position, **{"color": color, "zorder": 3, **kwargs})
+    ax.set_yticks(position, data[label_column])
 
 
 def fit(table, null=0, log_scale=False, interval_kws=None, ref_kws=None, **kwargs):
@@ -134,7 +136,7 @@ def fit(table, null=0, log_scale=False, interval_kws=None, ref_kws=None, **kwarg
     if log_scale:
         grid.set(xscale="log")
     grid.map_dataframe(
-        _forest, label="term", interval_kws=interval_kws, null=null, **draw_kws
+        _forest, label_column="term", interval_kws=interval_kws, null=null, **draw_kws
     )
     grid.refline(x=null, **ref_kws)
     grid.set_axis_labels("Estimate", "")
@@ -172,7 +174,11 @@ def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
         table, interval_kws, ref_kws, **{**layout, **kwargs}
     )
     grid.map_dataframe(
-        _forest, label="level", interval_kws=interval_kws, top_down=False, **draw_kws
+        _forest,
+        label_column="level",
+        interval_kws=interval_kws,
+        top_down=False,
+        **draw_kws,
     )
 
     def reference(data, color=None, **kws):
@@ -305,7 +311,7 @@ def explore(
 ):
     """Plot of an ``.explore()``, ``.emmeans()`` or ``.emtrends()`` table: each row's estimate and interval.
 
-    The estimate is the column before ``SE``, the interval ``lower_CL``/``upper_CL``, ``asymp_LCL``/``asymp_UCL`` or ``conf_low``/``conf_high``. The columns before the estimate describe each row: those whose values vary become ``x``, ``hue`` and ``col`` in table order unless set, and constant ones go in the title. A numeric ``x`` is drawn as a line with an interval band, anything else as points with error bars; a table with no varying column as one point. Contrast and slope tables get a reference line at the table's ``null`` value, or 0.
+    The estimate is the column before ``SE``, the interval ``lower_CL``/``upper_CL``, ``asymp_LCL``/``asymp_UCL`` or ``conf_low``/``conf_high``. The columns before the estimate describe each row: those whose values vary become ``x``, ``hue`` and ``col`` in table order unless set, and constant ones go in the title. A numeric ``x`` is drawn as a line with an interval band, anything else as points with error bars; a table with no varying column as one point. Contrast and slope tables get a reference line at the table's ``null`` value, or 0. Rows R could not estimate (missing estimate) are left out and named in the title.
 
     Args:
         table (DataFrame): table to plot
@@ -334,6 +340,16 @@ def explore(
     x_column = x or "_label"
     x_order = table[x_column].unique(maintain_order=True).to_list()
     hue_order = table[hue].unique(maintain_order=True).to_list() if hue else [None]
+    # rows R could not estimate (missing estimate) are named in the title
+    not_estimable = table.filter(pl.col(estimate).is_null())
+    if len(not_estimable):
+        named = [c for c in (x, hue, col) if c is not None]
+        rows = "; ".join(
+            ", ".join(f"{c} = {row[c]}" for c in named)
+            for row in not_estimable.iter_rows(named=True)
+        )
+        title = "\n".join(t for t in [title, f"Not estimable: {rows}"] if t)
+        table = table.filter(pl.col(estimate).is_not_null())
     layout = {"hue": hue, "col": col, "hue_order": hue_order if hue else None}
     grid, draw_kws, interval_kws, ref_kws = _grid(
         table, interval_kws, ref_kws, **{**layout, **kwargs}
@@ -356,7 +372,7 @@ def explore(
         width = 0.4 if len(hue_order) > 1 else 0
         offset = (
             hue_order.index(data[hue].iloc[0]) / (len(hue_order) - 1) - 0.5
-            if hue
+            if len(hue_order) > 1
             else 0
         )
         position = [x_order.index(v) + offset * width for v in data[x_column]]
@@ -367,7 +383,7 @@ def explore(
                 data[interval[1]],
                 **{"color": color, **INTERVAL_KWS, **interval_kws},
             )
-        ax.scatter(position, data[estimate], color=color, zorder=3, **kws)
+        ax.scatter(position, data[estimate], **{"color": color, "zorder": 3, **kws})
         names = [str(v) for v in x_order]
         # long names such as contrasts would overlap
         long_names = max(len(n) for n in names) > 10
@@ -435,7 +451,7 @@ def design(table, interval_kws=None, ref_kws=None, **kwargs):
 
     def heatmap(data, color=None, **kws):
         # FacetGrid passes a color; heatmaps use a colour map instead
-        sns.heatmap(data, ax=plt.gca(), yticklabels=False, **kws)
+        sns.heatmap(data, ax=plt.gca(), **{"yticklabels": False, **kws})
 
     grid.map_dataframe(heatmap, **draw_kws)
     grid.set_axis_labels("", "Row")
