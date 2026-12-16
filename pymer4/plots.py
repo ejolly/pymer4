@@ -325,7 +325,7 @@ def explore(
 ):
     """Plot of an ``.explore()``, ``.emmeans()`` or ``.emtrends()`` table: each row's estimate and interval.
 
-    The estimate is the column before ``SE``, the interval ``lower_CL``/``upper_CL``, ``asymp_LCL``/``asymp_UCL`` or ``conf_low``/``conf_high``. The columns before the estimate describe each row: those whose values vary become ``x``, ``hue`` and ``col`` in table order unless set, and constant ones go in the title. A numeric ``x`` is drawn as a line with an interval band, also when R returns its numbers as a factor (as emmeans does in odds-ratio contrasts) and ``x`` is not in ``factors``; anything else as points with error bars; a table with no varying column as one point. Contrast and slope tables get a reference line at the table's ``null`` value, or 0. Rows R could not estimate (missing estimate) are left out and named in the title.
+    The estimate is the column before ``SE``, the interval ``lower_CL``/``upper_CL``, ``asymp_LCL``/``asymp_UCL`` or ``conf_low``/``conf_high``. The columns before the estimate describe each row: those whose values vary become ``x``, ``hue`` and ``col`` in table order unless set, and constant ones go in the title. A numeric ``x`` is drawn as a line with an interval band, also when R returns its numbers as a factor (as emmeans does in odds-ratio contrasts) and ``x`` is not in ``factors``; anything else as points with error bars; a table with no varying column as one point. Contrast and slope tables get a reference line at the table's ``null`` value, or 0. Ratios (``odds_ratio``, ``ratio``) are drawn on a log axis. Rows R could not estimate (missing estimate) are left out and named in the title.
 
     Args:
         table (DataFrame): table to plot
@@ -422,6 +422,9 @@ def explore(
     grid.map_dataframe(draw, **draw_kws)
     if hue:
         grid.add_legend()
+    # emmeans' ratios of means, e.g. odds ratios, are drawn on a log axis
+    if estimate in ("odds_ratio", "ratio"):
+        grid.set(yscale="log")
     if "contrast" in table.columns or estimate.endswith("_trend"):
         null = table["null"][0] if "null" in table.columns else 0
         grid.refline(y=null, **ref_kws)

@@ -47,6 +47,15 @@ def _intervals(ax):
     return np.array([[s[0][0], s[1][0]] for s in segments])
 
 
+def _horizontal_lines(ax):
+    """y of every two-point horizontal line on ``ax``, such as reference lines"""
+    return [
+        line.get_ydata()[0]
+        for line in ax.lines
+        if len(line.get_ydata()) == 2 and line.get_ydata()[0] == line.get_ydata()[1]
+    ]
+
+
 def _vertical_lines(ax):
     """x of every full-height vertical line on ``ax``"""
     return [
@@ -298,6 +307,14 @@ def test_plot_explore_numbers_r_returns_as_factor(titanic):
     line = [line for line in grid.ax.lines if len(set(line.get_ydata())) > 1][0]
     np.testing.assert_allclose(line.get_xdata(), [0, 40, 80])
     np.testing.assert_allclose(line.get_ydata(), table["odds_ratio"])
+
+
+def test_plot_explore_ratios_on_log_axis(titanic):
+    model = glm("survived ~ age * sex", data=titanic, family="binomial").fit()
+    table = model.explore("sex[male - female] ~ age[0, 40, 80]", how="mem")
+    grid = model.plot_explore()
+    assert grid.ax.get_yscale() == "log"
+    assert _horizontal_lines(grid.ax) == pytest.approx(table["null"].unique().to_list())
 
 
 def test_plot_explore_too_many_varying(penguins):
