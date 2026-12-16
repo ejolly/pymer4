@@ -56,8 +56,8 @@ Reaction times over 10 days of sleep deprivation, with an intercept and a slope 
 ::::{tab-set}
 :::{tab-item} Python
 ```python
-from pymer4 import load_dataset
-from pymer4.models import lmer, compare
+from pymer4 import load_dataset, compare
+from pymer4.models import lmer
 
 sleep = load_dataset("sleep")
 

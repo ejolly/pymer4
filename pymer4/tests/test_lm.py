@@ -1,5 +1,6 @@
 import numpy as np
-from pymer4.models import lm, glm, lmer, glmer, compare
+from pymer4.models import lm, glm, lmer, glmer
+from pymer4 import compare
 from pymer4.tidystats import emtrends
 from great_tables import GT
 import polars as pl

@@ -25,20 +25,19 @@ parts:
   - caption: API Reference
     maxdepth: 3
     chapters:
-      - file: api/models/index.md
-        sections:
-        - file: api/models/lm.md
-        - file: api/models/glm.md
-        - file: api/models/lmer.md
-        - file: api/models/glmer.md
-        - file: api/models/skmer.md
-      - file: api/tidystats.md
+      - file: api/compare.md
       - file: api/config.md
       - file: api/expressions.ipynb
       - file: api/io.md
       - file: api/plots.md
-      - file: api/simulation.md
       - file: api/rfuncs.md
+      - file: api/simulation.md
+      - file: api/tidystats.md
+      - file: api/models/lm.md
+      - file: api/models/glm.md
+      - file: api/models/lmer.md
+      - file: api/models/glmer.md
+      - file: api/models/skmer.md
 
   - caption: Developer Guide
     maxdepth: 1

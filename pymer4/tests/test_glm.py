@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
-from pymer4.models import lm, glm, glmer, compare
+from pymer4.models import lm, glm, glmer
+from pymer4 import compare
 from great_tables import GT
 from polars import DataFrame
 
@@ -133,3 +134,15 @@ def test_summary_text_rejects_exponentiate(titanic, model_class, formula):
     model.fit()
     with pytest.raises(ValueError, match="pretty=True"):
         model.summary(pretty=False, exponentiate=True)
+
+
+def test_compare_glm_default_test_is_rs(mtcars, r_table):
+    # R's anova() picks the test from the family: likelihood-ratio for binomial
+    small = glm("am ~ wt", family="binomial", data=mtcars)
+    large = glm("am ~ wt + hp", family="binomial", data=mtcars)
+    out = compare(small, large)
+    expected = r_table(
+        "as.data.frame(anova(glm(am ~ wt, binomial, d), glm(am ~ wt + hp, binomial, d)))",
+        d=mtcars,
+    )
+    assert out["Pr(>Chi)"][1] == pytest.approx(expected["Pr(>Chi)"][1])

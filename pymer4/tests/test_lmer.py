@@ -2,7 +2,8 @@ import re
 import polars as pl
 from polars.testing import assert_frame_equal
 import numpy as np
-from pymer4.models import lmer, lm, compare
+from pymer4.models import lmer, lm
+from pymer4 import compare
 from great_tables import GT
 from polars import col
 from pymer4 import load_dataset

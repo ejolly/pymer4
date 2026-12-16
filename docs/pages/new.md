@@ -16,7 +16,7 @@ Some code runs as before but gives different results. Read [Migrating from 0.9 t
 - columns `.fit()` adds to `.data` keep R's leading dot (`.fitted`, `.resid`, ...), and `.fitted` of `glm` and `glmer` is on the link scale
 - `.result_fit` comes from `broom::tidy()`; `conf_method` options changed
 - `.set_transforms()`, the `contrasts=` and `offset=` arguments, and `glm.fit(exponentiate=)` are removed
-- `compare()` returns a polars DataFrame
+- `compare()` moves to `pymer4` (`from pymer4 import compare`) and returns a polars DataFrame; for `glm` models R chooses the test, so binomial and poisson comparisons use likelihood-ratio tests instead of F tests
 
 ### New
 

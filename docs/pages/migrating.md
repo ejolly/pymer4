@@ -20,6 +20,7 @@ These run as before but return different numbers or a different kind of result.
 | `.vif()` with a factor | one row per level | one row per factor with its generalized VIF, as `car::vif()` reports | none |
 | `lmer.fit(conf_method="wald")` | t tests with residual df | lme4's normal intervals | `"satterthwaite"`, the default |
 | `.result_fit` of `glm` families tested with t (gaussian, Gamma, quasi), `glmer` families with a dispersion parameter, and aliased terms | `parameters::model_parameters()` | `broom::tidy()`: normal Wald intervals (`confint.default()`) for those `glm`; lme4's normal p-values without `df`, in `z_stat`, for those `glmer`; aliased terms kept as rows of missing values | none |
+| `compare()` of binomial or poisson `glm` models | F tests | likelihood-ratio tests, R's default for these families | `test="F"` for 0.9's tests |
 | `compare()` of REML mixed models with the same `model.matrix()` | compares ML refits | compares the REML fits (`refit="auto"`), and says so in the table's subtitle | `refit=True` |
 | bootstrapped `lm`, `glm` with `scale(x)`, `poly(x, 2)`, ... | each resample recomputed the transform | each resample keeps the original data's values, as `predict()` does | none |
 | `lm`, `glm` percentile bootstrap intervals | | shift slightly: `boot::boot.ci()` interpolates between order statistics | none |
@@ -61,6 +62,7 @@ These run as before but return different numbers or a different kind of result.
 | columns such as `cyl_L` and `C(g, contr_sum)1` in `.design_matrix` and group estimates | R's names: `cyl.L`, `C(g, contr.sum)1` |
 | `.anova()` column `model term` | `term` |
 | `.anova(auto_ss_3=False)`: R's column names, no term names | `broom::tidy()` format: `term`, then e.g. `df`, `sumsq`, `meansq`, `statistic`, `p_value` |
+| `from pymer4.models import compare` | `from pymer4 import compare` |
 | `compare()` returned a great_tables table | a polars DataFrame with `model` and `formula` first; `pretty=True` for the table |
 | `summary_glm_table(show_odds=)`, `summary_glmm_table(show_odds=)` | `exponentiate=` |
 | `tidystats.plutils.unmake_factors()` | removed |

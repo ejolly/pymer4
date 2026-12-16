@@ -47,7 +47,7 @@ For predictions on new data (`.predict()`, `.empredict()`, `.emmeans(at=...)`), 
 | Intervals: `.fit(conf_method=...)` | `"wald"` (default): normal intervals from R's `confint.default()`; `"profile"`: likelihood-profile intervals from `confint()`; `"boot"`: case-resampling bootstrap with [`boot::boot()`](https://www.rdocumentation.org/packages/boot/topics/boot) |
 | Scale | tables are on the link scale; `.summary(exponentiate=True)` shows odds ratios for a logit link and rate ratios for a log link |
 | Means, slopes and contrasts | `.explore()` averages over every row of the data (average marginal effects, from `marginaleffects`); `how="mem"`, `.emmeans()` and `.emtrends()` describe one typical case, from `emmeans`. All are on the response scale by default, e.g. probabilities |
-| Comparing models | `compare()`: tests with R's `anova()` |
+| Comparing models | `compare()`: R's `anova()`, with likelihood-ratio tests for binomial and poisson models and F tests for families with an estimated dispersion |
 
 ## Example
 
@@ -92,7 +92,7 @@ avg_slopes(model, variables = "fare")
 ## Tips
 
 - **Link and response scales.** `.params`, `.result_fit` and the `.fitted` column in `.data` are on the link scale, e.g. log-odds. `.predict()` returns the response scale, e.g. probabilities, unless you pass `type_predict="link"`.
-- **Comparing models.** `compare()` uses F tests by default; for binomial and poisson models pass `test="LRT"` for likelihood-ratio tests.
+- **Comparing models.** `compare()` lets R choose the test: likelihood-ratio tests for binomial and poisson models, F tests for families with an estimated dispersion (gaussian, Gamma, quasi). Pass `test=` to choose.
 - **Other links.** Pass `link`, e.g. `glm(..., family="binomial", link="probit")`; the coefficients are then on that link's scale.
 
 ---
