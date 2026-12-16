@@ -138,7 +138,8 @@ def test_plot_varying_draws_random_effects(which, effects, sleep):
     model = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit()
     grid = model.plot_varying(which=which)
     table = ts.random_effects(model, effects=effects)
-    for (group, term), ax in grid.axes_dict.items():
+    for group, term in table.select("group", "term").unique().iter_rows():
+        ax = grid.axes_dict[f"{group} | {term}"]
         expected = table.filter(group=group, term=term).sort("estimate")["estimate"]
         np.testing.assert_allclose(_points(ax)[:, 0], expected)
         fixed = model.result_fit.filter(term=term)["estimate"].item()
@@ -156,7 +157,8 @@ def test_plot_varying_params_term_without_fixed_effect(cake):
     grid = model.plot_varying(which="params")
     table = ts.random_effects(model, effects="ran_coefs")
     fixed = dict(model.result_fit.select("term", "estimate").iter_rows())
-    for (group, term), ax in grid.axes_dict.items():
+    for group, term in table.select("group", "term").unique().iter_rows():
+        ax = grid.axes_dict[f"{group} | {term}"]
         expected = table.filter(group=group, term=term).sort("estimate")["estimate"]
         np.testing.assert_allclose(_points(ax)[:, 0], expected)
         assert _vertical_lines(ax) == (
@@ -385,11 +387,13 @@ def test_plot_varying_shows_only_estimated_panels(chickweight):
     # Diet has only an intercept, so its Time panel has nothing to show
     model = lmer("weight ~ Time + (Time | Chick) + (1 | Diet)", data=chickweight).fit()
     grid = model.plot_varying()
-    estimated = set(
-        ts.random_effects(model).select("group", "term").unique().iter_rows()
-    )
-    shown = {key for key, ax in grid.axes_dict.items() if ax.get_visible()}
-    assert shown == estimated
+    estimated = {
+        f"{group} | {term}"
+        for group, term in ts.random_effects(model).select("group", "term").iter_rows()
+    }
+    assert set(grid.axes_dict) == estimated
+    # three panels wrap into two rows
+    assert len({ax.get_position().y0 for ax in grid.axes.flat}) == 2
 
 
 def test_plot_explore_unknown_column(titanic):
@@ -432,3 +436,9 @@ def test_plot_vif_one_term_draws_correlations(credit):
         _heatmap_values(grid.ax), correlations.drop("term").to_numpy()
     )
 
+
+def test_plot_boots_wraps_at_two():
+    draws = pl.DataFrame({name: np.arange(10.0) for name in "abcd"})
+    grid = plots.boots(draws)
+    assert grid.axes.size == 4
+    assert len({ax.get_position().y0 for ax in grid.axes.flat}) == 2

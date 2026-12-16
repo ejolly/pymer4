@@ -160,7 +160,7 @@ def fit(table, null=0, log_scale=False, interval_kws=None, ref_kws=None, **kwarg
 
 
 def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
-    """Caterpillar plot of each level's random effects, such as ``tidystats.random_effects()``: one panel per grouping factor and term, levels sorted by estimate, each with its interval when the table has one, and a reference line.
+    """Caterpillar plot of each level's random effects, such as ``tidystats.random_effects()``: one panel per grouping factor and term R estimated, titled ``"group | term"`` and two to a row, levels sorted by estimate, each with its interval when the table has one, and a reference line.
 
     Args:
         table (DataFrame): columns ``group``, ``level``, ``term``, ``estimate``, and optionally ``conf_low``, ``conf_high``
@@ -172,8 +172,17 @@ def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
     Returns:
         FacetGrid: the plot
     """
-    table = table.sort("group", "term", "estimate")
-    layout = {"row": "group", "col": "term", "sharex": False, "sharey": False}
+    table = table.sort("group", "term", "estimate").with_columns(
+        panel=pl.format("{} | {}", "group", "term")
+    )
+    order = table["panel"].unique(maintain_order=True).to_list()
+    layout = {
+        "col": "panel",
+        "col_order": order,
+        "col_wrap": min(len(order), 2),
+        "sharex": False,
+        "sharey": False,
+    }
     grid, draw_kws, interval_kws, ref_kws = _grid(
         table, interval_kws, ref_kws, **{**layout, **kwargs}
     )
@@ -193,11 +202,8 @@ def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
             plt.gca().axvline(null[term], **ref_kws)
 
     grid.map_dataframe(reference)
+    grid.set_titles("{col_name}")
     grid.set_axis_labels("Estimate", "Level")
-    # a grouping factor without this term has nothing to show
-    for (row, column, _), subset in grid.facet_data():
-        if subset.empty:
-            grid.facet_axis(row, column).set_visible(False)
     return grid
 
 
@@ -539,7 +545,7 @@ def boots(table, interval_kws=None, ref_kws=None, **kwargs):
     long = table.unpivot(variable_name="statistic", value_name="value")
     layout = {
         "col": "statistic",
-        "col_wrap": min(table.width, 4),
+        "col_wrap": min(table.width, 2),
         "sharex": False,
         "sharey": False,
     }
