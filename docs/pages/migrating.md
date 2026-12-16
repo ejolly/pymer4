@@ -38,7 +38,7 @@ These run as before but return different numbers or a different kind of result.
 | `lmer(..., contrasts=...)` and other models | `ValueError` | `.set_contrasts()`, or `C()` in the formula. `.emmeans(contrasts=...)` is unchanged |
 | `model(..., offset=array)` | `ValueError` | `offset(o)` in the formula, where `o` is a column of the data |
 | `conf_method="kenward"`, `"kr"`, `"normal"`, `"residual"`, `"ml1"` or `"betwithin"` | `ValueError` | `lm`: `"wald"`, `"boot"`; `glm`: `"wald"`, `"profile"`, `"boot"`; `lmer`: `"satterthwaite"`, `"wald"`, `"profile"`, `"boot"`; `glmer`: `"wald"`, `"profile"`, `"boot"` |
-| `.fit()` with `model_parameters()` options, e.g. robust SEs | `TypeError` | `tidystats.model_params(model.r_model, ...)` |
+| `.fit()` with `model_parameters()` options | `TypeError` | `tidystats.model_params(model.r_model, ...)` |
 | `glm.fit(exponentiate=True)`, `glmer.fit(exponentiate=True)` | `TypeError` | `.summary(exponentiate=True)`, `tidystats.fixed_effects(model, exponentiate=True)`, or `expressions.logit2odds()` on group estimates |
 | `compare(..., as_dataframe=...)` | `TypeError` | `compare()` returns a polars DataFrame; `pretty=True` returns the formatted table |
 | a formula call that discards a setting, e.g. `factor(g)` after `.set_contrasts({"g": "contr.sum"})` | `ValueError` | drop the call, or use `C()` |

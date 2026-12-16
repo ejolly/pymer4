@@ -76,5 +76,4 @@ scores = cross_val_score(lmm, X_with_group, y, cv=LeaveOneGroupOut(), groups=gro
    :members:
    :inherited-members: BaseEstimator, RegressorMixin
    :exclude-members: get_params, set_params, set_score_request
-   :autosummary:
 ```

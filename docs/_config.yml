@@ -31,7 +31,6 @@ sphinx:
   - 'sphinx.ext.autosummary'
   - 'sphinx.ext.napoleon'
   - 'sphinx.ext.viewcode'
-  - 'autodocsumm'
 
   config:
     add_function_parentheses: true
@@ -42,7 +41,7 @@ sphinx:
     viewcode_follow_imported_members: true
     templates_path: templates
     suppress_warnings: ["etoc.toctree"]
-    # list members by kind (methods, then attributes), matching autodocsumm's tables
+    # list members by kind: methods, then attributes
     autodoc_member_order: groupwise
     toc_object_entries_show_parents: hide
     # Replaces the theme options jupyter-book builds from html: and repository:, so the

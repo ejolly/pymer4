@@ -59,6 +59,8 @@ Single file/test: `pixi run pytest pymer4/tests/test_lmer.py::test_name`. Ad-hoc
 
 CI (`.github/workflows/pixi.yml`) runs lint → test-install → tests-all → docs-build → pip/conda builds on pushes/PRs to `main`. The docs build does not execute notebooks (`execute_notebooks: 'off'` in `docs/_config.yml`); it renders their saved outputs, so notebooks must be re-run (`pixi run docs-execute`) when the API they use changes.
 
+The docs' theme options (GitHub and issues buttons, repository URL and branch, search text, contents depth) live in `docs/_config.yml` under `sphinx: config: html_theme_options`. Jupyter Book replaces, rather than merges, the options it builds from `html:` and `repository:`, so set them there; keep the repository URL and branch in step with `repository:`.
+
 Add dependencies with `pixi add <pkg>` (conda-forge, incl. `r-*` packages) or `pixi add --feature dev <pkg>`. The conda recipe (`conda/meta.yaml`) reads its runtime requirements from `[tool.pixi.dependencies]`, so version bounds there also constrain what users get from conda. Required R packages are also listed in `pymer4/config.py:check_rlibs`.
 
 ## Architecture
