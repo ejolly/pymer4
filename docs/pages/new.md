@@ -4,123 +4,150 @@
 
 ## 0.10.0 (Dec '26)
 
+This release adds `.explore()` and `.emtrends()` for questions about a fitted model, plot methods for every model, and simulation. Transforms and factor codings now belong to R: write them in the formula or set them with `.set_factors()` and `.set_contrasts()`, and every term that uses the column follows them. Results come from R's `broom` and `easystats`, which makes fits faster and changes some numbers.
+
+### Breaking changes
+
+Some code runs as before but gives different results. Read [Migrating from 0.9 to 0.10](#migrating-0-10) before upgrading; it lists each change with what to do. The main ones:
+
+- `.emmeans("x")` of a continuous `x` returns the mean outcome, not the slope; use `.emtrends("x")`
+- `.fixef` is the fixed effects, as R's `fixef()` returns them; each group's coefficients are `.varying_params`
+- `.emmeans()` leaves the p-value adjustment to `emmeans` instead of always using Sidak
+- columns `.fit()` adds to `.data` keep R's leading dot (`.fitted`, `.resid`, ...), and `.fitted` of `glm` and `glmer` is on the link scale
+- `.result_fit` comes from `broom::tidy()`; `conf_method` options changed
+- `.set_transforms()`, the `contrasts=` and `offset=` arguments, and `glm.fit(exponentiate=)` are removed
+- `compare()` returns a polars DataFrame
+
 ### New
 
-- `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` return the model, so calls can be chained, e.g. `lm("mpg ~ cyl", data).set_factors("cyl").fit().params`. They previously returned `None`, so a notebook cell that ends in `.fit()` now shows the model. `.fit(summary=True)` still returns the summary table
-- `.jointtest()` and `.anova()` return the ANOVA table as a polars DataFrame, and still store it in `.result_anova`. `summary=True` still returns the formatted table
-- `.emtrends()` gives slopes of a continuous predictor, overall or for each level of a factor, with R's `emmeans::emtrends()`, e.g. `model.emtrends("x", by="group", contrasts="pairwise")`. Slopes are in the units of `y` by default, e.g. change in probability for a logistic model. `type="link"` gives them on the model's scale, e.g. log-odds, which is what `.emmeans("x")` gave before
+#### Exploring models
+
 - `.explore()` answers questions about a model written as short formulas, e.g. `model.explore("x ~ condition")` for the slope of `x` in each condition, or `model.explore("condition[A - B] ~ x[20, 50]")` for a difference between conditions at two values of `x`. It chooses between means and slopes for you. For `lm` and `lmer` it describes one typical case, with R's `emmeans`. For `glm` and `glmer` it averages over everyone in the data (average marginal effects), with R's `marginaleffects`; pass `how="mem"` or `how="ame"` to choose
-- `marginaleffects` is a new required R package. `conda` and `pixi` install it; if you installed `pymer4` with `pip`, run `install.packages("marginaleffects")` in R
-- `tidystats.avg_predictions()`, `avg_slopes()` and `p_adjust()` wrap `marginaleffects::avg_predictions()`, `marginaleffects::avg_slopes()` and `stats::p.adjust()`
+- `.emtrends()` gives slopes of a continuous predictor, overall or for each level of a factor, with R's `emmeans::emtrends()`, e.g. `model.emtrends("x", by="group", contrasts="pairwise")`. Slopes are in the units of `y` by default, e.g. change in probability for a logistic model; `type="link"` gives them on the model's scale, e.g. log-odds
 - `.emmeans()`, `.emtrends()` and `.explore()` take `weights`, which sets how levels of the other factors are averaged: `"equal"` (the default), `"proportional"` to how common each level is, or `"cells"`, how common it is within each group. With `.explore()` it needs `how="mem"`
 - `.emmeans()` and `.emtrends()` take `infer`, which chooses whether to show intervals and tests, e.g. `infer=True` adds p-values to means and slopes
-- `.summary(exponentiate=True)` on `glm` and `glmer` models shows estimates and intervals exponentiated by R's `broom::tidy(exponentiate = TRUE)`, e.g. odds ratios for logistic models. The SE column is left out, because R gives it on the link scale
-- `lm` and `glm` bootstrap confidence intervals come from R's `boot::boot.ci()`, and `conf_type` accepts `"perc"`, `"basic"`, `"norm"`, and `"bca"`
-- formulas with matrix-valued terms such as `scale(x)`, `poly(x, 2)`, and `splines::ns(x, 2)` now fit
-- `center()`, `standardize()`, `normalize()` and `rescale()` from R's [`datawizard`](https://easystats.github.io/datawizard/reference/index.html) are available in formulas, e.g. `lmer("y ~ center(x) + (center(x) | g)", data=data)`
-- `tidystats.boot()` bootstraps any model type: `tidystats.boot_lm()` (case resampling with `boot::boot()`) for `lm` and `glm`, `tidystats.bootMer()` for `lmer` and `glmer`
-- `.fit(conf_method="boot", seed=...)` seeds R's random number generator with `set.seed()` before bootstrapping, so intervals are reproducible
-- `tidystats.set_seed()` and `tidystats.ngrps()` wrap R's `set.seed()` and `lme4::ngrps()`
-- `tidystats.varcorr()`, `findbars()`, `get_predicted()`, `bootMer_ranef()`, `set_codings()` and `matrix_rank()` wrap `lme4::VarCorr()`, `reformulas::findbars()`, `insight::get_predicted()`, `lme4::bootMer()` over `lme4::ranef()`, `contrasts<-` and `qr()$rank`
-- `.jointtest()` computes the ANOVA table and stores it in `.result_jointtest`. `.summary_jointtest()` shows it as a formatted table. `.anova()`, `.result_anova` and `.summary_anova()` still work
-- new names for model results: `.diagnostics` (fit statistics), `.varying_params` (each group's coefficients), `.varying_offsets` (each group's random effects), `.varying_spread_corr` (random-effect SDs and correlations) and `.effects` (marginal estimates). The old names `.result_fit_stats`, `.ranef`, `.ranef_var` and `.result_emmeans` still work
-- `pymer4.simulation` simulates datasets from a design, for teaching and power analysis. See the [simulation tutorial](../tutorials/05_simulation.ipynb)
-- plots: `.plot_fit()` (estimates and intervals; `exponentiate=True` for odds ratios on a log axis), `.plot_resid()` (R's residual plots: `plot.lm()` for `lm`/`glm`, lme4's for `lmer`/`glmer`), `.plot_explore()` (a `.explore()` formula, or the last `.explore()`, `.emmeans()` or `.emtrends()` table), `.plot_varying()` (each group's offsets with intervals, or with `which="params"` its coefficients), `.plot_vif()` (VIFs beside the correlations between design-matrix columns; correlations only for a one-term model), `.plot_design()` (each column scaled by its largest absolute value, with term brackets, factor codings and `.data` row numbers) and `.plot_boots()`. Each returns a seaborn `FacetGrid` and calls a function in `pymer4.plots` that takes the table, so it also works on `tidystats` output. See the [plotting tutorial](../tutorials/07_plotting.ipynb)
-- `tidystats.random_effects()` wraps `broom.mixed::tidy(effects = "ran_vals", conf.int = TRUE)` (or `effects="ran_coefs"`), and `tidystats.residual_panels()` returns the points and lines of R's residual plots
-- `seaborn` is a new required dependency (`seaborn-base` and `matplotlib-base` from conda-forge)
+- `marginaleffects` is a new required R package. `conda` and `pixi` install it; if you installed `pymer4` with `pip`, run `install.packages("marginaleffects")` in R
 
-### Changes
+#### Plotting
 
-- `.jointtest()` and `.anova()` name the column of terms `term`, as every other pymer4 table does; R's `emmeans::joint_tests()` calls it `model term`, which `tidystats.joint_tests()` keeps
-- **`.fixef` is the fixed effects**, as R's `lme4::fixef()` returns them: an alias of `.params`. It used to hold each group's coefficients, R's `coef()`, which are now `.varying_params` only. Code that reads `.fixef` for group coefficients gets the fixed-effects table instead of an error, so change it to `.varying_params`
-- `.diagnostics` no longer repeats statistics that both R sources give: `r_squared`, `adj_r_squared` and `sigma` are gone; use `Sigma`, which every model type has, and `R2` and `R2_adjusted` where `performance` gives them (`lm`). Mixed models have `R2_marginal` and `R2_conditional`, and a binomial `glm` has `R2_Tjur`. A model with no residual degrees of freedom keeps `adj_r_squared` and `sigma`, since `performance` gives neither
-- `.result_fit` comes from R's `broom::tidy()` (`lm`, `glm`) and `broom.mixed::tidy()` (`lmer`, `glmer`) instead of `parameters::model_parameters()`, which makes every fit faster (`lm` about 4 times). `conf_method` takes: `lm` `"wald"` (R's `confint()`) or `"boot"`; `glm` `"wald"` (R's `confint.default()`), `"profile"` (R's `confint()`) or `"boot"`; `lmer` `"satterthwaite"`, `"wald"` or `"profile"` (lme4's `confint()`, with Satterthwaite tests) or `"boot"`; `glmer` `"wald"`, `"profile"` or `"boot"`. `"normal"`, `"residual"`, `"ml1"` and `"betwithin"` are gone, and `lmer`'s `"wald"` now means lme4's normal intervals, not a t test with residual df
-- numbers that change by following R: `glm` families tested with t (gaussian, Gamma, quasi) get Wald intervals from the normal distribution, as R's `confint.default()` gives them; `glmer` families with a dispersion parameter (e.g. Gamma) get lme4's normal p-values and intervals, without `df`, in a `z_stat` column; coefficients R cannot estimate (aliased terms) stay in `.result_fit` as rows of missing values
-- `.fit()` no longer passes extra arguments to `model_parameters()`; an unknown argument raises `TypeError`. For `model_parameters()`' options, such as robust standard errors, call `tidystats.model_params(model.r_model, ...)`
-- `.diagnostics` (`.result_fit_stats`) is computed when first read, so fits that never read it are faster. It raises a `ValueError` before the model is fit and after `.set_factors()`, `.unset_factors()` or `.set_contrasts()` until the next fit, instead of returning `None` or the previous fit's statistics
-- `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` clear `.result_boots` and `.result_emmeans`, so a plot or table never shows results from an earlier fit; refit with `conf_method="boot"` or call `.explore()` again
+Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.plots` that takes the table, so it also works on `tidystats` output. See the [plotting tutorial](../tutorials/07_plotting.ipynb).
+
+| Method | Draws |
+|---|---|
+| `.plot_fit()` | estimates and intervals; `exponentiate=True` for odds ratios on a log axis |
+| `.plot_resid()` | R's residual plots: `plot.lm()` for `lm` and `glm`, lme4's for `lmer` and `glmer` |
+| `.plot_explore()` | a `.explore()` formula, or the last `.explore()`, `.emmeans()` or `.emtrends()` table |
+| `.plot_varying()` | each group's offsets with intervals, or with `which="params"` its coefficients |
+| `.plot_vif()` | VIFs beside the correlations between design-matrix columns; correlations only for a one-term model |
+| `.plot_design()` | the design matrix, each column scaled by its largest absolute value, with term brackets, factor codings and `.data` row numbers |
+| `.plot_boots()` | histograms of the bootstrap draws, one panel per statistic |
+
+`seaborn` is a new required dependency (`seaborn-base` and `matplotlib-base` from conda-forge).
+
+#### Formulas and factors
+
+- formulas with matrix-valued terms such as `scale(x)`, `poly(x, 2)`, and `splines::ns(x, 2)` fit
+- `center()`, `standardize()`, `normalize()` and `rescale()` from R's [`datawizard`](https://easystats.github.io/datawizard/reference/index.html) work in formulas, e.g. `lmer("y ~ center(x) + (center(x) | g)", data=data)`. `.predict()` and the other methods take raw values, and R applies the training data's mean, SD or range
+- calls in a formula belong to R: `factor()`, `C()`, `relevel()`, `scale()` and any other call reach R as written and change only the term they are in. See the [factors & codings tutorial](../tutorials/06_factors_contrasts.ipynb)
 - `.design_matrix` is available before `.fit()`: R's `model.matrix()` of the formula and data, with the levels and codings set by `.set_factors()` and `.set_contrasts()`. `tidystats.design_matrix(formula, data)` does the same for any formula
-- Summary tables of mixed models show ICC and R² (marginal and conditional) when R gives them. `glmer` tables leave out the residual error for `binomial` and `poisson` models, where lme4 always reports 1, and `glm` and `glmer` tables leave out the `df` column when every test is a z test
-- `.ranef_var` and `.varying_spread_corr` leave out `conf_low` and `conf_high` when R gives no intervals, as after a default fit
-- **`.emmeans()` always gives means.** `.emmeans("x")` for a continuous `x` now returns the mean outcome at the average `x`. It previously returned the slope of `x`. Old code still runs without an error, so change it to `.emtrends("x")` where you want slopes. Factors not set with `.set_factors()`, such as string columns and `factor(cyl)`, also get means, where they previously got slopes or failed
-- `at={"cyl": [4, 6]}` now gives the right levels when the formula has `factor(cyl)`, in `.emmeans()`, `.emtrends()` and `.empredict()`. R's `emmeans` can round or drop those levels, and its `emtrends` returns wrong slopes for them
-- calls in a formula belong to R. `factor()`, `C()`, `relevel()`, `scale()` and any other call reach R as written and change only the term they are in. See the [factors & codings tutorial](../tutorials/06_factors_contrasts.ipynb)
-- `.set_factors()` and `.set_contrasts()` apply to every term that uses the column, including `lmer` and `glmer` random effects, which previously kept treatment coding. Fixed-effect estimates are unchanged, but `.ranef`, `.ranef_var` and `.varying_params` now report random-effect parameters in the requested coding
-- `.fit()` raises a `ValueError` if a call in the formula discards a setting, e.g. `factor(g)` after `.set_contrasts({"g": "contr.sum"})`
+
+#### Results and tables
+
+- `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` return the model, so calls can be chained, e.g. `lm("mpg ~ cyl", data).set_factors("cyl").fit().params`. A notebook cell that ends in `.fit()` now shows the model. `.fit(summary=True)` still returns the summary table
+- `.jointtest()` computes the ANOVA table, returns it as a polars DataFrame, and stores it in `.result_jointtest`. `.summary_jointtest()` shows it as a formatted table. `.anova()`, `.result_anova` and `.summary_anova()` are other names for them
+- new names for model results: `.diagnostics` (fit statistics), `.varying_params` (each group's coefficients), `.varying_offsets` (each group's random effects), `.varying_spread_corr` (random-effect SDs and correlations) and `.effects` (marginal estimates). The old names `.result_fit_stats`, `.ranef`, `.ranef_var` and `.result_emmeans` still work
+- `.summary(exponentiate=True)` on `glm` and `glmer` models shows estimates and intervals exponentiated by R's `broom::tidy(exponentiate = TRUE)`, e.g. odds ratios for logistic models. The SE column is left out, because R gives it on the link scale
+- summary tables of mixed models show ICC and R² (marginal and conditional) when R gives them
+
+#### Bootstrapping
+
+- `lm` and `glm` bootstrap confidence intervals come from R's `boot::boot.ci()`, and `conf_type` accepts `"perc"`, `"basic"`, `"norm"`, and `"bca"`
+- `.fit(conf_method="boot", seed=...)` seeds R's random number generator with `set.seed()` before bootstrapping, so intervals are reproducible
+- `tidystats.boot()` bootstraps any model type: `tidystats.boot_lm()` (case resampling with `boot::boot()`, with each coefficient's bootstrap standard error) for `lm` and `glm`, `tidystats.bootMer()` for `lmer` and `glmer`
+
+#### Simulation
+
+- `pymer4.simulation` simulates datasets from a design, for teaching and power analysis. See the [simulation tutorial](../tutorials/05_simulation.ipynb)
+
+#### New `tidystats` functions
+
+| Function | R function |
+|---|---|
+| `avg_predictions()`, `avg_slopes()` | `marginaleffects::avg_predictions()`, `marginaleffects::avg_slopes()` |
+| `p_adjust()` | `stats::p.adjust()` |
+| `random_effects()` | `broom.mixed::tidy(effects = "ran_vals", conf.int = TRUE)`, or `effects="ran_coefs"` |
+| `residual_panels()` | the points and lines of R's residual plots |
+| `design_matrix()` | `model.matrix()` of a formula and data |
+| `boot()`, `boot_lm()`, `bootMer_ranef()` | `boot::boot()`, `lme4::bootMer()`; `bootMer_ranef()` bootstraps `lme4::ranef()` |
+| `set_seed()` | `set.seed()` |
+| `ngrps()`, `varcorr()` | `lme4::ngrps()`, `lme4::VarCorr()` |
+| `findbars()` | `reformulas::findbars()` |
+| `get_predicted()` | `insight::get_predicted()` |
+| `set_codings()` | `contrasts<-` |
+| `matrix_rank()` | `qr()$rank` |
+
+### Other changes
+
+- fits are faster (`lm` about 4 times) because `.result_fit` comes from `broom::tidy()` instead of `parameters::model_parameters()`, and `.diagnostics` is computed when first read
+- `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` clear `.result_boots` and `.result_emmeans`, so a plot or table never shows results from an earlier fit
 - `.set_factors()` and `.set_contrasts()` keep the settings of other columns when called again, `.unset_factors("g")` clears only the settings of `g`, and `.set_contrasts()` works on string columns without `.set_factors()`
-- `.show_factors()` and `.show_contrasts()` work before fitting and list every factor in the fixed effects or on the left of a random-effect bar. This includes string columns and formula calls such as `factor(cyl)`, with the levels and coding R gives them by default
-- `contrasts=` raises a `ValueError` when creating a model, because R's `lmer()` applied it to the fixed effects only. Use `.set_contrasts()`, or `C()` in the formula. `.emmeans(contrasts=...)` is unchanged
-- `offset=` raises a `ValueError` when creating a model. Earlier versions passed the array to R, but `.predict()` could not apply it to new data. Use `offset(o)` in the formula, where `o` is a column of the data
-- changing factors or contrasts after `.fit()` requires calling `.fit()` again before `.predict()`, `.emmeans()`, `.summary()` and other methods that use the fitted model. Previously they used the old fit
-- `.set_transforms()`, `.unset_transforms()` and `.show_transforms()` are removed; `.set_transforms()` raises a `ValueError` that names the replacements. Transform predictors in the formula, or add a column with `pymer4.expressions`, e.g. `data.with_columns(x_rank=rank("x"))`
-
-  | `.set_transforms()` | In the formula | New column |
-  |---|---|---|
-  | `{"x": "center"}` | `center(x)` | `center("x")` |
-  | `{"x": "zscore"}` | `standardize(x)` | `zscore("x")` |
-  | `{"x": "scale"}`, which divided by the standard deviation without centering | `scale(x, center = FALSE, scale = sd(x, na.rm = TRUE))` | `scale("x")` |
-  | `{"x": "rank"}` | use a new column: R would rank new data separately | `rank("x")` |
-  | any of these with `group="g"` | use a new column: R would recompute group values on new data | e.g. `center("x").over("g")` |
-
-- `.predict()`, `.empredict()` and `.emmeans(at=...)` take raw values of predictors transformed in the formula, and R applies the mean, SD or range of the training data. Predictions are wrong, without an error, if the transform is inside another call, e.g. `I(center(x)^2)`, because R recomputes the mean, SD or range on new data; use `poly(x, 2)` for a quadratic. For a column you added, such as `x_rank`, pass values of that column
-- `.emmeans()` and `.empredict()` no longer have an `apply_transforms` argument. It is silently ignored if passed by name. In `.empredict(at, False)`, the `False` is now read as `type`
-- `.data` keeps your columns and their types. `.set_factors()` no longer converts columns, there are no `_orig` columns, and `.fit()` adds only R's dotted columns, not formula terms such as `factor(cyl)`
-- the attributes `.factors`, `.contrasts` and `.transformed` are removed; use `.show_factors()` and `.show_contrasts()`. `.conf_method`, `.conf_level`, `.nboot` and `.data_augmented`, which were always `None`, are removed too
-- `tidystats.plutils.unmake_factors()` is removed; nothing in pymer4 used it
-- `.emmeans()` defaults to `p_adjust='auto'`, which leaves the adjustment to `emmeans`: no adjustment for marginal means and trends, Tukey for one set of pairwise comparisons. In 0.9.3 everything used Sidak, so marginal-mean intervals are now narrower and pairwise p-values slightly smaller
-- `.vif()` uses R's `performance::check_collinearity()`. A factor gets one row with its generalized VIF (as `car::vif()` reports) instead of one row per level. A model with one term raises a `ValueError`
-- `lmer.fit()` no longer accepts `conf_method="kenward"` or `"kr"`; mixed models use Satterthwaite degrees of freedom throughout
-- columns `.fit()` adds to `.data` keep R's leading dot (`.fitted`, `.resid`, `.hat`, `.cooksd`, `.std_resid`, ...), so they never overwrite data columns. They were previously named `fitted`, `resid`, etc.: `fitted` replaced any data column with that name, and the others were skipped when a data column already had their name. All `tidystats` functions keep a leading dot in R column names
-- `lm` and `glm` percentile bootstrap intervals shift slightly because `boot::boot.ci()` interpolates between order statistics
-- the `.fitted` column `.fit()` adds to `.data` is now R's `augment()` value for every model. For `glm` and `glmer` that is the link scale (e.g. log-odds), not the response scale. `glm.fit()` and `glmer.fit()` ignore `type_predict`; use `.predict(data, type_predict="response")` for response-scale predictions
-- data with column names starting with `.` raises a `ValueError` naming those columns, because the columns `.fit()` adds from R start with `.`
-- `save_model()` raises a `ValueError` for an unfitted model before writing any file
-- `.design_matrix` has one row per observation used in the fit; it previously kept only distinct rows
-- `.design_matrix`, `.varying_params` and `.varying_offsets` name their columns as R does, e.g. `cyl.L` instead of `cyl_L` and `C(g, contr.sum)1` instead of `C(g, contr_sum)1`, matching the terms in `.result_fit`
-- `compare()` returns a polars DataFrame. `compare(..., pretty=True)` returns the great_tables table it returned before. `as_dataframe` is gone. Its first columns are `model`, each model's number as `pretty=True` numbers it, and `formula`, in R's row order: lme4 sorts mixed models by number of parameters
-- `compare()` of mixed models takes `refit="auto"`. When every model is fit by REML and all share the same `model.matrix()`, as when comparing random-effect structures, it compares the REML fits with `anova(refit = FALSE)`. Otherwise lme4 refits them with ML first, as before. `refit=True` or `False` overrides this. When it compares the REML fits, a note says so in the first model's log and in the table's subtitle
-- bootstrapping an `lm` or `glm` refits each resample with the model's `terms()`. Data-dependent formula transforms such as `scale(x)` and `poly(x, 2)` keep the values they took on the original data, the same values `predict()` uses. Previously each resample recomputed them, so those coefficients meant something different in every resample. `tidystats.boot_lm()` also returns each coefficient's bootstrap standard error as `std_error`, from `broom::tidy()`
+- `.show_factors()` and `.show_contrasts()` work before fitting and list every factor in the fixed effects or on the left of a random-effect bar, including string columns and formula calls such as `factor(cyl)`, with the levels and coding R gives them by default
+- `at={"cyl": [4, 6]}` gives the right levels when the formula has `factor(cyl)`, in `.emmeans()` and `.empredict()`; R's `emmeans` can round or drop those levels
+- `glmer` summary tables leave out the residual error for `binomial` and `poisson` models, where lme4 always reports 1, and `glm` and `glmer` tables leave out the `df` column when every test is a z test
+- `.ranef_var` leaves out `conf_low` and `conf_high` when R gives no intervals, as after a default fit
 - a message R repeats within one method call appears once in `r_console`, such as lme4's convergence warning, which lmerTest's Satterthwaite refit emits a second time
-- `glm.fit()` and `glmer.fit()` no longer take `exponentiate`, so `.result_fit`, `.params`, `.varying_params`, `.ranef` and `.result_boots` stay on the link scale. For exponentiated estimates, use `.summary(exponentiate=True)`, which also exponentiates bootstrap intervals, or `tidystats.fixed_effects(model, exponentiate=True)` for R's table with its own non-bootstrap intervals. For `.varying_params` and `.ranef`, apply `expressions.logit2odds()`. Positional arguments shift by one: `fit(True)` now means `summary=True`
-- `.jointtest(auto_ss_3=False)` returns R's `anova()` table in the format of `broom::tidy()`: a `term` column, then e.g. `df`, `sumsq`, `meansq`, `statistic` and `p_value` for `lm`. It previously had R's column names and no term names
-- `.empredict()` stores its result in `.effects`, replacing any earlier `.emmeans()` or `.emtrends()` result, as they replace an earlier `.empredict()` result
-- `summary` is the first argument of `.jointtest()` and of every model's `.fit()`
-- models saved by earlier versions load for reading only, with a warning. `.data`, `.r_model` and results such as `.result_fit` are as they were saved, but `.fit()` and methods such as `.summary()` and `.predict()` raise a `ValueError`; create the model again from the original data to use them. Tables saved after `fit(exponentiate=True)` stay exponentiated
 - pymer4 sets R's `warn` option to 1 when it is at R's default of 0, so R prints each warning as it occurs and the model whose call raised it logs it
-- `load_dataset()` drops the names `"sleepmissing"` and `"credit-mini"`, which had no data file, and adds lme4's `"cake"` dataset
-- `.link` is now the link R uses, e.g. `"logit"` for a binomial model, not `"default"`. Summaries show it
+- `compare()` takes `refit` for mixed models; see [Migrating](#migrating-0-10) for the new default
+- `load_dataset()` adds lme4's `"cake"` dataset
 
 ### Fixes
+
+#### Data passed to R
 
 - missing values in numeric columns reach R as `NA` instead of `NaN`, which `factor(x)` in a formula turned into an extra level
 - integer columns of every polars type reach R as numbers. Some, such as `UInt32`, previously became text and were treated as categories. IDs beyond 2^53 still become text so that no two are merged
 - new data for `.predict()` can hold plain values for columns set as factors, e.g. the integer `4` for `cyl`; R previously rejected them
-- `lmer.anova()` and `lmer.emmeans()` keep Satterthwaite degrees of freedom on data with more than 3000 rows. Both previously fell back to asymptotic tests because pymer4 passed the arguments that lift `emmeans`' row limit under names R ignores
-- `lm.fit()` and `glm.fit()` pass `parallel`, `ncpus`, and `conf_type` to the bootstrap instead of silently ignoring them
-- bootstrapping a weighted `lm` or `glm` resamples the weights with their rows; replicates previously kept them in their original order
-- `lmer` and `glmer` summaries after `.fit(conf_method="boot")` report the number of bootstrap iterations run; they previously always said 1000
-- bootstrapping an `lm` or `glm` with an aliased coefficient no longer fails
-- `.summary(exponentiate=True)` after a bootstrap fit exponentiates the bootstrap intervals, so they match the estimates' scale
-- `compare()` of mixed models reports AIC, BIC, and log-likelihood from the fits R compares (ML refits, or the REML fits when `refit` says so), on the correct rows for any argument order. It also accepts `lm`/`glm` and `lmer`/`glmer` models mixed in any order
-- `tidystats.simulate()` works for `glm` models
-- `lmer.diagnostics` fills `AICc`, `ICC`, `R2_conditional`, `R2_marginal`, and `RMSE` for REML fits; they were missing because pymer4 asked `performance::model_performance()` for ML statistics
-- `compare()` stores R's messages, such as lme4's refit with ML, in the first model's log instead of whichever model last called R
+- `.empredict()` and `.emmeans()` accept numpy integers, floats and booleans in `at`, alone or in a list, e.g. `{"x": np.mean(x)}`. So does `.simulate()` for the number of simulations
 - a data column named `_row` no longer breaks `.fit()`
-- `.summary()` of a gaussian-family `glm` or `glmer` model no longer fails; its table labels the t statistics it reports
-- fitting an `lmer` model no longer leaves R warnings about unused arguments in its log, which appeared after the next R call, e.g. bootstrapping
-- the `show_odds` argument of `summary_glm_table()` and `summary_glmm_table()` raised `AttributeError`; it is now `exponentiate` and works
 - `tidystats` functions convert pymer4 models passed as keyword arguments, and lists of booleans become R logical vectors
 - `tidystats.fixef()` and `ranef()` accept pymer4 models, and the functions in `tidystats.multimodel` raise a clear `TypeError` for unsupported inputs
-- R messages go to the `r_console` of the model whose method is running, instead of the most recently created model; `anova(verbose=False)` no longer raises
-- docstrings across the package list every argument and return value and correct several wrong defaults and types
-- `.jointtest(summary=True, auto_ss_3=False)` no longer fails
-- `.diagnostics` always has the statistics from `performance::model_performance()`. Some `lm` and `glm` models, often weighted ones, lost `AICc`, `R2`, `RMSE` and `Sigma`, and models without an AIC, such as `quasipoisson`, failed at `.fit()`
-- `lmer.jointtest(jointtest_kwargs=...)` keeps Satterthwaite degrees of freedom
-- summary tables show a p-value of exactly 0 as `<.001` instead of leaving it blank
-- `.empredict()` and `.emmeans()` accept numpy integers, floats and booleans in `at`, alone or in a list, e.g. `{"x": np.mean(x)}`. So does `.simulate()` for the number of simulations
-- `lmer()` and `glmer()` fit formulas such as `diag(x | g)`, for which `broom.mixed` cannot calculate confidence intervals of the random effects; `.varying_spread_corr` leaves those blank
-- a model counts as fitted only if `.fit()` finishes, instead of also when it fails partway
+
+#### Mixed models
+
+- `lmer.anova()` and `lmer.emmeans()` keep Satterthwaite degrees of freedom on data with more than 3000 rows. Both previously fell back to asymptotic tests because pymer4 passed the arguments that lift `emmeans`' row limit under names R ignores
+- `lmer.anova(jointtest_kwargs=...)` keeps Satterthwaite degrees of freedom
+- `lmer` fit statistics (`.diagnostics`, 0.9's `.result_fit_stats`) fill `AICc`, `ICC`, `R2_conditional`, `R2_marginal`, and `RMSE` for REML fits; they were missing because pymer4 asked `performance::model_performance()` for ML statistics
+- `lmer()` and `glmer()` fit formulas such as `diag(x | g)`, for which `broom.mixed` cannot calculate confidence intervals of the random effects; those intervals are left blank
+- fitting an `lmer` model no longer leaves R warnings about unused arguments in its log, which appeared after the next R call, e.g. bootstrapping
+
+#### Bootstrapping
+
+- `lm.fit()` and `glm.fit()` pass `parallel`, `ncpus`, and `conf_type` to the bootstrap instead of silently ignoring them
+- bootstrapping a weighted `lm` or `glm` resamples the weights with their rows; replicates previously kept them in their original order
+- bootstrapping an `lm` or `glm` with an aliased coefficient no longer fails
+- `lmer` and `glmer` summaries after `.fit(conf_method="boot")` report the number of bootstrap iterations run; they previously always said 1000
+- exponentiated `glm` and `glmer` estimates come with exponentiated bootstrap intervals; with 0.9's `fit(exponentiate=True)` the intervals stayed on the link scale
+- a model counts as fitted only if `.fit()` finishes, instead of also when it fails partway, e.g. in the bootstrap
+
+#### Summaries and tables
+
+- fit statistics (`.diagnostics`) always have the statistics from `performance::model_performance()`. Some `lm` and `glm` models, often weighted ones, lost `AICc`, `R2`, `RMSE` and `Sigma`, and models without an AIC, such as `quasipoisson`, failed at `.fit()`
+- `.summary()` of a gaussian-family `glm` or `glmer` model no longer fails; its table labels the t statistics it reports
+- `.anova(summary=True, auto_ss_3=False)` no longer fails
 - `.summary()` works for an `lm` with as many parameters as rows, whose AIC is infinite, and shows missing standard errors as blanks instead of "None". A statistic of exactly 0 in a summary header shows as 0 instead of "null"
+- summary tables show a p-value of exactly 0 as `<.001` instead of leaving it blank
+- the `show_odds` argument of `summary_glm_table()` and `summary_glmm_table()` raised `AttributeError`; it is now `exponentiate` and works
+
+#### Model comparison
+
+- `compare()` of mixed models reports AIC, BIC, and log-likelihood from the fits R compares, on the correct rows for any argument order. It also accepts `lm`/`glm` and `lmer`/`glmer` models mixed in any order
+- `compare()` stores R's messages, such as lme4's refit with ML, in the first model's log instead of whichever model last called R
+
+#### Other
+
+- R messages go to the `r_console` of the model whose method is running, instead of the most recently created model; `anova(verbose=False)` no longer raises
+- `tidystats.simulate()` works for `glm` models
+- docstrings across the package list every argument and return value and correct several wrong defaults and types
 
 ### Development
 
@@ -228,11 +255,11 @@ These following features are planned for upcoming versions in `0.9.x` line
 - This version includes a `noarch` build that should be installable on arm-based macOS platforms (e.g. M1, M2, etc)
 - This version drops support for Python 3.7 and adds support for 3.9-3.11
 
-### Breaking changes 
+### Breaking changes
 
 - This version also uses `joblib` for model saving and loading and drops supported hdf5 files previously handled with the `deepdish` library as it is no longer actively maintained. This means that 0.8.1 will **not** be able to load modelssaved with earlier versions of `pymer4`!
 
-###  Fixes
+### Fixes
 - [#119](https://github.com/ejolly/pymer4/issues/119)
 - [#122](https://github.com/ejolly/pymer4/issues/122)
 - [#125](https://github.com/ejolly/pymer4/issues/125)
@@ -273,7 +300,7 @@ computing confidence intervals on 1 or more paramters of an already fit model in
 - This version is identical to 0.7.6 but supports `R >= 4.1`
 - Installation is also more flexible and includes instructions for using `conda-forge` and optimized libraries (MKL) for Intel CPUs
 
-# 0.7.6
+## 0.7.6
 
 -   
 
@@ -285,13 +312,13 @@ computing confidence intervals on 1 or more paramters of an already fit model in
             effect and fixed effect index names were lost thanks to
             Mario Leaonardo Salinas for discovering this issue
 
-# 0.7.5
+## 0.7.5
 
 -   This version is identical to 0.7.4 and simply exists because a
     naming conflict that resulted in a failed released to Anaconda
     cloud. See release notes for 0.7.4 below
 
-# 0.7.4
+## 0.7.4
 
 -   
 
@@ -312,7 +339,7 @@ computing confidence intervals on 1 or more paramters of an already fit model in
             [gspread-pandas](https://github.com/aiguofer/gspread-pandas)
             library for \"exporting\" model results to a google sheet
 
-# 0.7.3
+## 0.7.3
 
 -   
 
@@ -324,7 +351,7 @@ computing confidence intervals on 1 or more paramters of an already fit model in
             [\@Shotgunosine](https://github.com/Shotgunosine) for the
             quick PRs!
 
-# 0.7.2
+## 0.7.2
 
 -   
 
@@ -343,7 +370,7 @@ computing confidence intervals on 1 or more paramters of an already fit model in
             dependency `deepdish` adds support. See [this
             issue](https://github.com/uchicago-cs/deepdish/issues/45)
 
-# 0.7.1
+## 0.7.1
 
 -   
 
@@ -397,7 +424,7 @@ computing confidence intervals on 1 or more paramters of an already fit model in
     Much of this work has been off-loaded to automated testing and
     deployment via Travis CI.
 
-# 0.7.0
+## 0.7.0
 
 -   **dropped support for versions of** `rpy2 < 3.0`
 
@@ -477,14 +504,14 @@ computing confidence intervals on 1 or more paramters of an already fit model in
 
 -   Refactored package layout for easier maintainability
 
-# 0.6.0
+## 0.6.0
 
 -   **Dropped support for Python 2**
 -   upgraded `rpy2` dependency version
 -   Added conda installation instructions
 -   Accepted [JOSS](https://joss.theoj.org/) version
 
-# 0.5.0
+## 0.5.0
 
 -   `Lmer` models now support all generalized linear model family types
     supported by lme4 (e.g. poisson, gamma, etc)
@@ -500,31 +527,31 @@ computing confidence intervals on 1 or more paramters of an already fit model in
 -   More comprehensive documentation with examples of new features
 -   Submission to [JOSS](https://joss.theoj.org/)
 
-# 0.4.0
+## 0.4.0
 
 -   Added `.post_hoc()` method to `Lmer` models
 -   Added `.simulate()` method to `Lmer` models
 -   Several bug fixes for Python 3 compatibility
 
-# 0.3.2
+## 0.3.2
 
 -   addition of `simulate` module
 
-# 0.2.2
+## 0.2.2
 
 -   Official pyipi **release**
 
-# 0.2.1
+## 0.2.1
 
 -   Support for standard linear regression models
 -   Models include support for robust standard errors, boot-strapped
     CIs, and permuted inference
 
-# 0.2.0
+## 0.2.0
 
 -   Support for categorical predictors, model predictions, and model
     plots
 
-# 0.1.0
+## 0.1.0
 
 -   Linear and Logit multi-level models
