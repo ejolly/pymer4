@@ -251,23 +251,32 @@ class model(RConsole):
         self._summary_func: callable = lambda _: None
         self._augmented_cols = None
         self._user_formula = formula
+        #: The model formula, as sent to R (spaces removed)
         self.formula = formula.replace(" ", "")
         self.weights = None
         self._factors = None
         self._contrasts = None
         _check_column_names(data)
+        #: Your data; ``.fit()`` appends R's columns, which start with a dot: ``.fitted``, ``.resid``, ``.hat``, ...
         self.data = data
+        #: The error distribution, e.g. ``"binomial"``; ``None`` for ``lm`` and ``lmer``
         self.family = family.capitalize() if family == "gamma" else family
+        #: The link function R uses, e.g. ``"logit"``
         self.link = link
+        #: Estimates with standard errors, intervals and tests, from ``broom::tidy()`` (``lm``, ``glm``) or ``broom.mixed::tidy()`` (``lmer``, ``glmer``); set by ``.fit()``
         self.result_fit = None
         self._fit_stats = None
         self.result_anova = None
+        #: Bootstrap draws, one column per statistic; set by ``.fit(conf_method="boot")``
         self.result_boots = None
         self.result_emmeans = None
         self.result_vif = None
+        #: The fitted R model object; pass it to ``tidystats`` functions for anything pymer4 has no method for
         self.r_model = None
         self._design_matrix = None
+        #: The estimates: the ``term`` and ``estimate`` columns of ``.result_fit``
         self.params = None
+        #: Whether ``.fit()`` has finished since the model was created or its factors or contrasts changed
         self.fitted = False
         self._init_kwargs = kwargs
         self._capture_r_output()
@@ -716,12 +725,12 @@ class model(RConsole):
 
     @property
     def result_jointtest(self):
-        """Alias for ``.result_anova``"""
+        """The ANOVA table from the last ``.jointtest()`` call, one row per term"""
         return self.result_anova
 
     @property
     def effects(self):
-        """Result of the last ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` call; alias for ``.result_emmeans``"""
+        """Result of the last ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` call"""
         return self.result_emmeans
 
     @property
@@ -738,11 +747,7 @@ class model(RConsole):
 
     @property
     def result_fit_stats(self):
-        """Model fit statistics from ``broom::glance()`` and ``performance::model_performance()``, computed when first read after a fit. Where both give a statistic, it appears once, under ``performance``'s name: ``R2``, ``R2_adjusted``, ``Sigma``. A model with no residual degrees of freedom has ``glance``'s ``adj_r_squared`` and ``sigma`` instead, since ``performance`` gives neither
-
-        Raises:
-            ValueError: before the model is fit, and after ``.set_factors()``, ``.unset_factors()`` or ``.set_contrasts()`` until it is fit again
-        """
+        """Alias for ``.diagnostics``"""
         if self._fit_stats is None:
             if not self.fitted:
                 raise ValueError(
@@ -754,7 +759,11 @@ class model(RConsole):
 
     @property
     def diagnostics(self):
-        """Model fit statistics; alias for ``.result_fit_stats``"""
+        """Model fit statistics from ``broom::glance()`` and ``performance::model_performance()``, computed when first read after a fit. Where both give a statistic, it appears once, under ``performance``'s name: ``R2``, ``R2_adjusted``, ``Sigma``. A model with no residual degrees of freedom has ``glance``'s ``adj_r_squared`` and ``sigma`` instead, since ``performance`` gives neither
+
+        Raises:
+            ValueError: before the model is fit, and after ``.set_factors()``, ``.unset_factors()`` or ``.set_contrasts()`` until it is fit again
+        """
         return self.result_fit_stats
 
     def _emmeans_arguments(self, kwargs, p_adjust, normalize, infer):

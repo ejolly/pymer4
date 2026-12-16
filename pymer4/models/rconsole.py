@@ -13,6 +13,9 @@ ro.r("if (getOption('warn') == 0) options(warn = 1)")
 class RConsole:
     """Mixin that routes R's console output and warnings into ``self.r_console``."""
 
+    #: R's console output and warnings from the model's last method call; print them with ``.show_logs()``
+    r_console: list[str]
+
     def _capture_r_output(self):
         """Send R's console output to this model and clear its captured messages.
 

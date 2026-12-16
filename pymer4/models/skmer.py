@@ -35,15 +35,10 @@ class skmer(RegressorMixin, BaseEstimator):
         link (str, optional): Link function for GLM models; None uses the family's default. Defaults to None
 
     Attributes:
-        coef_ (ndarray): Model coefficients
-        coef_rfx_ (ndarray): Model coefficients (random effects for mixed models)
-        model_: Fitted pymer4 model instance
-        n_features_in_ (int): Number of features seen during fit
-        feature_names_ (list): Names of features seen during fit
-        model_terms_ (ModelTerms): Model terms object
-        term_response_ (Term): Response term object
-        term_ffx_ (list): Fixed effects terms
-        term_rfx_ (list): Random effects terms
+        model_: The fitted pymer4 model (``lm``, ``glm``, ``lmer`` or ``glmer``), for its tables and methods
+        coef_ (ndarray): Coefficients: R's ``coef()`` for ``lm`` and ``glm``, the fixed effects (``lme4::fixef()``) for mixed models
+        coef_rfx_ (DataFrame): Each group's coefficients, R's ``coef()``; mixed models only
+        feature_names_ (list): Names of the columns of ``X`` seen during ``.fit()``
 
     """
 

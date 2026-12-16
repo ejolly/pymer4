@@ -46,76 +46,8 @@ log_reg_agq.fit()
 
 ```{eval-rst}
 .. autoclass:: pymer4.models.glmer.glmer
-  :exclude-members: fit, summary
-
-```
-
-## Estimation Methods 
-
-Estimation methods comprise the most common method you will work with on a routine basis for estimating model parameters, omnibus-tests, marginal estimations & comparisons, predictions, and simulations. 
-
-```{eval-rst}
-.. autofunction:: pymer4.models.glmer.glmer.fit
-.. autofunction:: pymer4.models.lmer.lmer.jointtest
-.. autofunction:: pymer4.models.lmer.lmer.anova
-.. autofunction:: pymer4.models.lmer.lmer.emmeans
-.. autofunction:: pymer4.models.lmer.lmer.emtrends
-.. autofunction:: pymer4.models.base.model.empredict
-.. autofunction:: pymer4.models.base.model.explore
-.. autofunction:: pymer4.models.glmer.glmer.predict
-.. autofunction:: pymer4.models.lmer.lmer.simulate
-.. autofunction:: pymer4.models.base.model.vif
-
-```
-
-## Summary Methods
-
-Summary methods return nicely formatted outputs of the `.result_*` attributes of a fitted model
-
-```{eval-rst}
-.. autofunction:: pymer4.models.glmer.glmer.summary
-.. autofunction:: pymer4.models.base.model.summary_jointtest
-.. autofunction:: pymer4.models.base.model.summary_anova
-
-```
-
-## Plotting Methods
-
-Plots of the tables R computed, drawn with seaborn; see the [plotting tutorial](../../tutorials/07_plotting.ipynb).
-
-```{eval-rst}
-.. autofunction:: pymer4.models.glmer.glmer.plot_fit
-.. autofunction:: pymer4.models.base.model.plot_resid
-.. autofunction:: pymer4.models.base.model.plot_explore
-.. autofunction:: pymer4.models.lmer.lmer.plot_varying
-.. autofunction:: pymer4.models.base.model.plot_vif
-.. autofunction:: pymer4.models.base.model.plot_design
-.. autofunction:: pymer4.models.base.model.plot_boots
-
-```
-
-## Factor & Contrast Methods
-
-These methods are essential for working with *categorical predictors* (factors) and customizing specific linear hypotheses. To transform continuous predictors (e.g. mean-centering), use functions such as [`center()`](https://easystats.github.io/datawizard/reference/center.html) in the formula, as described for `glmer` above.
-
-```{eval-rst}
-
-.. autofunction:: pymer4.models.base.model.set_factors
-.. autofunction:: pymer4.models.base.model.unset_factors
-.. autofunction:: pymer4.models.base.model.show_factors
-.. autofunction:: pymer4.models.base.model.set_contrasts
-.. autofunction:: pymer4.models.base.model.show_contrasts
-
-```
-
-## Auxiliary Methods
-
-Helper methods for more advanced functionality and debugging
-
-```{eval-rst}
-
-.. autofunction:: pymer4.models.base.model.report
-.. autofunction:: pymer4.models.base.model.show_logs
-.. autofunction:: pymer4.models.base.model.clear_logs
-
+   :members:
+   :inherited-members:
+   :autosummary:
+   :exclude-members: set_transforms, result_fit_stats, anova, summary_anova, fixef
 ```

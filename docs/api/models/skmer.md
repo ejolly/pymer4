@@ -72,14 +72,9 @@ scores = cross_val_score(lmm, X_with_group, y, cv=LeaveOneGroupOut(), groups=gro
 ## API
 
 ```{eval-rst}
-
 .. autoclass:: pymer4.models.skmer.skmer
-
-```
-
-```{eval-rst}
-
-.. autofunction:: pymer4.models.skmer.skmer.fit
-.. autofunction:: pymer4.models.skmer.skmer.predict
-
+   :members:
+   :inherited-members: BaseEstimator, RegressorMixin
+   :exclude-members: get_params, set_params, set_score_request
+   :autosummary:
 ```

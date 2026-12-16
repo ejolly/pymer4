@@ -65,9 +65,11 @@ class lmer(model):
         super().__init__(formula, data, **kwargs)
         self._r_func = lmer_
         self._summary_func = summary_lmm_table
+        #: Each group's coefficients, fixed plus random effects, from R's ``coef()``; set by ``.fit()``
         self.varying_params = None
         self.ranef = None
         self.ranef_var = None
+        #: lme4's message about convergence and singular fits from the last ``.fit()``
         self.convergence_status = None
         self._REML = self._init_kwargs.get("REML", True)
 
@@ -78,12 +80,12 @@ class lmer(model):
 
     @property
     def varying_offsets(self):
-        """Each group's random effects: deviations from the fixed effects, from ``lme4::ranef()``; alias for ``.ranef``"""
+        """Each group's random effects: deviations from the fixed effects, from ``lme4::ranef()``"""
         return self.ranef
 
     @property
     def varying_spread_corr(self):
-        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``; alias for ``.ranef_var``. Interval columns appear only when R gives intervals, e.g. after ``.fit(conf_method="boot")``"""
+        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``. Interval columns appear only when R gives intervals, e.g. after ``.fit(conf_method="boot")``"""
         return self.ranef_var
 
     def _initialize(self):
