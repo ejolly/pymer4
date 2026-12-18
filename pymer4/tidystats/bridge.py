@@ -1,12 +1,23 @@
 import numpy as np
 import pandas as pd
 from rpy2.robjects.conversion import localconverter
-from rpy2.robjects.packages import importr
+from rpy2.robjects.packages import importr as rpy2_importr
 from rpy2.robjects import pandas2ri, numpy2ri
 import rpy2.robjects as ro
 import polars as pl
 from polars import selectors as cs
-from functools import wraps
+from functools import cache, wraps
+
+
+@cache
+def importr(name):
+    """Import an R package with rpy2's ``importr()`` once; later calls return the same object.
+
+    ``importr()`` attaches the package and wraps every function it exports, which is
+    slow, and pymer4's modules import the same packages.
+    """
+    return rpy2_importr(name)
+
 
 lib_base = importr("base")
 

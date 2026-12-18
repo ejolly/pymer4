@@ -1,6 +1,6 @@
 import numpy as np
 import polars as pl
-from rpy2.robjects.packages import importr
+from .bridge import importr
 from .bridge import convert_argkwarg_model, ensure_py_output, to_dict, ensure_r_input
 import rpy2.robjects as ro
 

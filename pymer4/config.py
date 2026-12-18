@@ -1,5 +1,5 @@
 from rpy2.situation import get_r_home
-from rpy2.robjects.packages import importr
+from .tidystats.bridge import importr
 from .models import lm
 from .io import load_dataset
 

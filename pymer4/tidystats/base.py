@@ -1,4 +1,4 @@
-from rpy2.robjects.packages import importr
+from .bridge import importr
 
 __all__ = ["summary", "set_seed"]
 

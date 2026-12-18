@@ -1,5 +1,5 @@
 from numpy import ndarray
-from rpy2.robjects.packages import importr
+from .bridge import importr
 from .bridge import ensure_py_output, ensure_r_input
 from rpy2.robjects import RS4, Formula, r
 from .bridge import R2polars, R2numpy

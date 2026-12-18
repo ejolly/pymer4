@@ -1,4 +1,4 @@
-from rpy2.robjects.packages import importr
+from .bridge import importr
 from .bridge import ensure_py_output, ensure_r_input
 
 __all__ = ["as_tibble"]

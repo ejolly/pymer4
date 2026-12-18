@@ -10,7 +10,7 @@ import numpy as np
 import polars as pl
 import polars.selectors as cs
 import rpy2.robjects as ro
-from rpy2.robjects.packages import importr
+from .bridge import importr
 
 from .bridge import R2numpy, _r_number_type, con2R, convert_argkwarg_dict, polars2R
 from .stats import set_codings

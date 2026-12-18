@@ -1,5 +1,5 @@
 import rpy2.robjects as ro
-from rpy2.robjects.packages import importr
+from .bridge import importr
 from .tibble import as_tibble
 from .bridge import ensure_r_input, ensure_py_output
 

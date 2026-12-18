@@ -3,7 +3,7 @@ from .base import enable_logging, requires_fit
 from ..tidystats.lmerTest import glmer as glmer_
 from ..tidystats.tables import summary_glmm_table
 from polars import DataFrame
-from rpy2.robjects.packages import importr
+from ..tidystats.bridge import importr
 
 lib_stats = importr("stats")
 

@@ -3,7 +3,7 @@ __all__ = ["save_model", "load_model", "load_dataset"]
 import polars as pl
 import os
 import warnings
-from rpy2.robjects.packages import importr
+from .tidystats.bridge import importr
 from joblib import dump, load
 from importlib import resources
 

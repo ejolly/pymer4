@@ -11,7 +11,7 @@ from itertools import product
 
 import numpy as np
 from polars import DataFrame, lit
-from rpy2.robjects.packages import importr
+from .tidystats.bridge import importr
 
 from .tidystats.emmeans_lib import (
     _r_contrast_method,

@@ -41,7 +41,7 @@ import polars as pl
 from polars import DataFrame, Series, col
 from .rconsole import RConsole
 from .. import plots
-from rpy2.robjects.packages import importr
+from ..tidystats.bridge import importr
 import inspect
 import numpy as np
 from functools import wraps

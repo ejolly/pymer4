@@ -4,7 +4,7 @@ Comparing models with R's ``anova()``.
 
 from polars import Float64, Series, col, when
 from polars import selectors as cs
-from rpy2.robjects.packages import importr
+from .tidystats.bridge import importr
 
 from .models import glmer, lmer
 from .tidystats.stats import anova, model_matrix

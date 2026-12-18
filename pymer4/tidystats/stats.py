@@ -1,7 +1,7 @@
 import numpy as np
 import polars as pl
 import rpy2.robjects as ro
-from rpy2.robjects.packages import importr
+from .bridge import importr
 
 from .bridge import R2numpy, R2polars, ensure_py_output, ensure_r_input, numpy2R
 from .tibble import as_tibble

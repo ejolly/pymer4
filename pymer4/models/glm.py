@@ -3,7 +3,7 @@ from .base import requires_fit
 from polars import DataFrame
 from ..tidystats.stats import glm as glm_
 from ..tidystats.tables import summary_glm_table
-from rpy2.robjects.packages import importr
+from ..tidystats.bridge import importr
 
 lib_stats = importr("stats")
 
