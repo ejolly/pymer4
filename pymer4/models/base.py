@@ -101,8 +101,12 @@ def requires_fit(func):
 
 
 # R messages that stay in r_console but are not printed: lme4 warns on every glmer
-# fit about the .hat column broom.mixed::augment() adds, which pymer4 does not use
-UNPRINTED_R_MESSAGES = ("the hat matrix may not make sense for GLMMs",)
+# fit about the .hat column broom.mixed::augment() adds, which pymer4 does not use,
+# and broom.mixed warns when it misplaces columns that tidystats.augment() restores
+UNPRINTED_R_MESSAGES = (
+    "the hat matrix may not make sense for GLMMs",
+    "number of items to replace is not a multiple of replacement length",
+)
 
 
 def enable_logging(func=None, *, keep_log=False):

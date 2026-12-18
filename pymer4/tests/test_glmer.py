@@ -1,8 +1,12 @@
 import numpy as np
 from pymer4.models import glmer, lmer
 from great_tables import GT
+import polars as pl
 import polars.selectors as cs
+from rpy2.robjects.packages import importr
 import pytest
+
+lib_stats = importr("stats")
 
 
 def test_glmer_basics(titanic):
@@ -386,3 +390,15 @@ def test_glmer_fit_logs_hat_matrix_warning_without_printing(titanic, capsys):
     model.fit()
     assert any("hat matrix may not make sense" in m for m in model.r_console)
     assert "hat matrix" not in capsys.readouterr().out
+
+
+def test_augment_response_columns_match_r(sleep):
+    # broom.mixed 0.2.9.7 misplaces these when .std_resid has NaNs (.hat above 1)
+    data = sleep.with_columns(slow=(pl.col("Reaction") > 300).cast(pl.Int64))
+    model = glmer("slow ~ Days + (Days | Subject)", data=data, family="binomial")
+    model.fit(verbose=False)
+    assert model.data[".std_resid"].null_count() > 0
+    np.testing.assert_allclose(model.data[".mu"], lib_stats.fitted(model.r_model))
+    np.testing.assert_allclose(
+        model.data[".eta"], lib_stats.predict(model.r_model, type="link")
+    )

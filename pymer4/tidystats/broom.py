@@ -18,6 +18,28 @@ lib_broom_mixed = importr("broom.mixed")
 lib_stats = importr("stats")
 lib_base = importr("base")
 
+# broom.mixed 0.2.9.7's augment.merMod() lines up the columns it copies from the
+# model's response (.mu, .eta, .wtres, ...) by skipping rows with a missing value
+# in the table, so a NaN elsewhere, e.g. in .std.resid for a glmer fit with .hat
+# above 1, puts them in the wrong rows (broom.mixed issue #15). The table has the
+# rows R fitted, in order, so this copies them back. broom.mixed 0.2.10 fixes it:
+# delete this once pymer4 requires that version
+_restore_response_columns = ro.r(
+    """
+    function(model, augmented) {
+        # the names augment.merMod() takes from model@resp
+        for (name in c("mu", "offset", "sqrtXwt", "sqrtrwt", "weights", "wtres", "gam", "eta")) {
+            column <- paste0(".", name)
+            values <- model@resp[[name]]
+            if (column %in% names(augmented) && length(values) == nrow(augmented)) {
+                augmented[[column]] <- values
+            }
+        }
+        augmented
+    }
+    """
+)
+
 
 @ensure_py_output
 @ensure_r_input
@@ -224,7 +246,10 @@ def augment(model, /, **kwargs):
         DataFrame: the model's data with fitted values, residuals and related columns added
     """
     if isinstance(model, ro.methods.RS4):
-        func = lib_broom_mixed.augment_merMod
+        augmented = lib_broom_mixed.augment_merMod(model, **kwargs)
+        if "newdata" in kwargs:
+            return augmented
+        return _restore_response_columns(model, augmented)
     if isinstance(model, ro.vectors.ListVector):
         method = to_dict(model).get("method", None)
         if method and method[0] == "glm.fit":
