@@ -87,6 +87,7 @@ r-marginaleffects = ">=1.0.0,<2"
 # seaborn-base and matplotlib-base skip seaborn's statsmodels and scipy
 seaborn-base = ">=0.13.2,<0.14"
 matplotlib-base = ">=3.9,<4"
+r-mediation = ">=4.5.1,<5"
 
 [tool.pixi.feature.dev.dependencies]
 ruff = "==0.11.0"

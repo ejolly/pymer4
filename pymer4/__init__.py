@@ -5,3 +5,4 @@ from .rfuncs import *
 from .config import test_install
 from . import plots
 from .compare import compare
+from .mediate import mediate

@@ -33,3 +33,6 @@ from .easystats import *
 
 # Data behind R's residual plots
 from .residuals import *
+
+# Mediation analysis
+from .mediation import *

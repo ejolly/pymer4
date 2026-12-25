@@ -38,6 +38,7 @@ def check_rlibs():
         "datawizard",
         "report",
         "boot",
+        "mediation",
     )
     libs = [lib for lib in installed_packages() if isinstance(lib, str)]
     missing_libs = []
