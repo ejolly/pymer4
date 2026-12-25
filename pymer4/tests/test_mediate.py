@@ -5,7 +5,7 @@ from polars.testing import assert_frame_equal
 from rpy2.rinterface_lib.embedded import RRuntimeError
 
 from pymer4 import mediate
-from pymer4.models import glm, lm, lmer
+from pymer4.models import glm, glmer, lm, lmer
 from pymer4.tidystats.bridge import R2polars, polars2R
 
 # R's values for the given fields of a mediation::mediate() result, one row per
@@ -105,6 +105,52 @@ def test_mediate_mixed_matches_r(sample_data):
     expected = R2polars(r_fit_and_mediate(polars2R(sample_data), r_mediate_rows))
     assert_frame_equal(out.select(NUMERIC), expected.select(NUMERIC), rel_tol=1e-6)
     assert any("quasi-Bayesian" in line for line in model_y.r_console)
+    # R got copies; the models keep lmerTest's class
+    assert "lmerModLmerTest" in list(model_m.r_model.rclass)
+
+
+def test_mediate_glmer_matches_r(sample_data):
+    model_m = lmer("IV2 ~ IV1 + (1 | Group)", sample_data)
+    model_y = glmer("DV_l ~ IV2 + IV1 + (1 | Group)", sample_data, family="binomial")
+    ro.r("set.seed(1)")
+    out = mediate(model_m, model_y, treat="IV1", mediator="IV2", nboot=50)
+
+    r_fit_and_mediate = ro.r(
+        """
+        function(data, rows) {
+            model_m <- lme4::lmer(IV2 ~ IV1 + (1 | Group), data)
+            model_y <- lme4::glmer(DV_l ~ IV2 + IV1 + (1 | Group), data,
+                                   family = binomial)
+            rows(model_m, model_y,
+                 c("d0", "d1", "z0", "z1", "tau.coef", "n0", "n1",
+                   "d.avg", "z.avg", "n.avg"),
+                 treat = "IV1", mediator = "IV2", sims = 50)
+        }
+        """
+    )
+    expected = R2polars(r_fit_and_mediate(polars2R(sample_data), r_mediate_rows))
+    assert_frame_equal(out.select(NUMERIC), expected.select(NUMERIC), rel_tol=1e-6)
+
+
+def test_mediate_factor_treatment_matches_r(mtcars):
+    model_m = lm("wt ~ cyl", mtcars)
+    model_y = lm("mpg ~ wt + cyl", mtcars)
+    model_m.set_factors("cyl")
+    model_y.set_factors("cyl")
+    contrast = {"control.value": "4", "treat.value": "8"}
+    ro.r("set.seed(1)")
+    out = mediate(model_m, model_y, treat="cyl", mediator="wt", nboot=50, **contrast)
+    expected = r_rows(
+        model_m,
+        model_y,
+        ["d1", "z0", "tau.coef", "n0"],
+        treat="cyl",
+        mediator="wt",
+        boot=True,
+        sims=50,
+        **contrast,
+    )
+    assert_frame_equal(out.select(NUMERIC), expected.select(NUMERIC))
 
 
 def _refusal_cases(mtcars, sample_data):

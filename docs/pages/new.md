@@ -30,7 +30,7 @@ Some code runs as before but gives different results. Read [Migrating from 0.9 t
 
 #### Mediation
 
-- `mediate()` tests whether the effect of a treatment on an outcome goes through a mediator, with R's `mediation::mediate()`: `mediate(model_m, model_y, treat="x", mediator="m")` returns the indirect effect (ACME), direct effect (ADE), total effect and proportion mediated. `lm` and `glm` models get bootstrap intervals; `lmer` and `glmer` models get R's quasi-Bayesian intervals, since R cannot bootstrap them. See the [mediation tutorial](../tutorials/08_mediation.ipynb).
+- `mediate()` tests whether the effect of a treatment on an outcome goes through a mediator, with R's `mediation::mediate()`: `mediate(model_m, model_y, treat="x", mediator="m")` returns the indirect effect (ACME), direct effect (ADE), total effect and proportion mediated. `lm` and `glm` models get bootstrap intervals; `lmer` and `glmer` models get R's quasi-Bayesian intervals, because R cannot bootstrap them. See the [mediation tutorial](../tutorials/08_mediation.ipynb).
 - `mediation` is a new required R package. `conda` and `pixi` install it; if you installed `pymer4` with `pip`, run `install.packages("mediation")` in R
 
 #### Plotting

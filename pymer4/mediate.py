@@ -31,26 +31,26 @@ def mediate(
     - ``ACME``: the average causal mediation effect, i.e. the indirect effect of the treatment through the mediator
     - ``ADE``: the average direct effect of the treatment, holding the mediator fixed
     - ``Total Effect``: ACME + ADE
-    - ``Prop. Mediated``: ACME / Total Effect
+    - ``Prop. Mediated``: the proportion of the total effect that is mediated: ACME / Total Effect when bootstrapping, the median of the simulated ratios otherwise
 
     R returns these four rows when the outcome model is linear and has no treatment-by-mediator interaction. Otherwise, e.g. for a binomial outcome, the effects depend on the treatment level and R returns ten rows: the ACME, ADE and proportion mediated under control, under treatment and averaged over the two, and the total effect.
 
-    Effects compare two values of the treatment, R's ``control.value = 0`` and ``treat.value = 1`` by default, so for a continuous treatment they are the effects of going from 0 to 1. Pass other values with ``**{"control.value": ..., "treat.value": ...}``.
+    Effects compare two values of the treatment, R's ``control.value = 0`` and ``treat.value = 1`` by default, so for a continuous treatment they are the effects of going from 0 to 1. Pass other values with ``**{"control.value": ..., "treat.value": ...}``. For a factor treatment the values are level names; pass them, because R otherwise compares the first two levels.
 
-    Models can be ``lm``, ``glm``, ``lmer`` or ``glmer``. For mixed models R supports one grouping factor per model and quasi-Bayesian intervals only, and the table gives the effects averaged over groups; the effects for each group are in the R object that :func:`pymer4.tidystats.mediate` returns.
+    Models can be ``lm``, ``glm``, ``lmer`` or ``glmer``. For mixed models R supports one grouping factor per model and quasi-Bayesian intervals only. The table gives the effects averaged over groups; the effects for each group are in the R object that :func:`pymer4.tidystats.mediate` returns.
 
-    ``treat`` and ``mediator`` must name data columns that the formulas use as they are, without a transform such as ``center(x)``. Use R's ``set.seed()`` for reproducible results.
+    ``treat`` and ``mediator`` must name data columns that the formulas use as they are, without a transform such as ``center(x)``. R's bootstrap needs the same of every variable: with a call anywhere in either formula, e.g. ``center(z)``, ``I(z^2)`` or ``log(y)``, it fails with ``object 'z' not found``. Make the column first with ``pymer4.expressions``, or use ``boot=False``. Seed R's random number generator with :func:`pymer4.tidystats.set_seed` for reproducible results.
 
     Args:
         model_m (pymer4.models): the mediator model; fit first if it is not fitted
         model_y (pymer4.models): the outcome model; fit first if it is not fitted
         treat (str): name of the treatment column, used in both models
         mediator (str): name of the mediator column: the response of ``model_m`` and a predictor in ``model_y``
-        boot (str | bool, optional): ``True`` for nonparametric bootstrap intervals, ``False`` for R's quasi-Bayesian intervals, which simulate the model coefficients from their sampling distribution. ``"auto"`` (default) bootstraps when both models are ``lm`` or ``glm`` and uses quasi-Bayesian intervals when either is ``lmer`` or ``glmer``, which R cannot bootstrap; a note then says so in the outcome model's ``r_console``. R's own default is ``False``
+        boot (str | bool, optional): ``True`` for nonparametric bootstrap intervals, ``False`` for R's quasi-Bayesian intervals, which simulate the model coefficients from their sampling distribution. ``"auto"`` (default) bootstraps when both models are ``lm`` or ``glm`` and uses quasi-Bayesian intervals when either is ``lmer`` or ``glmer``, which R cannot bootstrap, and then adds a note saying so to the outcome model's ``r_console``. R's own default is ``False``
         nboot (int, optional): Number of bootstrap samples or simulations, R's ``sims``. Defaults to 1000.
         conf_level (float, optional): Confidence level. Defaults to 0.95.
         conf_method (str, optional): Bootstrap interval type, R's ``boot.ci.type``: "perc" or "bca". Defaults to "perc".
-        **kwargs: passed to ``mediation::mediate()`` with R's names, e.g. ``covariates``, ``robustSE`` or ``**{"control.value": 0, "treat.value": 1}``
+        **kwargs: passed to ``mediation::mediate()`` with R's names, e.g. ``covariates``, ``robustSE`` or ``**{"control.value": 0, "treat.value": 1}``. R's ``sims``, ``conf.level`` and ``boot.ci.type`` are set by ``nboot``, ``conf_level`` and ``conf_method``
 
     Returns:
         polars.DataFrame: one row per effect, with R's labels, in ``effect``, ``estimate``, ``conf_low``, ``conf_high`` and ``p_value``
