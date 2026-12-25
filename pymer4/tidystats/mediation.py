@@ -3,11 +3,15 @@
 import rpy2.robjects as ro
 from rpy2.rinterface_lib.embedded import RRuntimeError
 
-from .bridge import ensure_py_output, ensure_r_input, importr
+from .bridge import ensure_py_output, ensure_r_input
 
 __all__ = ["mediate", "mediate_summary"]
 
-lib_mediation = importr("mediation")
+# mediation::mediate() is called from the package's namespace, not through
+# importr(). importr() attaches the package, and with it the packages mediation
+# depends on (MASS, mvtnorm, sandwich); mvtnorm::standardize() then masks
+# datawizard::standardize() in model formulas
+_mediate_r = ro.r("mediation::mediate")
 
 # Messages of R errors with which mediate() refuses models or arguments, and
 # what the user should change. mediate() raises these as ValueErrors
@@ -117,7 +121,7 @@ def mediate(model_m, model_y, treat, mediator, **kwargs):
         ValueError: when R refuses the models or arguments, with R's error as the cause: ``boot=True`` with an `lmer` or `glmer` model; more than one grouping factor in a model; an `lm` or `glm` mediator model with a mixed outcome model; ``treat`` or ``mediator`` not found in a model's data, e.g. because the formula transforms it. Other R errors are raised as they are
     """
     try:
-        return lib_mediation.mediate(
+        return _mediate_r(
             _as_lme4_fit_r(model_m),
             _as_lme4_fit_r(model_y),
             treat=treat,

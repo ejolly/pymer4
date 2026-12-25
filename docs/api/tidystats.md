@@ -86,6 +86,16 @@ Wraps functionality from the [`lme4`](https://cran.r-project.org/web/packages/lm
   :member-order: alphabetical
 ```
 
+## `mediation`
+
+Wraps functionality from the [`mediation`](https://www.rdocumentation.org/packages/mediation) library
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.mediation
+  :members:
+  :member-order: alphabetical
+```
+
 ## `multimodel`
 
 Functions that intelligently switch their functionality based on whether they received and `lm`, `glm`, `lmer` or `glmer` model as input, mimicking "function overloading" in R

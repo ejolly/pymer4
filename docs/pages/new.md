@@ -28,6 +28,11 @@ Some code runs as before but gives different results. Read [Migrating from 0.9 t
 - `.emmeans()` and `.emtrends()` take `infer`, which chooses whether to show intervals and tests, e.g. `infer=True` adds p-values to means and slopes
 - `marginaleffects` is a new required R package. `conda` and `pixi` install it; if you installed `pymer4` with `pip`, run `install.packages("marginaleffects")` in R
 
+#### Mediation
+
+- `mediate()` tests whether the effect of a treatment on an outcome goes through a mediator, with R's `mediation::mediate()`: `mediate(model_m, model_y, treat="x", mediator="m")` returns the indirect effect (ACME), direct effect (ADE), total effect and proportion mediated. `lm` and `glm` models get bootstrap intervals; `lmer` and `glmer` models get R's quasi-Bayesian intervals, since R cannot bootstrap them. See the [mediation tutorial](../tutorials/08_mediation.ipynb).
+- `mediation` is a new required R package. `conda` and `pixi` install it; if you installed `pymer4` with `pip`, run `install.packages("mediation")` in R
+
 #### Plotting
 
 Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.plots` that takes the table, so it also works on `tidystats` output. See the [plotting tutorial](../tutorials/07_plotting.ipynb).
