@@ -2,8 +2,8 @@ import rpy2.robjects as ro
 from polars.testing import assert_frame_equal
 
 from pymer4 import mediate
-from pymer4.models import glm, lm
-from pymer4.tidystats.bridge import R2polars
+from pymer4.models import glm, lm, lmer
+from pymer4.tidystats.bridge import R2polars, polars2R
 
 # R's values for the given fields of a mediation::mediate() result, one row per
 # field. The total effect is tau.coef with tau.ci and tau.p; every other effect
@@ -78,3 +78,27 @@ def test_mediate_binomial_outcome_rows(mtcars):
         sims=50,
     )
     assert_frame_equal(out.select(NUMERIC), expected.select(NUMERIC))
+
+
+def test_mediate_mixed_matches_r(sample_data):
+    model_m = lmer("IV2 ~ IV1 + (1 | Group)", sample_data)
+    model_y = lmer("DV ~ IV2 + IV1 + (1 | Group)", sample_data)
+    ro.r("set.seed(1)")
+    out = mediate(model_m, model_y, treat="IV1", mediator="IV2", nboot=50)
+    assert out["effect"].to_list() == ["ACME", "ADE", "Total Effect", "Prop. Mediated"]
+
+    # The same two models fit by lme4 in R, so R's result does not depend on
+    # how pymer4 passes its models
+    r_fit_and_mediate = ro.r(
+        """
+        function(data, rows) {
+            model_m <- lme4::lmer(IV2 ~ IV1 + (1 | Group), data)
+            model_y <- lme4::lmer(DV ~ IV2 + IV1 + (1 | Group), data)
+            rows(model_m, model_y, c("d1", "z0", "tau.coef", "n0"),
+                 treat = "IV1", mediator = "IV2", sims = 50)
+        }
+        """
+    )
+    expected = R2polars(r_fit_and_mediate(polars2R(sample_data), r_mediate_rows))
+    assert_frame_equal(out.select(NUMERIC), expected.select(NUMERIC), rel_tol=1e-6)
+    assert any("quasi-Bayesian" in line for line in model_y.r_console)

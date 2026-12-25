@@ -2,7 +2,13 @@
 Mediation analysis with R's ``mediation`` package.
 """
 
+from .models import glmer, lmer
 from .tidystats import mediation as ts_mediation
+
+QUASI_BAYES_NOTE = (
+    "pymer4: boot='auto' used quasi-Bayesian intervals (boot = FALSE): R's "
+    "mediation package cannot bootstrap lmer or glmer models\n"
+)
 
 __all__ = ["mediate"]
 
@@ -31,6 +37,8 @@ def mediate(
 
     Effects compare two values of the treatment, R's ``control.value = 0`` and ``treat.value = 1`` by default, so for a continuous treatment they are the effects of going from 0 to 1. Pass other values with ``**{"control.value": ..., "treat.value": ...}``.
 
+    Models can be ``lm``, ``glm``, ``lmer`` or ``glmer``. For mixed models R supports one grouping factor per model and quasi-Bayesian intervals only, and the table gives the effects averaged over groups; the effects for each group are in the R object that :func:`pymer4.tidystats.mediate` returns.
+
     ``treat`` and ``mediator`` must name data columns that the formulas use as they are, without a transform such as ``center(x)``. Use R's ``set.seed()`` for reproducible results.
 
     Args:
@@ -38,7 +46,7 @@ def mediate(
         model_y (pymer4.models): the outcome model; fit first if it is not fitted
         treat (str): name of the treatment column, used in both models
         mediator (str): name of the mediator column: the response of ``model_m`` and a predictor in ``model_y``
-        boot (str | bool, optional): ``"auto"`` (default) or ``True`` for nonparametric bootstrap intervals, ``False`` for R's quasi-Bayesian intervals, which simulate the model coefficients from their sampling distribution
+        boot (str | bool, optional): ``True`` for nonparametric bootstrap intervals, ``False`` for R's quasi-Bayesian intervals, which simulate the model coefficients from their sampling distribution. ``"auto"`` (default) bootstraps when both models are ``lm`` or ``glm`` and uses quasi-Bayesian intervals when either is ``lmer`` or ``glmer``, which R cannot bootstrap; a note then says so in the outcome model's ``r_console``. R's own default is ``False``
         nboot (int, optional): Number of bootstrap samples or simulations, R's ``sims``. Defaults to 1000.
         conf_level (float, optional): Confidence level. Defaults to 0.95.
         conf_method (str, optional): Bootstrap interval type, R's ``boot.ci.type``: "perc" or "bca". Defaults to "perc".
@@ -61,7 +69,9 @@ def mediate(
     model_y._route_r_output()
 
     if boot == "auto":
-        boot = True
+        boot = not any(isinstance(model, (lmer, glmer)) for model in (model_m, model_y))
+        if not boot:
+            model_y.r_console.append(QUASI_BAYES_NOTE)
 
     result = ts_mediation.mediate(
         model_m,

@@ -54,10 +54,31 @@ function(x) {
 """
 )
 
+# mediate() identifies models by class and by the name in their call, and
+# pymer4's mixed fits differ from R's on both: lmer fits have lmerTest's class,
+# which mediate() rejects ("mediator model is not yet implemented"), and fits
+# made through rpy2 hold the fitting function itself, not its name, as the head
+# of their call, which mediate() compares with "lmer". The R function below
+# returns a copy that R's own lmer() or glmer() call would have made: the same
+# fit as class lmerMod (without lmerTest's df slots) with the call's head set
+# to the function's name. Other models are returned as they are.
+_as_lme4_fit_r = ro.r(
+    """
+function(model) {
+    if (!methods::is(model, "merMod")) return(model)
+    if (methods::is(model, "lmerModLmerTest")) model <- methods::as(model, "lmerMod")
+    model@call[[1]] <- as.name(if (methods::is(model, "glmerMod")) "glmer" else "lmer")
+    model
+}
+"""
+)
+
 
 @ensure_r_input
 def mediate(model_m, model_y, treat, mediator, **kwargs):
     """Estimate causal mediation effects from a mediator model and an outcome model using `mediation::mediate() <https://www.rdocumentation.org/packages/mediation/topics/mediate>`_. Arguments keep R's defaults, so intervals are quasi-Bayesian unless ``boot=True``. Use R's ``set.seed()`` for reproducible results.
+
+    Models can be `lm`, `glm`, `lmer` or `glmer`. R bootstraps only `lm` and `glm` models, and for mixed models supports one grouping factor per model. R gets a copy of each `lmer` or `glmer` model that has lme4's class and a call that names ``lmer`` or ``glmer``, because ``mediate()`` identifies models by both and does not recognise lmerTest's class; the model passed in is unchanged. For mixed models the result also holds the effects for each group (``d0.group``, ...).
 
     Args:
         model_m (R model | pymer4 model): the mediator model, e.g. ``m ~ x``
@@ -70,7 +91,11 @@ def mediate(model_m, model_y, treat, mediator, **kwargs):
         R ListVector: R's ``mediate`` object, which holds each effect, its interval and p-value, and its simulated or bootstrapped values (``d0``, ``d0.ci``, ``d0.p``, ``d0.sims``, ...). Pass it to :func:`mediate_summary` for a table
     """
     return lib_mediation.mediate(
-        model_m, model_y, treat=treat, mediator=mediator, **kwargs
+        _as_lme4_fit_r(model_m),
+        _as_lme4_fit_r(model_y),
+        treat=treat,
+        mediator=mediator,
+        **kwargs,
     )
 
 
@@ -78,7 +103,7 @@ def mediate(model_m, model_y, treat, mediator, **kwargs):
 def mediate_summary(result):
     """The table R prints for `summary.mediate() <https://www.rdocumentation.org/packages/mediation/topics/summary.mediate>`_ and `summary.mediate.mer() <https://www.rdocumentation.org/packages/mediation/topics/summary.mediate.mer>`_, with R's rows and labels.
 
-    R prints four rows (``ACME``, ``ADE``, ``Total Effect``, ``Prop. Mediated``) when the outcome model is linear and has no treatment-by-mediator interaction. Otherwise the effects depend on the treatment level and R prints ten: the ACME, ADE and proportion mediated under control, under treatment and averaged over the two, and the total effect.
+    For mixed models the table is R's default, the effects averaged over groups. R prints four rows (``ACME``, ``ADE``, ``Total Effect``, ``Prop. Mediated``) when the outcome model is linear and has no treatment-by-mediator interaction. Otherwise the effects depend on the treatment level and R prints ten: the ACME, ADE and proportion mediated under control, under treatment and averaged over the two, and the total effect.
 
     Args:
         result (R ListVector): result of :func:`mediate`
