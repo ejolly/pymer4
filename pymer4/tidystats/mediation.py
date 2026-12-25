@@ -1,12 +1,35 @@
 """Causal mediation analysis with R's `mediation <https://www.rdocumentation.org/packages/mediation>`_ package"""
 
 import rpy2.robjects as ro
+from rpy2.rinterface_lib.embedded import RRuntimeError
 
 from .bridge import ensure_py_output, ensure_r_input, importr
 
 __all__ = ["mediate", "mediate_summary"]
 
 lib_mediation = importr("mediation")
+
+# Messages of R errors with which mediate() refuses models or arguments, and
+# what the user should change. mediate() raises these as ValueErrors
+R_REFUSALS = {
+    "'boot' must be 'FALSE' for models used": (
+        "R's mediation package cannot bootstrap lmer or glmer models; use "
+        "boot=False or boot='auto' for quasi-Bayesian intervals"
+    ),
+    "mediate does not support more than two levels per model": (
+        "R's mediation package supports one grouping factor per model, "
+        "e.g. (1 | g) but not (1 | g) + (1 | h)"
+    ),
+    "groups do not match between mediator and outcome models": (
+        "with a mixed outcome model the mediator model must be mixed too: fit "
+        "it as lmer or glmer with the outcome model's grouping factor"
+    ),
+    "undefined columns selected": (
+        "R did not find treat or mediator in a model's data; both must name "
+        "data columns used in the formulas without a transform, e.g. x and not "
+        "center(x). Make a transformed column with pymer4.expressions first"
+    ),
+}
 
 # The R function below returns the table that summary() of a mediate() result
 # prints. No R function returns it: print.summary.mediate() and
@@ -89,14 +112,24 @@ def mediate(model_m, model_y, treat, mediator, **kwargs):
 
     Returns:
         R ListVector: R's ``mediate`` object, which holds each effect, its interval and p-value, and its simulated or bootstrapped values (``d0``, ``d0.ci``, ``d0.p``, ``d0.sims``, ...). Pass it to :func:`mediate_summary` for a table
+
+    Raises:
+        ValueError: when R refuses the models or arguments, with R's error as the cause: ``boot=True`` with an `lmer` or `glmer` model; more than one grouping factor in a model; an `lm` or `glm` mediator model with a mixed outcome model; ``treat`` or ``mediator`` not found in a model's data, e.g. because the formula transforms it. Other R errors are raised as they are
     """
-    return lib_mediation.mediate(
-        _as_lme4_fit_r(model_m),
-        _as_lme4_fit_r(model_y),
-        treat=treat,
-        mediator=mediator,
-        **kwargs,
-    )
+    try:
+        return lib_mediation.mediate(
+            _as_lme4_fit_r(model_m),
+            _as_lme4_fit_r(model_y),
+            treat=treat,
+            mediator=mediator,
+            **kwargs,
+        )
+    except RRuntimeError as error:
+        r_message = str(error).strip()
+        for refusal, what_to_change in R_REFUSALS.items():
+            if refusal in r_message:
+                raise ValueError(f"{what_to_change} (R: {r_message})") from error
+        raise
 
 
 @ensure_py_output

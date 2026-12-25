@@ -1,5 +1,8 @@
+import polars as pl
+import pytest
 import rpy2.robjects as ro
 from polars.testing import assert_frame_equal
+from rpy2.rinterface_lib.embedded import RRuntimeError
 
 from pymer4 import mediate
 from pymer4.models import glm, lm, lmer
@@ -102,3 +105,44 @@ def test_mediate_mixed_matches_r(sample_data):
     expected = R2polars(r_fit_and_mediate(polars2R(sample_data), r_mediate_rows))
     assert_frame_equal(out.select(NUMERIC), expected.select(NUMERIC), rel_tol=1e-6)
     assert any("quasi-Bayesian" in line for line in model_y.r_console)
+
+
+def _refusal_cases(mtcars, sample_data):
+    """Models and arguments R's mediate() refuses, with words from pymer4's error"""
+    blocked = sample_data.with_columns(Block=pl.int_range(pl.len()) % 5)
+    return {
+        "bootstrap": (
+            lmer("IV2 ~ IV1 + (1 | Group)", sample_data),
+            lmer("DV ~ IV2 + IV1 + (1 | Group)", sample_data),
+            dict(treat="IV1", mediator="IV2", boot=True),
+            "cannot bootstrap",
+        ),
+        "two_groups": (
+            lmer("IV2 ~ IV1 + (1 | Group) + (1 | Block)", blocked),
+            lmer("DV ~ IV2 + IV1 + (1 | Group) + (1 | Block)", blocked),
+            dict(treat="IV1", mediator="IV2"),
+            "one grouping factor",
+        ),
+        "lm_mediator": (
+            lm("IV2 ~ IV1", sample_data),
+            lmer("DV ~ IV2 + IV1 + (1 | Group)", sample_data),
+            dict(treat="IV1", mediator="IV2"),
+            "mediator model",
+        ),
+        "transform": (
+            lm("wt ~ center(hp)", mtcars),
+            lm("mpg ~ wt + center(hp)", mtcars),
+            dict(treat="hp", mediator="wt"),
+            "without a transform",
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    "case", ["bootstrap", "two_groups", "lm_mediator", "transform"]
+)
+def test_mediate_rewords_r_refusals(case, mtcars, sample_data):
+    model_m, model_y, kwargs, message = _refusal_cases(mtcars, sample_data)[case]
+    with pytest.raises(ValueError, match=message) as error:
+        mediate(model_m, model_y, nboot=10, **kwargs)
+    assert isinstance(error.value.__cause__, RRuntimeError)

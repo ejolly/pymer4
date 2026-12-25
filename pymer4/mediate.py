@@ -57,6 +57,7 @@ def mediate(
 
     Raises:
         ValueError: if ``boot`` is not ``"auto"``, ``True`` or ``False``
+        ValueError: when R refuses the models or arguments, with R's error as the cause: ``boot=True`` with an ``lmer`` or ``glmer`` model; more than one grouping factor in a model; an ``lm`` or ``glm`` mediator model with a mixed outcome model; ``treat`` or ``mediator`` not found in a model's data, e.g. because the formula transforms it
     """
     if boot not in ("auto", True, False):
         raise ValueError(f"boot must be 'auto', True or False, not {boot!r}")
