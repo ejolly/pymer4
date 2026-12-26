@@ -265,7 +265,7 @@ def model_response(r_model):
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
-        DataFrame: one row per row R used, in the order of :func:`used_rows`, with one column, ``response``: an ``Enum`` with R's levels in R's order for a factor, ``Boolean`` for a logical, otherwise numbers. A matrix response, e.g. ``cbind(successes, failures)``, has one column per matrix column, named as R's ``data.frame()`` names them
+        DataFrame: one row per row R used, in the order of :func:`used_rows`, with one column, ``response``: an ``Enum`` with R's levels in R's order for a factor, ``Boolean`` for a logical, otherwise numbers. A matrix response, e.g. ``cbind(successes, failures)``, has one column per matrix column, e.g. ``response_successes``
     """
     response = lib_stats.model_response(lib_stats.model_frame(r_model))
     return R2polars(lib_base.data_frame(response=response))

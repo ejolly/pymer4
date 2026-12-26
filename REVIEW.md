@@ -286,7 +286,7 @@ Status (2026-12-25): done; `pixi run tests-all` passes with 409 tests (400 befor
 - **Proposed tests**: written, except `test_lmer_boot_matches_bootmer` (`test_lmer_boot_conf_level_matches_bootmer` covers it) and `test_compare_lm_matches_r` (`test_compare_tidy_matches_r[lm]` covers it).
 - **Housekeeping**: tests that span classes live in `test_models.py`; R is called through the `r_table` and `r_vector` fixtures (`test_mediate.py` keeps its own helpers, which pass R functions between calls); `slow` marks the tests over about 2 s; `pixi run tests` runs 403 tests in 49 s (375 in 45 s before).
 - **Found by the tests and fixed**: an unfitted model's `.design_matrix` kept factor levels that `subset` or missing values remove (`factor(cyl)6` with `subset = cyl != 6`), unlike the fitted one; `_r_design_matrix` passes `drop.unused.levels = TRUE` to `model.frame()`, as `lm()` and lme4 do.
-- **Open**: `glm` bootstrap intervals are not compared with `boot::boot`; `test_compare_glm_default_test_is_rs` compares one p-value at the default tolerance.
+- **Added** (Eshin, 2026-12-26): `test_glm_boot_matches_r_boot` against `boot::boot()` and `boot.ci()`; `test_lmer_boot_rank_deficient` against `lme4::bootMer()` on a model with an aliased column; `test_residual_panels_mixed_na_exclude` against lme4's residuals and Q-Q positions. The last found that `residual_panels()`, and so `plot_resid()`, failed for a mixed model fitted with `na.exclude`: the Q-Q positions counted the rows R returns as `NA`. They are left out, as lattice leaves them out. `compare()` of `glm` models is compared with the whole `anova()` table (`test_compare_tidy_matches_r[glm]`), and `skmer` with two grouping factors is in `test_skmer_partial_grouping_columns`.
 
 ### Cannot fail as named
 
@@ -381,6 +381,7 @@ Status (2026-12-25): fixed; `pixi run tests-all` passes with 423 tests, lint is 
 - Fixed (decided): `explore()` formulas take columns and levels named after Python keywords (`class`), with `"mem"` and `"ame"`; `fit(conf_method="profile", profile_varying=True)` gives the random-effect standard deviations and correlations profile intervals, as `confint(method = "profile")` does, at R's cost (0.4 s to 9.2 s on the sleep model).
 - Fixed: `explore("factor(cyl)[4 - 6]")` raises an error that names the column to use, `cyl[4 - 6]`.
 - Fixed (decided): `fit(profile_varying=True)` raises unless `conf_method="profile"`.
+- Third review, of `e6d3e79..da8bad9` (one reviewer, every finding reproduced), fixed: the `lm` summary header printed `nan` and a stray `*` where R reports `NaN` (it reads "null", as for `NA`); `explore()` formulas take every R name with a dot (`x.1`, `Score..1.`), read before Python parses the formula; a date-time column with `NaN` stays a date-time; the column-collision error names both R columns; the `.explore()` docstring says dots and keywords work; `model_response()` names a matrix response's columns as the bridge does.
 - `test_load_old_style_state` is written; `test_subset_numbers_raise` and `test_data_subset_length_raises` are not (Eshin).
 
 ## Checked and sound
@@ -391,11 +392,6 @@ Status (2026-12-25): fixed; `pixi run tests-all` passes with 423 tests, lint is 
 - **`residuals.py`** against `stats:::plot.lm`, `lme4:::plot.merMod`, `lme4:::qqmath.merMod` in R 4.5.3 and lme4 2.0.6: residual types, Q-Q positions and line, scale-location, Cook's contours, labelled points.
 - **`plots.py`**: no seaborn statistics, no theme or rcParams; `_grid` routes keywords as documented; reference lines sit at the right value on link and exponentiated scales.
 - **`fixed_effects()`** against R for all four classes, including aliased coefficients; the broom.mixed `augment` workaround does what `CLAUDE.md` says and no more.
-- **Bridge**: `con2R` matches `gmodels::make.contrasts`; declared levels and contrasts reach fixed and random-slope terms; `prepare_new_data` handles unseen, missing and NA levels; nulls, Enum order, large integers, empty and single-row frames convert correctly.
-- **Models**: every method that calls R routes its output, except those in 1.5 and 1.15; `@requires_fit` guards are in place; save and load keep factors, contrasts, bootstraps and a working `r_model`; seeded bootstraps reproduce.
-- **`simulation.py`**: seeded, and recovers its parameters when fitted with `lmer` and a logistic `glm`.
-- **Docs**: no notebook or page calls a missing method or attribute; versions agree; every R package imported is in `pyproject.toml` and `check_rlibs`.
+- **Bridge**: `con2R` matches `gmodels::make.contrasts`; declared levels and contrasts reach fixed and random-slope terms; `prepare_new_data` handles unseen, missing and NA levels; nulls, Enum order, large integers, empty## Not covered
 
-## Not covered
-
-`skmer` with interactions or several grouping factors; `lmer` bootstrap on rank-deficient designs; failed `bootMer` replicates; `model_performance_cv`, `model_icc`, `report` beyond a smoke run; Gamma `glmer`; weighted `lm` residual panels; `na.exclude` in the mixed Q-Q; nested factors with `at=` on a `factor()` term; `plots.design` with custom contrasts; the full test suite in one run.
+By decision (Eshin, 2026-12-26), no tests for: failed `bootMer` replicates, which are hard to force and are R's to handle; `skmer` with interactions, whose formula goes to R as written; `model_performance_cv`, `model_icc` and `report` beyond a smoke run; nested factors with `at=` on a `factor()` term, where pymer4's means can differ from R's (`CLAUDE.md`); `plots.design` with custom contrasts, whose labels are R's.

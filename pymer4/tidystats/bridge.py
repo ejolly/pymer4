@@ -360,11 +360,15 @@ def _restore_nan(rdf, pl_df):
     Uses `base::is.nan() <https://www.rdocumentation.org/packages/base/topics/is.finite>`_, which is False for ``NA``.
     """
     for position, column in enumerate(rdf):
-        if not isinstance(column, ro.vectors.FloatVector) or "Date" in column.rclass:
+        name = pl_df.columns[position]
+        # Dates and date-times are numbers in R but not in polars
+        if (
+            not isinstance(column, ro.vectors.FloatVector)
+            or not pl_df[name].dtype.is_float()
+        ):
             continue
         is_nan = np.asarray(lib_base.is_nan(column), dtype=bool)
         if is_nan.any():
-            name = pl_df.columns[position]
             pl_df = pl_df.with_columns(
                 pl.when(pl.Series(is_nan))
                 .then(float("nan"))
@@ -468,10 +472,11 @@ def _python_column_name(name):
 def _Rdot_to_Pyunder(df):
     """Rename the columns of ``df`` with ``_python_column_name()``; raises if two columns would get the same name"""
     new_cols = [_python_column_name(c) for c in df.columns]
-    for old_name, new_name in zip(df.columns, new_cols):
-        if new_cols.count(new_name) > 1 and old_name != new_name:
+    for new_name in new_cols:
+        sources = [old for old, new in zip(df.columns, new_cols) if new == new_name]
+        if len(sources) > 1:
             raise ValueError(
-                f"R's columns {old_name!r} and {new_name!r} would both be named "
+                f"R's columns {sources[0]!r} and {sources[1]!r} would both be named "
                 f"{new_name!r}, because '.' in a column name becomes '_'. Rename one of them in the data"
             )
     df.columns = new_cols

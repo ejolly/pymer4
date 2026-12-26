@@ -65,8 +65,8 @@ def _diagnostic(model, name, fallback):
 
 
 def _format_stat(value, decimals=None):
-    """Format a statistic for a summary header: a count (degrees of freedom, observations) as a whole number when ``decimals`` is None, any other statistic rounded to ``decimals``, and "null" if R reports none."""
-    if value is None:
+    """Format a statistic for a summary header: a count (degrees of freedom, observations) as a whole number when ``decimals`` is None, any other statistic rounded to ``decimals``, and "null" if R reports none, as ``NA`` or ``NaN``."""
+    if value is None or np.isnan(value):
         return "null"
     # e.g. the AIC of a model with as many parameters as rows
     if not np.isfinite(value):
@@ -287,7 +287,7 @@ def summary_lm_table(model, decimals=3):
     df_resid = _format_stat(diagnostics["df_residual"].item())
     fstat = _format_stat(diagnostics["statistic"].item(), decimals)
     fstat_p = diagnostics["p_value"].item()
-    if fstat_p is None:
+    if fstat_p is None or np.isnan(fstat_p):
         fstat_p = "null"
     else:
         # Formatted by the same rule as the table's p-value column

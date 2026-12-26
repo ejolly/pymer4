@@ -161,6 +161,7 @@ Every plot method and `pymer4.plots` function passes its keyword arguments to `s
 - `tidystats` functions convert pymer4 models passed as keyword arguments, and lists of booleans become R logical vectors, with `None` as `NA`
 - `tidystats.fixef()` and `ranef()` accept pymer4 models, and the functions in `tidystats.multimodel` raise a clear `TypeError` for unsupported inputs
 - fits with `na.action = na.exclude` keep the rows R dropped as nulls in `.fitted`, `.resid` and the other columns `.fit()` adds
+- `.plot_resid()` and `tidystats.residual_panels()` work for `lmer` and `glmer` models fitted with `na.action = na.exclude`
 
 #### Mixed models
 

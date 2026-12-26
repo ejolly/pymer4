@@ -110,3 +110,18 @@ def test_family_inverse_gaussian_spellings(mtcars, r_vector, family):
     m = glm("mpg ~ wt", data=mtcars, family=family).fit()
     expected = r_vector("coef(glm(mpg ~ wt, inverse.gaussian, d))", d=mtcars)
     np.testing.assert_allclose(m.params["estimate"], expected)
+
+
+def test_glm_boot_matches_r_boot(mtcars, r_table):
+    m = glm("am ~ wt", data=mtcars, family="binomial")
+    ro.r("set.seed(1)")
+    m.fit(conf_method="boot", nboot=100, parallel="no", verbose=False)
+    expected = r_table(
+        """set.seed(1)
+        b <- boot::boot(d, function(x, i) stats::coef(stats::glm(am ~ wt, binomial, data = x[i, ])), R = 100)
+        as.data.frame(t(sapply(1:2, function(k) utils::tail(boot::boot.ci(b, type = "perc", index = k)[["percent"]][1, ], 2))))""",
+        d=mtcars,
+    )
+    np.testing.assert_allclose(
+        m.result_fit.select("conf_low", "conf_high").to_numpy(), expected.to_numpy()
+    )

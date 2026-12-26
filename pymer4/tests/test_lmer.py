@@ -611,6 +611,25 @@ def test_lmer_boot_conf_level_matches_bootmer(sleep, r_table):
     )
 
 
+def test_lmer_boot_rank_deficient(sleep, r_table):
+    # lme4 drops the aliased column, so the bootstrap has one statistic fewer than terms
+    data = sleep.with_columns(Days2=pl.col("Days") * 2)
+    m = lmer("Reaction ~ Days + Days2 + (1 | Subject)", data=data)
+    m.fit(conf_method="boot", nboot=50, seed=1, verbose=False)
+    expected = r_table(
+        """m <- lmerTest::lmer(Reaction ~ Days + Days2 + (1 | Subject), d)
+        set.seed(1)
+        b <- lme4::bootMer(m, lme4::fixef, nsim = 50)
+        as.data.frame(broom::tidy(b, conf.int = TRUE))""",
+        d=data,
+    )
+    estimated = m.result_fit.filter(pl.col("term").is_in(expected["term"].to_list()))
+    np.testing.assert_allclose(
+        estimated.select("conf_low", "conf_high").to_numpy(),
+        expected.select("conf_low", "conf_high").to_numpy(),
+    )
+
+
 def test_grouping_only_call_keeps_coding(sleep_g, r_table):
     # factor(g) in a grouping term does not discard g's coding in the fixed effects
     formula = "Reaction ~ Days + g + (1 | Subject) + (1 | Subject:factor(g))"

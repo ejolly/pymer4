@@ -415,6 +415,31 @@ def test_residual_panels_mixed_matches_lme4(sleep, r_table):
         np.testing.assert_allclose(qq["y"], expected["qy"], rtol=1e-6)
 
 
+def test_residual_panels_mixed_na_exclude(sleep_missing, r_table):
+    # R's residuals have NA in the rows na.exclude kept; the panels leave them out
+    model = lmer(
+        "Reaction ~ Days + (1 | Subject)",
+        data=sleep_missing,
+        **{"na.action": ro.r("na.exclude")},
+    )
+    panels = ts.residual_panels(model.fit(verbose=False))
+    expected = r_table(
+        """m <- lme4::lmer(Reaction ~ Days + (1 | Subject), d, na.action = na.exclude)
+        v <- residuals(m, type = "pearson", scaled = TRUE)
+        v <- v[!is.na(v)]
+        keep <- !is.na(fitted(m))
+        data.frame(fx = fitted(m)[keep], fy = residuals(m, type = "pearson")[keep],
+                   qx = qnorm(ppoints(length(v))), qy = sort(v))""",
+        d=sleep_missing,
+    )
+    fitted = panels.filter(panel="Residuals vs Fitted", layer="points")
+    qq = panels.filter(panel="Q-Q Residuals", layer="points")
+    np.testing.assert_allclose(fitted["x"], expected["fx"], rtol=1e-6)
+    np.testing.assert_allclose(fitted["y"], expected["fy"], rtol=1e-6)
+    np.testing.assert_allclose(qq["x"], expected["qx"], rtol=1e-10)
+    np.testing.assert_allclose(qq["y"], expected["qy"], rtol=1e-6)
+
+
 def test_residual_panels_reference_lines(mtcars, sleep, r_table, r_vector):
     model = lm("mpg ~ wt + hp", data=mtcars).fit()
     panels = ts.residual_panels(model)

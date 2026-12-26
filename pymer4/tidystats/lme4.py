@@ -31,7 +31,7 @@ lib_base = importr("base")
 
 
 def _is_mixed(r_model):
-    """Whether an R model is a mixed model from ``lmer()`` or ``glmer()``: R's ``inherits(model, "merMod")``"""
+    """Whether an R model is a mixed model from ``lmer()`` or ``glmer()``: R's `inherits(model, "merMod") <https://www.rdocumentation.org/packages/base/topics/class>`_"""
     return isinstance(r_model, RS4) and bool(lib_base.inherits(r_model, "merMod")[0])
 
 

@@ -290,7 +290,7 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
         has_link (bool): whether the model is a ``glm`` or ``glmer``
 
     Returns:
-        DataFrame: table of means, slopes or contrasts, with the column names emmeans uses; factors R returns as text or factors are ``Enum`` columns of the levels asked for, in that order, as in emmeans' tables
+        DataFrame: table of means, slopes or contrasts, with the column names emmeans uses and rows in emmeans' order. Predictor columns keep the type marginaleffects returns, which can differ from emmeans': a text column that is not a declared factor is ``String`` here and an ``Enum`` in emmeans' table
 
     Raises:
         ValueError: if ``p_adjust`` is not one of these, or the formula uses a column in ``RESERVED_NAMES``
@@ -425,16 +425,24 @@ def _mean_name(model, type, has_link):
 # Python's reserved words, which can be column or level names, e.g. class
 PYTHON_KEYWORDS = "|".join(sorted(set(keyword.kwlist) - {"True", "False", "None"}))
 PLACEHOLDER = "_reserved_word_"
+# A name with a dot in it: starts with a letter that is not part of a number, e.g. the e of 1.5e3
+DOTTED_NAME = re.compile(r"(?<![\w.])[A-Za-z][\w.]*\.[\w.]*")
+DOT_PLACEHOLDER = "_r_dot_"
 
 
 def _parse(side: str, formula: str) -> ast.expr:
     """One side of the formula as a Python expression.
 
-    Python cannot parse its reserved words as names, so each one outside quotes gets a
-    prefix before parsing, which is taken off the names afterwards.
+    Python cannot parse its reserved words as names, nor R names with a dot such as
+    ``Sepal.Length`` or ``x.1``. Outside quotes, each dot in a name is swapped for a
+    placeholder and each reserved word gets a prefix before parsing; both are undone in
+    the names afterwards.
     """
     pieces = re.split(r"""("[^"]*"|'[^']*')""", side.strip())
     for i in range(0, len(pieces), 2):  # the pieces outside quotes
+        pieces[i] = DOTTED_NAME.sub(
+            lambda name: name.group().replace(".", DOT_PLACEHOLDER), pieces[i]
+        )
         pieces[i] = re.sub(rf"\b({PYTHON_KEYWORDS})\b", rf"{PLACEHOLDER}\1", pieces[i])
     try:
         expression = ast.parse("".join(pieces), mode="eval").body
@@ -445,18 +453,8 @@ def _parse(side: str, formula: str) -> ast.expr:
         ) from None
     for node in ast.walk(expression):
         if isinstance(node, ast.Name):
-            node.id = node.id.removeprefix(PLACEHOLDER)
-    return _JoinDottedNames().visit(expression)
-
-
-class _JoinDottedNames(ast.NodeTransformer):
-    """Make ``a.b``, which Python reads as attribute ``b`` of ``a``, the one name ``a.b``, as in R"""
-
-    def visit_Attribute(self, node):
-        self.generic_visit(node)
-        if isinstance(node.value, ast.Name):
-            return ast.Name(f"{node.value.id}.{node.attr.removeprefix(PLACEHOLDER)}")
-        return node
+            node.id = node.id.removeprefix(PLACEHOLDER).replace(DOT_PLACEHOLDER, ".")
+    return expression
 
 
 def _split_sum(node: ast.expr) -> list[ast.expr]:

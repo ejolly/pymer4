@@ -57,10 +57,16 @@ function(x) {
         # plot.merMod(): form = resid(., type = "pearson") ~ fitted(.)
         r <- stats::residuals(x, type = "pearson")
         f <- stats::fitted(x)
+        # na.exclude leaves NA in the rows R dropped, which lattice does not draw
+        drawn <- !is.na(r) & !is.na(f)
+        r <- r[drawn]
+        f <- f[drawn]
         p1 <- "Residuals vs Fitted"
         # qqmath.merMod(): residuals(x, type = "pearson", scaled = TRUE)
         # against qnorm(ppoints(n)), with panel.qqmathline()
         values <- stats::residuals(x, type = "pearson", scaled = TRUE)
+        # lattice::panel.qqmath() takes its positions from the values that are not NA
+        values <- values[!is.na(values)]
         p2 <- "Q-Q Residuals"
         qx <- stats::qnorm(stats::ppoints(length(values)))
         qy <- sort(values)
