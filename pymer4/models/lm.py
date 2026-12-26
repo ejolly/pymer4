@@ -1,4 +1,4 @@
-from .base import model
+from .base import enable_logging, model
 from ..tidystats.stats import lm as lm_
 from ..tidystats.tables import summary_lm_table
 from ..tidystats.stats import boot_lm
@@ -68,6 +68,7 @@ class lm(model):
         if save_boots:
             self.result_boots = boots
 
+    @enable_logging
     def fit(
         self,
         summary=False,

@@ -3,7 +3,14 @@ import polars as pl
 import rpy2.robjects as ro
 from .bridge import importr
 
-from .bridge import R2numpy, R2polars, ensure_py_output, ensure_r_input, numpy2R
+from .bridge import (
+    R2numpy,
+    R2polars,
+    convert_argkwarg_model,
+    ensure_py_output,
+    ensure_r_input,
+    numpy2R,
+)
 from .tibble import as_tibble
 
 __all__ = [
@@ -16,7 +23,7 @@ __all__ = [
     "design_terms",
     "design_rows",
     "cor",
-    "dropped_rows",
+    "used_rows",
     "sigma",
     "boot_lm",
     "set_codings",
@@ -204,22 +211,23 @@ def cor(data):
     return out.insert_column(0, pl.Series("term", list(lib_base.rownames(r_matrix))))
 
 
-_r_dropped_rows = ro.r(
-    'function(model) as.integer(attr(stats::model.frame(model), "na.action"))'
-)
-
-
-@ensure_r_input
-def dropped_rows(model):
-    """Rows of the input data that R dropped when fitting a model because of missing values.
+def used_rows(model, data):
+    """Rows of the data that R used to fit a model: the positions in ``data`` of the row names of the model's `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_, which keeps the row names of the data. R leaves out rows that ``subset`` excludes and rows with a missing value in a formula variable or weight.
 
     Args:
         model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        data (DataFrame): the data the model was fit to
 
     Returns:
-        ndarray: 0-based row numbers; empty if no rows were dropped
+        ndarray: 0-based row numbers, one per row of ``model.frame()``, in its order
     """
-    return np.array(_r_dropped_rows(model), dtype=int) - 1
+    frame = lib_stats.model_frame(convert_argkwarg_model(model))
+    row_names = lib_base.rownames(frame)
+    if isinstance(data, pl.DataFrame):
+        # polars2R() names the rows of a polars table 0, 1, ..., so each name is
+        # a position; reading it saves converting the whole table to look it up
+        return np.array(row_names).astype(int)
+    return np.array(lib_base.match(row_names, lib_base.rownames(data)), dtype=int) - 1
 
 
 @ensure_r_input
@@ -267,7 +275,9 @@ def boot_lm(
     # transforms took on the original data (scale(x), poly(x, 2)),
     # as predict() uses them; the formula itself would recompute them on each
     # resample. The model's weights (one per fitted row)
-    # are resampled with their rows. A refit that fails, or that cannot estimate the
+    # are resampled with their rows. d holds only the rows the model used, so the
+    # refit drops the model's subset, which indexes the rows of the original data.
+    # A refit that fails, or that cannot estimate the
     # same coefficients as the original (e.g. a factor level missing from the
     # resample), gives NA for every coefficient. Written in R because boot::boot()
     # may run it on forked workers, which cannot call back into Python.
@@ -280,6 +290,7 @@ def boot_lm(
                 refit <- stats::update(model, data = d[i, , drop = FALSE], evaluate = FALSE)
                 refit$formula <- stats::terms(model)
                 refit$weights <- weights[i]
+                refit$subset <- NULL
                 coefs <- tryCatch(stats::coef(eval(refit)), error = function(e) NULL)
                 if (length(coefs) != length(original) ||
                     !identical(unname(is.na(coefs)), unname(is.na(original)))) {

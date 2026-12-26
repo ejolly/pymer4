@@ -1,5 +1,5 @@
 from .lm import lm
-from .base import requires_fit
+from .base import enable_logging, requires_fit
 from polars import DataFrame
 from ..tidystats.stats import glm as glm_
 from ..tidystats.tables import summary_glm_table
@@ -31,6 +31,7 @@ class glm(lm):
         self._r_func = glm_
         self._summary_func = summary_glm_table
 
+    @enable_logging
     def fit(
         self,
         summary=False,

@@ -4,8 +4,8 @@ from ..tidystats.stats import (
     design_matrix,
     design_rows,
     design_terms,
-    dropped_rows,
     model_matrix,
+    used_rows,
 )
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import (
@@ -39,7 +39,7 @@ from ..explore import explore_ame, explore_mem, parse_explore
 from ..rfuncs import get_summary
 import polars as pl
 from polars import DataFrame, Series, col
-from .rconsole import RConsole
+from .rconsole import RConsole, print_r_messages
 from .. import plots
 from ..tidystats.bridge import importr
 import inspect
@@ -100,15 +100,6 @@ def requires_fit(func):
     return wrapper
 
 
-# R messages that stay in r_console but are not printed: lme4 warns on every glmer
-# fit about the .hat column broom.mixed::augment() adds, which pymer4 does not use,
-# and broom.mixed warns when it misplaces columns that tidystats.augment() restores
-UNPRINTED_R_MESSAGES = (
-    "the hat matrix may not make sense for GLMMs",
-    "number of items to replace is not a multiple of replacement length",
-)
-
-
 def enable_logging(func=None, *, keep_log=False):
     """Handles the verbose argument for model methods that print to the R console.
 
@@ -157,13 +148,8 @@ def enable_logging(func=None, *, keep_log=False):
             new_messages = self.r_console[n_before:]
         else:
             new_messages = self.r_console
-        shown = [
-            message
-            for message in new_messages
-            if not any(text in message for text in UNPRINTED_R_MESSAGES)
-        ]
-        if verbose and shown:
-            print("R messages: \n" + "\n".join(shown))
+        if verbose:
+            print_r_messages(new_messages)
         return result
 
     return wrapper
@@ -471,22 +457,31 @@ class model(RConsole):
         return fit_stats.select(sorted(fit_stats.columns))
 
     def _get_fits_resids(self):
-        """Updates `.data` with model predictions and residuals using broom's `augment` function. Only the columns R names with a leading dot (``.fitted``, ``.resid``, ...) are added, so they never overwrite data columns; the rest of what ``augment`` returns is the data R fitted, e.g. ``scale(wt)``. ``.fitted`` is on the link scale for ``glm`` and ``glmer``, as ``augment`` gives it. Rows R dropped because of missing values get nulls."""
+        """Updates `.data` with model predictions and residuals using broom's `augment` function. Only the columns R names with a leading dot (``.fitted``, ``.resid``, ...) are added, so they never overwrite data columns; the rest of what ``augment`` returns is the data R fitted, e.g. ``scale(wt)``. ``.fitted`` is on the link scale for ``glm`` and ``glmer``, as ``augment`` gives it. Rows R did not use, because ``subset`` excludes them or they have missing values, get nulls."""
         # Remove columns added by a previous fit so they're replaced, not kept
         if self._augmented_cols:
             self.data = self.data.drop(self._augmented_cols, strict=False)
         augmented = augment(self.r_model)
         self._augmented_cols = [c for c in augmented.columns if c.startswith(".")]
 
-        # R drops rows with missing values, so augment() only returns rows used in
-        # the fit. Match them to rows of .data by row number; dropped rows get nulls
-        used_rows = np.setdiff1d(
-            np.arange(self.data.height), dropped_rows(self.r_model)
-        )
+        # augment() returns one row per row R used in the fit; match them to rows
+        # of .data by row number, and give the rows R did not use nulls
+        rows = used_rows(self.r_model, self.data)
         augmented = augmented.select(self._augmented_cols)
-        self.data = self.data.hstack(
-            _align_rows(augmented, used_rows, self.data.height)
-        )
+        self.data = self.data.hstack(_align_rows(augmented, rows, self.data.height))
+
+    def _clear_results(self):
+        """Mark the model as unfitted and set everything computed from the last fit to None: the fixed-effects table and estimates, fit statistics, design matrix, bootstrap draws, and the results of ``.emmeans()``, ``.emtrends()``, ``.explore()``, ``.empredict()``, ``.jointtest()``, ``.vif()`` and ``.report()``. ``.r_model`` and the columns ``.fit()`` added to ``.data`` stay until the next fit replaces them."""
+        self.fitted = False
+        self.result_fit = None
+        self.params = None
+        self._fit_stats = None
+        self._design_matrix = None
+        self.result_boots = None
+        self.result_emmeans = None
+        self.result_anova = None
+        self.result_vif = None
+        self._report = None
 
     @enable_logging
     def fit(
@@ -511,12 +506,7 @@ class model(RConsole):
             ValueError: if the model was saved by a version before 0.10.0, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
         """
 
-        self.fitted = False  # until every step below finishes
-        self._fit_stats = None  # computed on first read
-        self._design_matrix = None  # computed on first read
-        # results of an earlier fit; a boot fit stores new draws below
-        self.result_boots = None
-        self.result_emmeans = None
+        self._clear_results()  # fitted stays False until every step below finishes
         self._fit_kwargs = dict(
             conf_method=conf_method,
             nboot=nboot,
@@ -565,11 +555,7 @@ class model(RConsole):
             self._require_column(column)
             new_factors[column] = factor_levels(self.data, column, levels)
         self._factors = {**(self._factors or {}), **new_factors}
-        self.fitted = False
-        self._fit_stats = None
-        self._design_matrix = None
-        self.result_boots = None
-        self.result_emmeans = None
+        self._clear_results()
         return self
 
     def unset_factors(self, factors: str | list | None = None):
@@ -594,11 +580,7 @@ class model(RConsole):
             for declared in (self._factors or {}, self._contrasts or {}):
                 for column in factors:
                     declared.pop(column, None)
-        self.fitted = False
-        self._fit_stats = None
-        self._design_matrix = None
-        self.result_boots = None
-        self.result_emmeans = None
+        self._clear_results()
         return self
 
     def _factors_in_use(self):
@@ -683,11 +665,7 @@ class model(RConsole):
                 con2R(coding)
             new_contrasts[column] = coding
         self._contrasts = {**(self._contrasts or {}), **new_contrasts}
-        self.fitted = False
-        self._fit_stats = None
-        self._design_matrix = None
-        self.result_boots = None
-        self.result_emmeans = None
+        self._clear_results()
         return self
 
     def show_contrasts(self):
@@ -780,9 +758,16 @@ class model(RConsole):
         """
         return self.result_fit_stats
 
+    def _with_emmeans_options(self, kwargs):
+        """``kwargs`` for an emmeans call, with ``_emmeans_options`` (Satterthwaite degrees of freedom for mixed models) added where ``kwargs`` does not set them. ``mode`` is emmeans' other name for ``lmer.df``, and R uses ``lmer.df`` when it gets both, so a ``mode`` in ``kwargs`` drops the default ``lmer.df``."""
+        options = dict(self._emmeans_options)
+        if "mode" in kwargs:
+            options.pop("lmer.df", None)
+        return {**options, **kwargs}
+
     def _emmeans_arguments(self, kwargs, p_adjust, normalize, infer):
-        """Arguments shared by ``.emmeans()`` and ``.emtrends()``, in the form R's emmeans takes them"""
-        arguments = dict(kwargs)
+        """Arguments shared by ``.emmeans()`` and ``.emtrends()``, in the form R's emmeans takes them, with ``_emmeans_options`` as defaults"""
+        arguments = self._with_emmeans_options(kwargs)
         contrasts = arguments.get("contrasts")
         if contrasts and normalize:
             arguments["contrasts"] = {
@@ -829,7 +814,7 @@ class model(RConsole):
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for means, and both for contrasts
             weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When ``at`` keeps only some levels, R counts only the rows at those levels. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
-            **kwargs: passed to ``emmeans()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare the levels of ``marginal_var``; ``interaction`` (str | dict) how to compare each of those contrasts across the levels of ``by``, all combinations of them when ``by`` lists several predictors; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula. For a factor made in the formula, e.g. ``factor(cyl)``, ``at`` keeps those rows of R's full grid, so R does not find factors that are nested within the kept levels, as it does for a declared factor; with nesting, the means can differ. R ignores a name in ``at`` that is not a predictor, and a misspelled argument, without an error.
+            **kwargs: passed to ``emmeans()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare the levels of ``marginal_var``; ``interaction`` (str | dict) how to compare each of those contrasts across the levels of ``by``, all combinations of them when ``by`` lists several predictors; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula. For a factor made in the formula, e.g. ``factor(cyl)``, ``at`` keeps those rows of R's full grid, so R does not find factors that are nested within the kept levels, as it does for a declared factor; with nesting, the means can differ. ``lmer`` models get Satterthwaite degrees of freedom at any number of rows (``lmer.df="satterthwaite"``, ``lmerTest.limit=Inf``) unless ``lmer.df`` or ``mode`` is given. R ignores a name in ``at`` that is not a predictor, and a misspelled argument, without an error.
 
         Returns:
             DataFrame: Table of means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
@@ -870,7 +855,7 @@ class model(RConsole):
 
         Use the column name, ``x``, for a term such as ``center(x)`` or ``standardize(x)``; slopes are per raw unit of ``x``.
 
-        Slopes are in the units of ``y`` by default, e.g. change in probability for a logistic model, or change in ``y`` when the formula has ``log(y)``. With ``type="link"`` they are on the scale the model was fit on, e.g. change in log-odds or in ``log(y)``. The two are the same for other models. R's own default is the link scale, and it ignores ``type``; pymer4 passes ``regrid="response"`` for you.
+        Slopes are in the units of ``y`` by default, e.g. change in probability for a logistic model, or change in ``y`` when the formula has ``log(y)``. With ``type="link"`` they are on the scale the model was fit on, e.g. change in log-odds or in ``log(y)``. The two are the same for other models. R's own default is the link scale, and it ignores ``type``; pymer4 passes ``regrid="response"`` for you. To test slopes of an ``lmer`` with ``log(y)``, use ``type="link"``: in the units of ``y``, R gives each slope the lowest degrees of freedom among the predictions it is computed from, which can be far fewer.
 
         When the two scales differ, a slope in the units of ``y`` changes along the curve, so it describes one point: the mean of ``x``, or the value given in ``at``.
 
@@ -884,7 +869,7 @@ class model(RConsole):
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for slopes, and both for contrasts
             weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When ``at`` keeps only some levels, R counts only the rows at those levels. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
-            **kwargs: passed to ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare slopes between the levels of ``by``; ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula. R ignores a name in ``at`` that is not a predictor, and a misspelled argument, without an error.
+            **kwargs: passed to ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare slopes between the levels of ``by``; ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula. ``lmer`` models get Satterthwaite degrees of freedom at any number of rows (``lmer.df="satterthwaite"``, ``lmerTest.limit=Inf``) unless ``lmer.df`` or ``mode`` is given. R ignores a name in ``at`` that is not a predictor, and a misspelled argument, without an error.
 
         Returns:
             DataFrame: Table of slopes or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
@@ -926,7 +911,7 @@ class model(RConsole):
         Args:
             at (dict): Dictionary mapping predictor names to values at which to compute predictions. Use "data" as the value to use all observed values for that predictor. R ignores a name in ``at`` that is not a predictor, and a misspelled argument, without an error.
             type (str, optional): compute predictions on the 'response' or 'link' scale. Defaults to "response".
-            **kwargs: passed to ``ref_grid()`` in R
+            **kwargs: passed to ``ref_grid()`` in R. ``lmer`` models get Satterthwaite degrees of freedom at any number of rows (``lmer.df="satterthwaite"``, ``lmerTest.limit=Inf``) unless ``lmer.df`` or ``mode`` is given
 
         Returns:
             predictions (DataFrame): A DataFrame containing the predicted values and their uncertainty; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
@@ -950,7 +935,11 @@ class model(RConsole):
             else:
                 _at[k] = v
         self.result_emmeans = ref_grid(
-            self.r_model, at=_at, type=type, infer=np.array([True, False]), **kwargs
+            self.r_model,
+            at=_at,
+            type=type,
+            infer=np.array([True, False]),
+            **self._with_emmeans_options(kwargs),
         )
         return self.result_emmeans
 
@@ -1284,7 +1273,11 @@ class model(RConsole):
                 return_dtype=pl.String,
             )
         )
-        rows = design_rows(formula, data, weights=self.weights)
+        # a fit's design matrix leaves out the rows subset= excludes
+        if self.fitted:
+            rows = used_rows(self.r_model, data)
+        else:
+            rows = design_rows(formula, data, weights=self.weights)
         title = f"{self.formula}\nN = {table.height}"
         if self.fitted and self._is_mixed:
             groups = ngrps(self.r_model)

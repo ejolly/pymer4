@@ -1,5 +1,5 @@
 from .bridge import importr
-from .bridge import ensure_py_output, ensure_r_input, to_dict
+from .bridge import ensure_py_output, ensure_r_input
 from .tibble import as_tibble
 from .lmerTest import bootMer
 from .stats import boot_lm
@@ -12,6 +12,11 @@ lib_broom = importr("broom")
 lib_broom_mixed = importr("broom.mixed")
 
 __all__ = ["coef", "predict", "simulate", "confint", "boot"]
+
+
+def _is_glm(model):
+    """Whether an R model from ``lm()``/``glm()`` has R's ``glm`` class"""
+    return "glm" in model.rclass
 
 
 def _unsupported_model_error(model):
@@ -56,10 +61,10 @@ def predict(model, *args, **kwargs):
     Args:
         model (R ListVector or RS4): R model
         *args: passed to the R ``predict`` method
-        **kwargs: passed to the R ``predict`` method, e.g. ``newdata``, ``type``, or ``re_form``
+        **kwargs: passed to the R ``predict`` method, e.g. ``newdata``, ``type``, ``se_fit``, ``interval``, or ``re_form``
 
     Returns:
-        predictions (ndarray): numpy array of predictions same length as the model's data or input data
+        predictions (ndarray | ListVector): numpy array of predictions same length as the model's data or input data; a 2d numpy array whose columns are R's ``fit``, ``lwr``, ``upr``, without their names, when ``interval`` is given; R's named list (``fit``, ``se.fit``, ...) as an rpy2 ``ListVector`` when ``se_fit=True``
 
     Raises:
         TypeError: if ``model`` is not an R or pymer4 model
@@ -67,8 +72,9 @@ def predict(model, *args, **kwargs):
     if isinstance(model, RS4):
         func = lib_lmer.predict_merMod
     elif isinstance(model, ListVector):
-        # R's predict() dispatches to predict.lm() or predict.glm() itself
-        func = lib_stats.predict
+        # Calling the method rather than the generic predict(object, ...) lets
+        # rpy2 translate underscore names of its formals, e.g. se_fit to se.fit
+        func = lib_stats.predict_glm if _is_glm(model) else lib_stats.predict_lm
     else:
         raise _unsupported_model_error(model)
     return func(model, *args, **kwargs)
@@ -120,11 +126,7 @@ def confint(model, *args, as_df=True, **kwargs):
     if isinstance(model, RS4):
         func = lib_lmer.confint_merMod
     elif isinstance(model, ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            func = lib_stats.confint_glm
-        else:
-            func = lib_stats.confint_lm
+        func = lib_stats.confint_glm if _is_glm(model) else lib_stats.confint_lm
     else:
         raise _unsupported_model_error(model)
     result = func(model, *args, **kwargs)

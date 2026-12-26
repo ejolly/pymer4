@@ -243,7 +243,7 @@ def polars2R(df):
     """Local conversion of polars dataframe to R dataframe as recommended by rpy2
 
     Args:
-        df (DataFrame): polars DataFrame; Enum/Categorical columns become unordered R factors, integer columns become R integers, or doubles if a value is beyond the range of R's integers, or text if a value is beyond ±2**53, where doubles cannot tell neighbouring integers apart; nulls become ``NA``
+        df (DataFrame): polars DataFrame; Enum/Categorical columns become unordered R factors, integer columns become R integers, or doubles if a value is beyond the range of R's integers, or text if a value is beyond ±2**53, where doubles cannot tell neighbouring integers apart; Date columns become R ``Date`` columns (days since 1970-01-01); Datetime columns become R ``POSIXct`` columns in their time zone, with naive date-times read as UTC, so R sees the same instants on every machine; nulls become ``NA``
 
     Returns:
         R data.frame, or ``df`` unchanged if it is not a polars DataFrame
@@ -252,17 +252,42 @@ def polars2R(df):
         df = df.with_columns(
             column.cast(_r_number_type(column)) for column in df.select(cs.integer())
         )
+        # rpy2 reads a naive date-time as the machine's local time
+        df = df.with_columns(cs.datetime(time_zone=None).dt.replace_time_zone("UTC"))
         # Integers go over as floats: rpy2 turns the integer types and values
-        # that R does not have into text. _restore_numbers() makes them integers again
-        pandas_df = df.with_columns(cs.integer().cast(pl.Float64)).to_pandas()
+        # that R does not have into text. _restore_numbers() makes them integers again.
+        # Dates go over as days since 1970-01-01, which _restore_dates() makes R Dates
+        pandas_df = df.with_columns(
+            cs.integer().cast(pl.Float64),
+            cs.date().cast(pl.Int32).cast(pl.Float64),
+        ).to_pandas()
         # polars converts Enums to *ordered* pandas categoricals, which would become
         # ordered R factors with polynomial contrasts. pymer4 factors are unordered.
         for name in pandas_df.select_dtypes("category").columns:
             pandas_df[name] = pandas_df[name].cat.as_unordered()
         with localconverter(ro.default_converter + pandas2ri.converter):
             data = ro.conversion.get_conversion().py2rpy(pandas_df)
-        return _restore_numbers(df, data)
+        data = _restore_numbers(df, data)
+        return _restore_dates(df, data)
     return df
+
+
+def _restore_dates(df, r_data):
+    """Make the Date columns of ``df``, which reach R as days since 1970-01-01, R ``Date`` columns.
+
+    Nulls, which pandas holds as ``NaN``, become ``NA``.
+    Uses `base::as.Date() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/as.Date>`_
+    and `base::is.na<- <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/NA>`_.
+    """
+    set_na = getattr(lib_base, "is_na<-")
+    set_column = getattr(lib_base, "[[<-")
+    for column in df.select(cs.date()):
+        days = r_data.rx2(column.name)
+        if column.null_count() > 0:
+            null_rows = column.is_null().arg_true() + 1  # R counts rows from 1
+            days = set_na(days, value=ro.IntVector(null_rows.to_list()))
+        r_data = set_column(r_data, column.name, value=lib_base.as_Date(days))
+    return r_data
 
 
 def _restore_numbers(df, r_data):

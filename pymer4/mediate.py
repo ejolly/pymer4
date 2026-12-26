@@ -3,6 +3,7 @@ Mediation analysis with R's ``mediation`` package.
 """
 
 from .models import glmer, lmer
+from .models.rconsole import print_r_output
 from .tidystats import mediation as ts_mediation
 
 QUASI_BAYES_NOTE = (
@@ -43,12 +44,14 @@ def mediate(
 
     ``treat`` and ``mediator`` must name data columns that the formulas use as they are, without a transform such as ``center(x)``. R's bootstrap needs the same of every variable: with a call anywhere in either formula, e.g. ``center(z)``, ``I(z^2)`` or ``log(y)``, it fails with ``object 'z' not found``. Make the column first with ``pymer4.expressions``, or use ``boot=False``. Seed R's random number generator with :func:`pymer4.tidystats.set_seed` for reproducible results.
 
+    R's messages and warnings from the call are printed, e.g. that ``control_value`` and ``treat_value`` are not levels of a factor treatment and R compared its first two levels instead. They are kept in the outcome model's ``r_console`` after the messages of its last fit, replacing those of an earlier ``mediate()`` or ``compare()`` call. A model fit here prints its fit's messages itself.
+
     Args:
         model_m (pymer4.models): the mediator model; fit first if it is not fitted
         model_y (pymer4.models): the outcome model; fit first if it is not fitted
         treat (str): name of the treatment column, used in both models
         mediator (str): name of the mediator column: the response of ``model_m`` and a predictor in ``model_y``
-        boot (str | bool, optional): ``True`` for nonparametric bootstrap intervals, ``False`` for R's quasi-Bayesian intervals, which simulate the model coefficients from their sampling distribution. ``"auto"`` (default) bootstraps when both models are ``lm`` or ``glm`` and uses quasi-Bayesian intervals when either is ``lmer`` or ``glmer``, which R cannot bootstrap, and then adds a note saying so to the outcome model's ``r_console``. R's own default is ``False``
+        boot (str | bool, optional): ``True`` for nonparametric bootstrap intervals, ``False`` for R's quasi-Bayesian intervals, which simulate the model coefficients from their sampling distribution. ``"auto"`` (default) bootstraps when both models are ``lm`` or ``glm`` and uses quasi-Bayesian intervals when either is ``lmer`` or ``glmer``, which R cannot bootstrap, and then adds a note saying so to R's messages. R's own default is ``False``
         nboot (int, optional): Number of bootstrap samples or simulations, R's ``sims``. Defaults to 1000.
         conf_level (float, optional): Confidence level. Defaults to 0.95.
         conf_method (str, optional): Bootstrap interval type, R's ``boot.ci.type``: "perc" or "bca". Defaults to "perc".
@@ -70,27 +73,28 @@ def mediate(
         if not model.fitted:
             model.fit()
     # R's messages from mediate(), e.g. "Running nonparametric bootstrap", go
-    # to the outcome model
-    model_y._route_r_output()
+    # to the outcome model's log and are printed
+    with print_r_output(model_y):
+        if boot == "auto":
+            boot = not any(
+                isinstance(model, (lmer, glmer)) for model in (model_m, model_y)
+            )
+            if not boot:
+                model_y.r_console.append(QUASI_BAYES_NOTE)
 
-    if boot == "auto":
-        boot = not any(isinstance(model, (lmer, glmer)) for model in (model_m, model_y))
-        if not boot:
-            model_y.r_console.append(QUASI_BAYES_NOTE)
-
-    result = ts_mediation.mediate(
-        model_m,
-        model_y,
-        treat,
-        mediator,
-        boot=boot,
-        sims=nboot,
-        **{
-            "conf.level": conf_level,
-            "boot.ci.type": conf_method,
-            "control.value": control_value,
-            "treat.value": treat_value,
-        },
-        **kwargs,
-    )
-    return ts_mediation.mediate_summary(result)
+        result = ts_mediation.mediate(
+            model_m,
+            model_y,
+            treat,
+            mediator,
+            boot=boot,
+            sims=nboot,
+            **{
+                "conf.level": conf_level,
+                "boot.ci.type": conf_method,
+                "control.value": control_value,
+                "treat.value": treat_value,
+            },
+            **kwargs,
+        )
+        return ts_mediation.mediate_summary(result)

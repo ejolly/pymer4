@@ -18,15 +18,15 @@ FAMILIES_WITHOUT_DISPERSION = ("binomial", "poisson")
 
 
 def _sig_stars(val):
-    """Adds sig stars to coef table prettier output."""
+    """Significance stars for a p-value, as R's ``printCoefmat()`` gives them: each cutpoint (0.001, 0.01, 0.05, 0.1) gets the stars of the interval below it, e.g. p = 0.05 is "*"."""
     star = ""
-    if 0 <= val < 0.001:
+    if 0 <= val <= 0.001:
         star = "***"
-    elif 0.001 <= val < 0.01:
+    elif 0.001 < val <= 0.01:
         star = "**"
-    elif 0.01 <= val < 0.05:
+    elif 0.01 < val <= 0.05:
         star = "*"
-    elif 0.05 <= val < 0.1:
+    elif 0.05 < val <= 0.1:
         star = "."
     return star
 
@@ -75,13 +75,16 @@ def _drop_infinite_df(table):
 
 
 def _format_stat(value, decimals=None):
-    """Format a statistic for a summary header: whole numbers unless ``decimals`` is given, and "null" if R reports none."""
+    """Format a statistic for a summary header: a count (degrees of freedom, observations) as a whole number when ``decimals`` is None, any other statistic rounded to ``decimals``, and "null" if R reports none."""
     if value is None:
         return "null"
     # e.g. the AIC of a model with as many parameters as rows
     if not np.isfinite(value):
         return value
-    return int(value) if decimals is None else np.round(value, decimals)
+    if decimals is None:
+        return int(value)
+    # adding 0.0 turns a rounded -0.0 into 0.0
+    return f"{round(value, decimals) + 0.0:.{decimals}f}"
 
 
 def _ci_label(model):
@@ -120,8 +123,12 @@ def summary_lm_table(model, decimals=2):
     fstat = _format_stat(fstat, decimals)
 
     fstat_p = model.diagnostics["p_value"].item()
-    fstat_p = _format_stat(fstat_p, decimals + 1)
-    fstat_p = "<.001" if not isinstance(fstat_p, str) and fstat_p < 0.001 else fstat_p
+    if fstat_p is None:
+        fstat_p = "null"
+    else:
+        # Formatted by the same rule as the table's p-value column
+        fstat_p = pl.DataFrame({"p_value": [fstat_p]}, schema={"p_value": pl.Float64})
+        fstat_p = fstat_p.select(_format_p_values("p_value", decimals)).item()
 
     resid_error = _diagnostic(model, "Sigma", "sigma")
     resid_error = _format_stat(resid_error, decimals)
@@ -133,13 +140,13 @@ def summary_lm_table(model, decimals=2):
     adj_r_squared = _format_stat(adj_r_squared, decimals + 1)
 
     log_likelihood = model.diagnostics["logLik"].item()
-    log_likelihood = _format_stat(log_likelihood)
+    log_likelihood = _format_stat(log_likelihood, decimals)
 
     aic = model.diagnostics["AIC"].item()
-    aic = _format_stat(aic)
+    aic = _format_stat(aic, decimals)
 
     bic = model.diagnostics["BIC"].item()
-    bic = _format_stat(bic)
+    bic = _format_stat(bic, decimals)
 
     table = model.result_fit
     stars = np.array(list(map(_sig_stars, model.result_fit["p_value"].to_numpy())))
@@ -238,19 +245,19 @@ def summary_glm_table(model, exponentiate=False, decimals=2):
     df_resid = _format_stat(df_resid)
 
     null_deviance = model.diagnostics["null_deviance"].item()
-    null_deviance = _format_stat(null_deviance)
+    null_deviance = _format_stat(null_deviance, decimals)
 
     resid_deviance = model.diagnostics["deviance"].item()
-    resid_deviance = _format_stat(resid_deviance)
+    resid_deviance = _format_stat(resid_deviance, decimals)
 
     log_likelihood = model.diagnostics["logLik"].item()
-    log_likelihood = _format_stat(log_likelihood)
+    log_likelihood = _format_stat(log_likelihood, decimals)
 
     aic = model.diagnostics["AIC"].item()
-    aic = _format_stat(aic)
+    aic = _format_stat(aic, decimals)
 
     bic = model.diagnostics["BIC"].item()
-    bic = _format_stat(bic)
+    bic = _format_stat(bic, decimals)
 
     if exponentiate:
         table = model._result_fit_odds()
@@ -275,7 +282,8 @@ def summary_glm_table(model, exponentiate=False, decimals=2):
             ---------------------  
             Log-likelihood: *{log_likelihood}*  
             AIC: *{aic}* | BIC: *{bic}*  
-            Residual deviance: *{resid_deviance}*  
+            Residual deviance: *{resid_deviance}* | DF: *{df_resid}*  
+            Null deviance: *{null_deviance}* | DF: *{df_null}*  
         """
         )
     else:
@@ -342,13 +350,13 @@ def summary_lmm_table(model, decimals=2):
     nobs = model.diagnostics["nobs"].item()
 
     log_likelihood = model.diagnostics["logLik"].item()
-    log_likelihood = _format_stat(log_likelihood)
+    log_likelihood = _format_stat(log_likelihood, decimals)
 
     aic = model.diagnostics["AIC"].item()
-    aic = _format_stat(aic)
+    aic = _format_stat(aic, decimals)
 
     bic = model.diagnostics["BIC"].item()
-    bic = _format_stat(bic)
+    bic = _format_stat(bic, decimals)
 
     if "REMLcrit" in model.diagnostics.columns:
         reml = model.diagnostics["REMLcrit"].item()
@@ -371,24 +379,24 @@ def summary_lmm_table(model, decimals=2):
     )
 
     # Random effects
+    # Split broom.mixed's "sd__Days" or "cor__(Intercept).Days" at the first "__"
+    # only, keeping the rest of the term as R wrote it
     rfx = model.varying_spread_corr.with_columns(
         col("term")
-        .str.split("__")
-        .list.to_struct(fields=["statistic", "term"])
+        .str.splitn("__", 2)
+        .struct.rename_fields(["statistic", "term"])
         .struct.unnest()
-    ).with_columns(col("term").str.split(".").list.get(0))
+    )
 
     if model._fit_kwargs["conf_method"] == "satterthwaite":
         rfx = rfx.select("group", "statistic", "term", "estimate")
     else:
         intervals = [c for c in ("conf_low", "conf_high") if c in rfx.columns]
         rfx = rfx.select("group", "statistic", "term", "estimate", *intervals)
-    # Sort sds before correlations
-    non_resid = rfx.filter(col("group") != "Residual").sort(
-        by="statistic", descending=True
-    )
+    # Keep broom.mixed::tidy()'s order (each group's SDs, then its correlations)
+    # and put the residual SD last
+    non_resid = rfx.filter(col("group") != "Residual")
     resid = rfx.filter(col("group") == "Residual")
-    # Append residuals to end
     rfx = pl.concat([non_resid, resid])
     rfx = rfx.with_columns(
         group=pl.concat_str([col("group"), col("statistic")], separator="-")
@@ -479,13 +487,13 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
     nobs = model.diagnostics["nobs"].item()
 
     log_likelihood = model.diagnostics["logLik"].item()
-    log_likelihood = _format_stat(log_likelihood)
+    log_likelihood = _format_stat(log_likelihood, decimals)
 
     aic = model.diagnostics["AIC"].item()
-    aic = _format_stat(aic)
+    aic = _format_stat(aic, decimals)
 
     bic = model.diagnostics["BIC"].item()
-    bic = _format_stat(bic)
+    bic = _format_stat(bic, decimals)
 
     if "REMLcrit" in model.diagnostics.columns:
         reml = model.diagnostics["REMLcrit"].item()
@@ -513,24 +521,24 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
     )
 
     # Random effects
+    # Split broom.mixed's "sd__Days" or "cor__(Intercept).Days" at the first "__"
+    # only, keeping the rest of the term as R wrote it
     rfx = model.varying_spread_corr.with_columns(
         col("term")
-        .str.split("__")
-        .list.to_struct(fields=["statistic", "term"])
+        .str.splitn("__", 2)
+        .struct.rename_fields(["statistic", "term"])
         .struct.unnest()
-    ).with_columns(col("term").str.split(".").list.get(0))
+    )
 
     if model._fit_kwargs["conf_method"] == "satterthwaite":
         rfx = rfx.select("group", "statistic", "term", "estimate")
     else:
         intervals = [c for c in ("conf_low", "conf_high") if c in rfx.columns]
         rfx = rfx.select("group", "statistic", "term", "estimate", *intervals)
-    # Sort sds before correlations
-    non_resid = rfx.filter(col("group") != "Residual").sort(
-        by="statistic", descending=True
-    )
+    # Keep broom.mixed::tidy()'s order (each group's SDs, then its correlations)
+    # and put the residual SD last
+    non_resid = rfx.filter(col("group") != "Residual")
     resid = rfx.filter(col("group") == "Residual")
-    # Append residuals to end
     rfx = pl.concat([non_resid, resid])
     rfx = rfx.with_columns(
         group=pl.concat_str([col("group"), col("statistic")], separator="-")
@@ -680,15 +688,14 @@ def compare_anova_table(result, *models, decimals=2, note=None):
     ids = np.array(range(len(models))) + 1
 
     pcol = result.columns[-1]
-    # Missing numbers become 0, which sub_zero() below leaves blank
     table = result.with_columns(
         _format_p_values(pcol, decimals),
         stars=stars,
         ids=ids,
-    ).with_columns(cs.numeric().fill_null(0.0))
-
-    if "npar" in table.columns:
-        table = table.with_columns(col("npar").cast(int))
+    )
+    # Counts: lme4's npar and the degrees of freedom R's anova() tables give
+    # ("Res_Df" for lm, "Resid_ Df" for glm, "Df" for both and for lme4)
+    count_columns = [c for c in table.columns if c == "npar" or c.endswith("Df")]
 
     return (
         GT(table)
@@ -696,12 +703,13 @@ def compare_anova_table(result, *models, decimals=2, note=None):
         .opt_vertical_padding(1)
         .tab_header(title="Analysis of Deviance Table", subtitle=subtitle)
         .fmt_number(
-            columns=cs.numeric().exclude(["AIC", "BIC", "logLik"]),
+            columns=cs.numeric().exclude(
+                ["AIC", "BIC", "logLik", "ids", *count_columns]
+            ),
             decimals=decimals,
             use_seps=False,
             drop_trailing_zeros=False,
             drop_trailing_dec_mark=True,
-            compact=True,
         )
         .fmt_number(
             columns=["AIC", "BIC", "logLik"],
@@ -710,7 +718,9 @@ def compare_anova_table(result, *models, decimals=2, note=None):
             drop_trailing_zeros=True,
             drop_trailing_dec_mark=True,
         )
-        .sub_zero(zero_text="")
+        .fmt_integer(columns=["ids", *count_columns], use_seps=False)
+        # Cells R leaves empty, e.g. the first model's test statistic
+        .sub_missing(missing_text="")
         .cols_move_to_start(columns="ids")
         .tab_stub(rowname_col="ids")
         .cols_label(stars="", ids="")

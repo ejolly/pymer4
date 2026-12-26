@@ -59,7 +59,17 @@ class lmer(model):
         self.ranef_var = None
         #: lme4's message about convergence and singular fits from the last ``.fit()``
         self.convergence_status = None
+        self.cis = None
         self._REML = self._init_kwargs.get("REML", True)
+
+    def _clear_results(self):
+        """Clear the results of the last fit, as ``model._clear_results()`` does, and also the random effects, their variances and the convergence message"""
+        super()._clear_results()
+        self.varying_params = None
+        self.ranef = None
+        self.ranef_var = None
+        self.convergence_status = None
+        self.cis = None
 
     @property
     def fixef(self):
@@ -332,109 +342,11 @@ class lmer(model):
         Returns:
             DataFrame | GT: the ANOVA table, also stored in ``.result_anova`` and ``.result_jointtest``, or the formatted summary table if ``summary=True``
         """
-        defaults = dict(self._emmeans_options)
-        # mode is emmeans' other name for lmer.df, which wins if R gets both
-        if "mode" in jointtest_kwargs:
-            del defaults["lmer.df"]
         return super().jointtest(
             summary=summary,
             auto_ss_3=auto_ss_3,
-            jointtest_kwargs={**defaults, **jointtest_kwargs},
+            jointtest_kwargs=self._with_emmeans_options(jointtest_kwargs),
             anova_kwargs=anova_kwargs,
-        )
-
-    @enable_logging
-    @requires_fit
-    def emmeans(
-        self,
-        marginal_var,
-        by=None,
-        p_adjust="auto",
-        type="response",
-        normalize=False,
-        infer=None,
-        weights="equal",
-        **kwargs,
-    ):
-        """Estimate the mean of the outcome at each level of a factor, and optionally contrasts between those means, with `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_. Other factors are averaged over, as ``weights`` sets, and other continuous predictors are held at their plain means, whatever the weights. A numeric predictor with only two values, such as 0 and 1, is averaged over like a factor.
-
-        A continuous predictor also gets a mean, not a slope: the estimated outcome at that predictor's mean (or at both of its values, if it has only two), or at the values given in ``at``. Use ``.emtrends()`` for slopes, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
-
-        Use the column name, ``x``, for a term such as ``center(x)`` or ``factor(x)``.
-
-        Args:
-            marginal_var (str | list): name of predictor(s) to compute means for
-            by (str | list | None, optional): predictor(s) to compute separate means for
-            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for means, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
-            type (str): compute means and contrasts on the 'response' or 'link' scale; Default 'response'
-            normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
-            infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for means, and both for contrasts
-            weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When ``at`` keeps only some levels, R counts only the rows at those levels. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
-            **kwargs: passed to ``model.emmeans()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to compare the levels of ``marginal_var``, or ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula. For a factor made in the formula, e.g. ``factor(cyl)``, ``at`` keeps those rows of R's full grid, so R does not find factors that are nested within the kept levels, as it does for a declared factor; with nesting, the means can differ. Satterthwaite degrees of freedom are always used. R ignores a name in ``at`` that is not a predictor, and a misspelled argument, without an error.
-
-        Returns:
-            DataFrame: Table of means or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
-        """
-
-        return super().emmeans(
-            marginal_var,
-            by,
-            p_adjust=p_adjust,
-            type=type,
-            normalize=normalize,
-            infer=infer,
-            weights=weights,
-            **self._emmeans_options,
-            **kwargs,
-        )
-
-    @enable_logging
-    @requires_fit
-    def emtrends(
-        self,
-        var,
-        by=None,
-        p_adjust="auto",
-        type="response",
-        normalize=False,
-        infer=None,
-        weights="equal",
-        **kwargs,
-    ):
-        """Estimate the slope of a continuous predictor, overall or at each level of a factor, and optionally contrasts between those slopes, with `emmeans::emtrends() <https://rvlenth.github.io/emmeans/reference/emtrends.html>`_. Use ``.emmeans()`` for means, or ``.explore()`` to ask for either with a formula, e.g. ``"x ~ group"``.
-
-        Use the column name, ``x``, for a term such as ``center(x)`` or ``standardize(x)``; slopes are per raw unit of ``x``.
-
-        Slopes are in the units of ``y`` by default, e.g. change in probability for a logistic model, or change in ``y`` when the formula has ``log(y)``. With ``type="link"`` they are on the scale the model was fit on, e.g. change in log-odds or in ``log(y)``. The two are the same for other models. R's own default is the link scale, and it ignores ``type``; pymer4 passes ``regrid="response"`` for you. To test slopes of an ``lmer`` with ``log(y)``, use ``type="link"``: in the units of ``y``, R gives each slope the lowest degrees of freedom among the predictions it is computed from, which can be far fewer.
-
-        When the two scales differ, a slope in the units of ``y`` changes along the curve, so it describes one point: the mean of ``x``, or the value given in ``at``.
-
-        Other factors are averaged over, as ``weights`` sets, and other continuous predictors are held at their plain means, whatever the weights.
-
-        Args:
-            var (str): name of the continuous predictor
-            by (str | list | None, optional): predictor(s) to compute separate slopes for, which ``contrasts`` then compares: R's ``specs``, not its ``by``, unlike ``.emmeans()``, whose ``by`` keeps groups apart. Defaults to None, which gives one slope averaged over the levels of every factor. To compare slope differences across a second factor, use ``.explore()``, e.g. ``.explore("x ~ g + h[1 - 0]")`` for how each group's slope changes from ``h`` = 0 to 1
-            p_adjust (str): p-value and confidence interval adjustment for multiple comparisons, passed to emmeans as ``adjust``. One of: auto, none, tukey, bonf, sidak, fdr, holm, dunnet, mvt (monte-carlo multi-variate T, aka exact tukey/dunnet). Default 'auto' uses emmeans' default for the request: no adjustment for slopes, Tukey for one set of pairwise comparisons, and each contrast method's own default otherwise
-            type (str): 'response' for slopes in the units of ``y`` or 'link' for the scale the model was fit on; Default 'response'
-            normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
-            infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for slopes, and both for contrasts
-            weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When ``at`` keeps only some levels, R counts only the rows at those levels. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
-            **kwargs: passed to ``model.emtrends()``, e.g. ``contrasts`` (str | 'pairwise' | 'poly' | dict) to compare slopes between the levels of ``by``, or ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula; Satterthwaite degrees of freedom are always used. R ignores a name in ``at`` that is not a predictor, and a misspelled argument, without an error.
-
-        Returns:
-            DataFrame: Table of slopes or contrasts; also stored in ``.effects``, replacing any earlier ``.emmeans()``, ``.emtrends()``, ``.explore()`` or ``.empredict()`` result
-        """
-
-        return super().emtrends(
-            var,
-            by,
-            p_adjust=p_adjust,
-            type=type,
-            normalize=normalize,
-            infer=infer,
-            weights=weights,
-            **self._emmeans_options,
-            **kwargs,
         )
 
     def predict(self, data: DataFrame, use_rfx=True, **kwargs):

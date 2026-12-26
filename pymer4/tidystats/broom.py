@@ -1,7 +1,8 @@
 import numpy as np
 import polars as pl
 from .bridge import importr
-from .bridge import convert_argkwarg_model, ensure_py_output, to_dict, ensure_r_input
+from .bridge import convert_argkwarg_model, ensure_py_output, ensure_r_input
+from .multimodel import _is_glm, _unsupported_model_error
 import rpy2.robjects as ro
 
 __all__ = [
@@ -52,23 +53,18 @@ def tidy(model, **kwargs):
 
     Returns:
         DataFrame: one row per model term
+
+    Raises:
+        TypeError: if ``model`` is not an R or pymer4 model
     """
     if isinstance(model, ro.methods.RS4):
         func = lib_broom_mixed.tidy_merMod
     elif isinstance(model, ro.vectors.ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            func = lib_broom.tidy_glm
-        else:
-            func = lib_broom.tidy_lm
+        func = lib_broom.tidy_glm if _is_glm(model) else lib_broom.tidy_lm
+    else:
+        raise _unsupported_model_error(model)
 
     return func(model, **kwargs)
-
-
-def _is_glm(model):
-    """Whether an R model from ``lm()``/``glm()`` was fit by ``glm()``"""
-    method = to_dict(model).get("method", None)
-    return bool(method) and method[0] == "glm.fit"
 
 
 def _tested_with_t(model):
@@ -212,38 +208,44 @@ def tidy_anova(model, **kwargs):
 
 
 @ensure_py_output
+@ensure_r_input
 def glance(model, /, **kwargs):
     """Report information about the entire model. Uses `broom.mixed:::glance.merMod <https://www.rdocumentation.org/packages/broom.mixed/versions/0.2.9.6/topics/lme4_tidiers>`_ for linear-mixed-models, `broom::glance.lm <https://www.rdocumentation.org/packages/broom/versions/0.7.0/topics/glance.lm>`_ for linear models, and `broom::glance.glm <https://www.rdocumentation.org/packages/broom/versions/0.7.0/topics/glance.glm>`_ for generalized linear models.
 
     Args:
-        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         **kwargs: passed to the ``glance`` method
 
     Returns:
         DataFrame: single-row table of model fit statistics
+
+    Raises:
+        TypeError: if ``model`` is not an R or pymer4 model
     """
     if isinstance(model, ro.methods.RS4):
         func = lib_broom_mixed.glance_merMod
     elif isinstance(model, ro.vectors.ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            func = lib_broom.glance_glm
-        else:
-            func = lib_broom.glance_lm
+        func = lib_broom.glance_glm if _is_glm(model) else lib_broom.glance_lm
+    else:
+        raise _unsupported_model_error(model)
 
     return func(model, **kwargs)
 
 
 @ensure_py_output
+@ensure_r_input
 def augment(model, /, **kwargs):
     """Add information as observations to dataset. Uses `broom.mixed:::augment.merMod <https://www.rdocumentation.org/packages/broom.mixed/versions/0.2.9.6/topics/lme4_tidiers>`_ for linear-mixed-models, `broom::augment.lm <https://www.rdocumentation.org/packages/broom/versions/0.7.0/topics/augment.lm>`_ for linear models, and `broom::augment.glm <https://www.rdocumentation.org/packages/broom/versions/0.7.0/topics/augment.glm>`_ for generalized linear models.
 
     Args:
-        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
-        **kwargs: passed to the ``augment`` method
+        model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        **kwargs: passed to the ``augment`` method, e.g. ``newdata`` (DataFrame)
 
     Returns:
-        DataFrame: the model's data with fitted values, residuals and related columns added
+        DataFrame: the model's data, or ``newdata``, with fitted values, residuals and related columns added
+
+    Raises:
+        TypeError: if ``model`` is not an R or pymer4 model
     """
     if isinstance(model, ro.methods.RS4):
         augmented = lib_broom_mixed.augment_merMod(model, **kwargs)
@@ -251,10 +253,8 @@ def augment(model, /, **kwargs):
             return augmented
         return _restore_response_columns(model, augmented)
     if isinstance(model, ro.vectors.ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            func = lib_broom.augment_glm
-        else:
-            func = lib_broom.augment_lm
+        func = lib_broom.augment_glm if _is_glm(model) else lib_broom.augment_lm
+    else:
+        raise _unsupported_model_error(model)
 
     return func(model, **kwargs)

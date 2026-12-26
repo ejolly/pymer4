@@ -1,5 +1,7 @@
 """Capture of R's console output for the model classes."""
 
+from contextlib import contextmanager
+
 import rpy2.robjects as ro
 from rpy2.rinterface_lib import callbacks
 
@@ -9,6 +11,29 @@ from rpy2.rinterface_lib import callbacks
 # that raised it. A warn setting the user changed from R's default is kept.
 ro.r("if (getOption('warn') == 0) options(warn = 1)")
 
+# R messages that stay in r_console but are not printed: lme4 warns on every glmer
+# fit about the .hat column broom.mixed::augment() adds, which pymer4 does not use,
+# and broom.mixed warns when it misplaces columns that tidystats.augment() restores
+UNPRINTED_R_MESSAGES = (
+    "the hat matrix may not make sense for GLMMs",
+    "number of items to replace is not a multiple of replacement length",
+)
+
+
+def print_r_messages(messages):
+    """Print captured R messages under an ``R messages:`` heading, leaving out those in ``UNPRINTED_R_MESSAGES``.
+
+    Args:
+        messages (list[str]): messages from a model's ``r_console``
+    """
+    shown = [
+        message
+        for message in messages
+        if not any(text in message for text in UNPRINTED_R_MESSAGES)
+    ]
+    if shown:
+        print("R messages: \n" + "\n".join(shown))
+
 
 class RConsole:
     """Mixin that routes R's console output and warnings into ``self.r_console``."""
@@ -16,12 +41,17 @@ class RConsole:
     #: R's console output and warnings from the model's last method call; print them with ``.show_logs()``
     r_console: list[str]
 
+    # Where in r_console the messages of the last print_r_output() block sit,
+    # as (start, end); None once the log is replaced
+    _r_console_block = None
+
     def _capture_r_output(self):
         """Send R's console output to this model and clear its captured messages.
 
         The rpy2 callbacks are global, so each method that captures R output points them at its own model first.
         """
         self.r_console = []
+        self._r_console_block = None
         self._route_r_output()
 
     def _route_r_output(self):
@@ -90,3 +120,25 @@ class RConsole:
         Resets the R console message buffer to empty.
         """
         self.r_console = []
+        self._r_console_block = None
+
+
+@contextmanager
+def print_r_output(model):
+    """Send R's console output during a block to ``model``'s log and print it once the block ends.
+
+    For functions that call R on fitted models, such as ``mediate()`` and ``compare()``. The model keeps the log of its last fit: the block's messages are added after it and printed as ``@enable_logging`` prints a fit's, except those in ``UNPRINTED_R_MESSAGES``. The messages the previous block added to the log are removed first, so repeated calls do not pile them up. Nothing is printed if the block raises an error.
+
+    Args:
+        model (pymer4.models): the model whose ``r_console`` receives R's output
+    """
+    if model._r_console_block is not None:
+        start, end = model._r_console_block
+        del model.r_console[start:end]
+    model._route_r_output()
+    start = len(model.r_console)
+    try:
+        yield
+    finally:
+        model._r_console_block = (start, len(model.r_console))
+    print_r_messages(model.r_console[start:])
