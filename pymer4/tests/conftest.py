@@ -75,23 +75,44 @@ def sleep_missing(sleep):
     )
 
 
+def _run_r(code: str, objects: dict):
+    """Evaluate ``code`` in a fresh R environment holding ``objects``: each polars
+    frame as an R data.frame, any other value (an R model, a vector) as it is"""
+    env = ro.r("new.env()")
+    for name, value in objects.items():
+        env[name] = polars2R(value) if isinstance(value, pl.DataFrame) else value
+    return ro.r["eval"](ro.r["parse"](text=code), env)
+
+
 @fixture(scope="session")
 def r_table():
     """Run R code on polars frames and return its result as a polars frame.
 
     Each call runs in a fresh R environment, so nothing carries over between
-    calls. Each keyword frame is assigned to an R variable of that name, then
-    ``code`` is evaluated. A data.frame result is converted with ``R2polars``;
-    a numeric vector becomes a one-column frame ``value``.
+    calls. Each keyword frame is assigned to an R variable of that name (an R
+    object, such as a fitted model, is assigned as it is), then ``code`` is
+    evaluated. A data.frame result is converted with ``R2polars``; a numeric
+    vector becomes a one-column frame ``value``.
     """
 
-    def run(code: str, **frames: pl.DataFrame) -> pl.DataFrame:
-        env = ro.r("new.env()")
-        for name, frame in frames.items():
-            env[name] = polars2R(frame)
-        result = ro.r["eval"](ro.r["parse"](text=code), env)
+    def run(code: str, **objects) -> pl.DataFrame:
+        result = _run_r(code, objects)
         if isinstance(result, ro.vectors.DataFrame):
             return R2polars(result)
         return pl.DataFrame({"value": R2numpy(result)})
+
+    return run
+
+
+@fixture(scope="session")
+def r_vector():
+    """Run R code as ``r_table`` does and return its vector result: text as a
+    list of strings, anything else as a numpy array"""
+
+    def run(code: str, **objects):
+        result = _run_r(code, objects)
+        if isinstance(result, ro.vectors.StrVector):
+            return list(result)
+        return R2numpy(result)
 
     return run

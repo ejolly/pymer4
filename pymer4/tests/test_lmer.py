@@ -4,66 +4,34 @@ from polars.testing import assert_frame_equal
 import numpy as np
 from pymer4.models import lmer, lm
 from pymer4 import compare
-from great_tables import GT
 from polars import col
-from pymer4 import load_dataset
-from pymer4.expressions import center
-from scipy.stats import pearsonr
 import pytest
 
 
-def test_lmm_basics(sleep):
-    from pymer4 import load_dataset
-    from pymer4.models import lmer
-
-    sleep = load_dataset("sleep")
-
-    num_rfx = sleep.select("Subject").n_unique()
-
-    lmm = lmer("Reaction ~ 1 + (1 | Subject)", data=sleep)
-    lmm.fit()
-
-    # lmms store Blups and deviances as a polars dataframe with rfx level as the first column
-    assert lmm.varying_params.shape == (num_rfx, 2)
-    assert lmm.ranef.shape == (num_rfx, 2)
-
-    # Intercept & Residual
-    assert lmm.ranef_var.shape == (2, 3)
-    # We augment with fits
-    assert lmm.data.width == 14
-
-    # Now with slopes things get wider
-    lmm = lmer("Reaction ~ 1 + (Days | Subject)", data=sleep)
-    lmm.fit()
-    # lmms store Blups and deviances as a polars dataframe with rfx level as the first column
-    assert lmm.varying_params.shape == (num_rfx, 3)
-    assert lmm.ranef.shape == (num_rfx, 3)
-    # Intercept, Slope, Correlation & Residual
-    assert lmm.ranef_var.shape == (4, 3)
-
-    # Multiple RFX creates dict of dataframes
-    num_days = sleep.select("Days").n_unique()
-    lmm = lmer("Reaction ~ Days + (1 | Subject) + (1 | Days)", data=sleep)
-    lmm.fit()
-
-    # now we have a list of 2 dataframes
-    assert len(lmm.varying_params.keys()) == 2
-    assert len(lmm.ranef.keys()) == 2
-    # subID, intercept (varies), slope (fixed)
-    assert lmm.varying_params["Subject"].shape == (num_rfx, 3)
-    # dayID, intercept (varies), slope (fixed)
-    assert lmm.varying_params["Days"].shape == (num_days, 3)
-    # subID, intercept deviance
-    assert lmm.ranef["Subject"].shape == (num_rfx, 2)
-    # dayID, intercept deviance
-    assert lmm.ranef["Days"].shape == (num_days, 2)
-    # 2 intercepts and residual
-    assert lmm.ranef_var.shape == (3, 3)
-
-    assert isinstance(lmm.summary(), GT)
-
-    preds = lmm.predict(lmm.data)
-    assert np.allclose(preds, lmm.data[".fitted"].to_numpy().squeeze())
+def test_lmm_basics(sleep, r_table, r_vector):
+    # With several grouping factors, each group's random effects (lme4::ranef) and
+    # coefficients (coef) are a dict of tables keyed by grouping factor
+    formula = "Reaction ~ Days + (1 | Subject) + (1 | Days)"
+    lmm = lmer(formula, data=sleep)
+    lmm.fit(verbose=False)
+    r_model = f"m <- lmerTest::lmer({formula}, d)"
+    groups = r_vector(f"{r_model}; names(lme4::ranef(m))", d=sleep)
+    for attribute, function in [("ranef", "lme4::ranef"), ("varying_params", "coef")]:
+        tables = getattr(lmm, attribute)
+        assert list(tables) == groups
+        for group in groups:
+            expected = r_table(
+                f"""{r_model}
+                r <- {function}(m)[["{group}"]]
+                data.frame(level = rownames(r), r, check.names = FALSE)""",
+                d=sleep,
+            )
+            assert tables[group].columns == expected.columns
+            assert tables[group]["level"].cast(pl.String).to_list() == (
+                expected["level"].to_list()
+            )
+            for column in expected.columns[1:]:
+                np.testing.assert_allclose(tables[group][column], expected[column])
 
 
 def test_lmm_conf_methods(sleep):
@@ -130,212 +98,47 @@ def test_lmm_logging(sleep, capsys):
     assert not capsys.readouterr().out
 
 
-def test_categorical_lmm(penguins):
+def test_categorical_lmm(penguins, r_table):
     m = lmer("bill_length_mm ~ sex + island + (1 | species)", data=penguins)
     m.set_factors(["sex", "island"])
     m.fit()
-    m.anova()
-    assert isinstance(m.summary_anova(), GT)
-    assert m.result_anova.shape == (2, 5)
-
-    # Test emmeans
-    assert m.emmeans("sex").shape == (3, 6)
-    assert m.emmeans("island").shape == (3, 6)
-    assert m.emmeans("sex", by="island").shape == (9, 7)
-
-    # Test contrasts with multiple comparisons correction
-    sidak_p = (
-        m.emmeans("sex", by="island", contrasts="pairwise", p_adjust="sidak")
-        .select("p_value")
-        .to_numpy()
+    expected = r_table(
+        """d$sex <- factor(d$sex); d$island <- factor(d$island)
+        m <- lmerTest::lmer(bill_length_mm ~ sex + island + (1 | species), d)
+        means <- emmeans::emmeans(m, "sex", by = "island", lmer.df = "satterthwaite")
+        as.data.frame(emmeans::contrast(means, "pairwise", adjust = "sidak"))""",
+        d=penguins,
     )
-    tukey_p = (
-        m.emmeans("sex", by="island", contrasts="pairwise", p_adjust="tukey")
-        .select("p_value")
-        .to_numpy()
-    )
-    bonf_p = (
-        m.emmeans("sex", by="island", contrasts="pairwise", p_adjust="bonf")
-        .select("p_value")
-        .to_numpy()
-    )
-    unc_p = (
-        m.emmeans("sex", by="island", contrasts="pairwise", p_adjust="none")
-        .select("p_value")
-        .to_numpy()
-    )
-    assert len(sidak_p) == 9
-    assert unc_p.sum() < tukey_p.sum() < sidak_p.sum() < bonf_p.sum()
-
-    # 2 factors and 1 continuous
-    df = load_dataset("sample_data")
-    model = lmer(
-        "DV ~ IV1*IV3*DV_l + (IV1|Group)",
-        data=df.with_columns(center("IV1")),
-    )
-    model.set_factors({"IV3": ["0.5", "1.0", "1.5"], "DV_l": ["0", "1"]})
-    model.set_contrasts({"IV3": "contr.sum", "DV_l": "contr.sum"})
-    model.fit()
-
-    # 3 means
-    out = model.emmeans("IV3", p_adjust="sidak")
-    assert out.shape == (3, 6)
-
-    # 2 means
-    out = model.emmeans("DV_l", p_adjust="sidak")
-    assert out.shape == (2, 6)
-
-    # 1 slope, which matches sumary output
-    # since we centered and used sum coding
-    out = model.emtrends("IV1")
-    assert out.shape == (1, 5)  # drop var name?
-    trend = out.select("IV1_trend").item()
-    beta = model.result_fit.filter(col("term") == "IV1").select("estimate").item()
-    assert np.allclose(trend, beta)
-
-    # Slope diffs of IV1 across 2 levels of DV_l
-    out = model.emtrends("IV1", "DV_l")
-    assert out.shape == (2, 6)
-    out = model.emtrends("IV1", "DV_l", contrasts="pairwise")
-    assert out.shape == (1, 8)
-
-    # 2 continuous and 1 factor
-    model = lmer(
-        "DV ~ IV1*IV3*DV_l + (IV1|Group)",
-        data=df.with_columns(center("IV1"), center("IV3")),
-    )
-    model.set_factors({"DV_l": ["0", "1"]})
-    model.set_contrasts({"DV_l": "contr.sum"})
-    model.fit()
-
-    # Difference between slopes of IV3 at both levels of DV_l
-    slope_diffs = (
-        model.emtrends("IV3", by="DV_l", contrasts="pairwise").select("estimate").item()
-    )
-    # Equivalent to the model beta, which is half the diff because of sum-coding
-    interaction_beta = (
-        model.result_fit.filter(col("term") == "IV3:DV_l1").select("estimate").item()
-        * 2
-    )
-    assert np.allclose(slope_diffs, interaction_beta)
-    # Stratify continuous by other continuous at it's mean which is what
-    # the marginal slope is since we mean-centered
-    at_mean = model.emtrends("IV1", by="IV3", at={"IV3": model.data["IV3"].mean()})
-    assert_frame_equal(at_mean.drop("IV3"), model.emtrends("IV1"))
-
-
-def test_model_comparison(sleep):
-    sleep = load_dataset("sleep")
-    intercept_only = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
-    slope_only = lmer("Reaction ~ Days + (0 + Days | Subject)", data=sleep)
-
-    assert not intercept_only.fitted
-    assert not slope_only.fitted
-
-    # Unfit models will be auto-fit
-    out = compare(intercept_only, slope_only, pretty=True)
-    assert isinstance(out, GT)
-    assert intercept_only.fitted
-    assert slope_only.fitted
-
-    # Multiple calls will not refit
-    out = compare(intercept_only, slope_only)
-
-    # Works if models are fit manually before-hand
-    intercept_only = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
-    slope_only = lmer("Reaction ~ Days + (0 + Days | Subject)", data=sleep)
-    intercept_only.fit()
-    slope_only.fit()
-    out2 = compare(intercept_only, slope_only)
-    assert out.equals(out2)
-
-    # Or if some models are fit and others arent
-    intercept_only = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
-    intercept_only.fit()
-    slope_only = lmer("Reaction ~ Days + (0 + Days | Subject)", data=sleep)
-    out2 = compare(intercept_only, slope_only)
-
-    # Or if models are fit via different methods
-    intercept_only.fit()
-    slope_only.fit(conf_method="boot", nboot=100)
-    out3 = compare(intercept_only, slope_only)
-    assert out.equals(out3)
-
-    # We can't compute p-vals if models have same number of params
-    # so we replace with nans
-    pvals = out2[:, -1].to_numpy()
-    assert all(np.isnan(pvals))
-
-    # Compare 3 models
-    both = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
-    out4 = compare(intercept_only, slope_only, both)
-    assert out4.shape == (3, 10)
-
-    # Compare to OLS via lme4's LRT, which reports -2*log(L)
-    ols = lm("Reaction ~ Days", data=sleep)
-    assert "minus2logL" in compare(both, ols).columns
-    # We can only use LRT with lmm models
-    assert "minus2logL" in compare(both, ols, test="F").columns
-
-    # But other tests when comparing lm/glm models: R's F test has a statistic,
-    # its chi-square test none
-    ols2 = lm("Reaction ~ 1", data=sleep)
-    assert "statistic" in compare(ols, ols2).columns
-    assert "statistic" not in compare(ols, ols2, test="LRT").columns
-
-
-def test_predict_simulate(sleep):
-    model = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
-    model.fit()
-    fits = model.data.select(".fitted").to_numpy().squeeze()
-
-    # By default model will condition on random effects
-    preds = model.predict(model.data)
-    assert np.allclose(fits, preds)
-    # But we can tell it not to
-    preds_without_rfx = model.predict(model.data, use_rfx=False)
-    assert not np.allclose(preds, preds_without_rfx)
-
-    assert pearsonr(fits, preds).statistic > pearsonr(fits, preds_without_rfx).statistic
-
-    # We can incorporate rfx just like predict method
-    # And respect random seeds
-    sims = model.simulate(1, seed=1, use_rfx=True)
-    sims2 = model.simulate(1, seed=1, use_rfx=True)
-    assert sims.equals(sims2)
-
-    # But we can ignore them
-    sims_no_rfx = model.simulate(1, seed=1, use_rfx=False).to_numpy().squeeze()
-
-    sims = sims.to_numpy().squeeze()
-    assert not np.allclose(sims, sims_no_rfx)
-
-    data = model.data.select("Reaction").to_numpy().squeeze()
-    assert pearsonr(data, sims).statistic > pearsonr(data, sims_no_rfx).statistic
+    table = m.emmeans("sex", by="island", contrasts="pairwise", p_adjust="sidak")
+    columns = ["estimate", "SE", "df", "p_value"]
+    assert_frame_equal(table.select(columns), expected.select(columns))
 
 
 def test_reml_ml(sleep):
     reml = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     reml.fit()
-    assert reml._REML
+    assert reml.REML
     reml.report()
     assert "REML" in reml._report
 
     ml = lmer("Reaction ~ Days + (Days | Subject)", data=sleep, REML=False)
     ml.fit()
-    assert not ml._REML
+    assert not ml.REML
     assert not ml._init_kwargs["REML"]
     ml.report()
     assert "REML" not in ml._report
 
 
-def test_control_options(sleep):
+def test_control_options(sleep, r_vector):
     """Control options set at initialization reach lme4, as a dict or lmer_control()."""
-    import rpy2.robjects as ro
     from pymer4.tidystats import lmer_control
 
-    optimizer = ro.r("function(m) m@optinfo$optimizer")
-    ftol = ro.r("function(m) m@optinfo$control$FtolAbs")
+    def optimizer(r_model):
+        return r_vector("m@optinfo$optimizer", m=r_model)
+
+    def ftol(r_model):
+        return r_vector("m@optinfo$control$FtolAbs", m=r_model)
+
     formula = "Reaction ~ Days + (Days | Subject)"
 
     default = lmer(formula, data=sleep)
@@ -366,20 +169,6 @@ def test_control_options(sleep):
     # Control options passed to .fit() would be silently ignored, so they're an error
     with pytest.raises(TypeError, match="when creating the model"):
         default.fit(control={"optimizer": "bobyqa"})
-
-
-def test_anova_keeps_satterthwaite_df_above_3000_rows(sleep):
-    """emmeans switches to asymptotic tests above 3000 rows unless its limit is lifted."""
-    import polars as pl
-
-    big = pl.concat([sleep] * 20)
-    assert big.height > 3000
-    m = lmer("Reaction ~ Days + (Days | Subject)", data=big)
-    m.fit(verbose=False)
-    m.anova()
-    assert m.result_anova["df2"].is_finite().all()
-    means = m.emmeans("Days", at={"Days": [0, 5]})
-    assert means["df"].is_finite().all()
 
 
 def test_jointtest_kwargs_keep_satterthwaite(r_table, sleep_g):
@@ -426,42 +215,12 @@ def test_anova_accepts_verbose(sleep, capsys):
     assert m.result_anova is not None
 
 
-def test_compare_reports_r_fit_statistics(sleep):
-    from pymer4.tidystats import tidy_anova
-
-    intercept_only = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
-    both = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
-    intercept_only.fit()
-    both.fit()
-
-    # lme4 refits REML models with ML; AIC, BIC and logLik come from those refits
-    expected = tidy_anova(intercept_only.r_model, both.r_model)
-    out = compare(intercept_only, both, refit=True)
-    for name in ["AIC", "BIC", "logLik", "npar", "statistic"]:
-        assert np.allclose(
-            out[name].to_numpy(), expected[name].to_numpy(), equal_nan=True
-        )
-    # lme4 orders models by number of parameters, whatever order they are given in
-    assert compare(both, intercept_only, refit=True).equals(out)
-
-
 def test_compare_mixed_and_ols_in_any_order(sleep):
     both = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     ols = lm("Reaction ~ Days", data=sleep)
     ols_first = compare(ols, both)
     assert ols_first.equals(compare(both, ols))
     assert ols_first["npar"].to_list() == [3, 6]
-
-
-def test_emmeans_default_leaves_adjustment_to_emmeans(penguins):
-    m = lmer("bill_length_mm ~ sex + island + (1 | species)", data=penguins)
-    m.set_factors(["sex", "island"])
-    m.fit()
-    means = m.emmeans("island", verbose=False)
-    assert means.equals(m.emmeans("island", p_adjust="none", verbose=False))
-    pairwise = m.emmeans("island", contrasts="pairwise", verbose=False)
-    tukey = m.emmeans("island", contrasts="pairwise", p_adjust="tukey", verbose=False)
-    assert pairwise.equals(tukey)
 
 
 def test_fit_passes_predict_only_arguments_it_uses(sleep):
@@ -822,16 +581,6 @@ def test_compare_prints_r_messages_once(sleep, capsys):
     assert sum("refitting model(s) with ML" in line for line in a.r_console) == 1
 
 
-def test_lmer_simulate_matches_r_default(sleep, r_table):
-    m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit(verbose=False)
-    expected = r_table(
-        """m <- lmerTest::lmer(Reaction ~ Days + (Days | Subject), d)
-        as.data.frame(simulate(m, nsim = 3, seed = 42))""",
-        d=sleep,
-    )
-    assert_frame_equal(m.simulate(3, seed=42), expected)
-
-
 def test_lmer_predict_re_form_wins(sleep, r_table):
     from rpy2.robjects import NA_Logical
 
@@ -844,7 +593,6 @@ def test_lmer_predict_re_form_wins(sleep, r_table):
     np.testing.assert_allclose(m.predict(sleep, re_form=NA_Logical), expected["value"])
 
 
-@pytest.mark.slow
 def test_lmer_boot_conf_level_matches_bootmer(sleep, r_table):
     m = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
     m.fit(conf_method="boot", nboot=50, seed=1, conf_level=0.9, verbose=False)

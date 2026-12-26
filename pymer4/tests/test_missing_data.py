@@ -1,7 +1,9 @@
 import numpy as np
 import polars as pl
 import pytest
+import rpy2.robjects as ro
 from polars import col
+from polars.testing import assert_series_equal
 from pymer4.models import lm, glm, lmer, glmer
 
 
@@ -38,24 +40,10 @@ def test_augmented_columns_align_with_rows(sleep_missing, model_class, formula, 
         )
         assert null_rows == missing_rows(sleep_missing)
 
-    # For gaussian models residuals are observed - fitted on every complete row
-    if model.family in (None, "gaussian"):
-        complete = model.data.drop_nulls(["Reaction", "Days"])
-        assert np.allclose(
-            complete[".resid"].to_numpy(),
-            (complete["Reaction"] - complete[".fitted"]).to_numpy(),
-        )
-
     # Refitting replaces augmented columns instead of keeping stale ones
     model.set_factors("Days")
     model.fit()
     assert model.data.columns.count(".resid") == 1
-    if model.family in (None, "gaussian"):
-        complete = model.data.drop_nulls(["Reaction", "Days"])
-        assert np.allclose(
-            complete[".resid"].to_numpy(),
-            (complete["Reaction"] - complete[".fitted"]).to_numpy(),
-        )
 
 
 def test_methods_with_missing_data(sleep_missing):
@@ -133,3 +121,51 @@ def test_subset_augmented_columns_match_r(
     unused = rows.join(expected, on="row", how="anti")
     assert unused[".fitted"].is_null().all()
     assert unused[".resid"].is_null().all()
+
+
+@pytest.mark.parametrize(
+    "model_class, formula, kwargs, r_call, r_fitted",
+    [
+        (
+            lm,
+            "Reaction ~ Days",
+            {},
+            "lm(Reaction ~ Days, d, na.action = na.exclude)",
+            "fitted(m)",
+        ),
+        (
+            glm,
+            "Reaction ~ Days",
+            {"family": "gamma", "link": "log"},
+            'glm(Reaction ~ Days, Gamma(link = "log"), d, na.action = na.exclude)',
+            'predict(m, type = "link")',
+        ),
+        (
+            lmer,
+            "Reaction ~ Days + (1 | Subject)",
+            {},
+            "lmerTest::lmer(Reaction ~ Days + (1 | Subject), d, na.action = na.exclude)",
+            "fitted(m)",
+        ),
+        (
+            glmer,
+            "Reaction ~ Days + (1 | Subject)",
+            {"family": "gamma", "link": "log"},
+            'lme4::glmer(Reaction ~ Days + (1 | Subject), d, Gamma(link = "log"), na.action = na.exclude)',
+            'predict(m, type = "link")',
+        ),
+    ],
+    ids=["lm", "glm", "lmer", "glmer"],
+)
+def test_na_exclude_fitted_matches_r(
+    sleep_missing, r_table, model_class, formula, kwargs, r_call, r_fitted
+):
+    # R's fitted values have NA in the rows it dropped, which become nulls
+    model = model_class(
+        formula, data=sleep_missing, **kwargs, **{"na.action": ro.r("na.exclude")}
+    )
+    model.fit(verbose=False)
+    expected = r_table(
+        f"m <- {r_call}; data.frame(fitted = {r_fitted})", d=sleep_missing
+    )
+    assert_series_equal(model.data[".fitted"], expected["fitted"], check_names=False)

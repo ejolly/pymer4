@@ -87,9 +87,7 @@ def models(mtcars, sleep):
     }
 
 
-@pytest.mark.parametrize(
-    "case", ["lm", "glm_odds", pytest.param("glm_boot_odds", marks=pytest.mark.slow)]
-)
+@pytest.mark.parametrize("case", ["lm", "glm_odds", "glm_boot_odds"])
 def test_plot_fit_draws_result_fit(case, mtcars, titanic):
     if case == "lm":
         model = lm("mpg ~ wt + hp", data=mtcars).fit()
@@ -178,10 +176,7 @@ METHODS = [
     ]
     for model_type in ["lm", "glm", "lmer", "glmer"]
     if not (method == "plot_varying" and model_type in ["lm", "glm"])
-] + [
-    pytest.param("plot_boots", t, marks=pytest.mark.slow)
-    for t in ["lm", "glm", "lmer", "glmer"]
-]
+] + [("plot_boots", t) for t in ["lm", "glm", "lmer", "glmer"]]
 
 
 @pytest.mark.parametrize("method, model_type", METHODS)

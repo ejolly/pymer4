@@ -1,3 +1,4 @@
+import numpy as np
 import polars as pl
 import pytest
 import rpy2.robjects as ro
@@ -271,3 +272,13 @@ def test_compare_mediate_verbose_false_prints_nothing(sample_data, capsys):
     # quasi-Bayesian intervals, with pymer4's note
     mediate(model_m, big, treat="IV1", mediator="IV2", nboot=10, verbose=False)
     assert capsys.readouterr().out == ""
+
+
+def test_mediate_keeps_datawizard_standardize(mtcars, r_table):
+    # Attaching mediation would attach mvtnorm, whose standardize() masks datawizard's
+    model_m = lm("wt ~ hp", mtcars)
+    model_y = lm("mpg ~ wt + hp", mtcars)
+    mediate(model_m, model_y, treat="hp", mediator="wt", nboot=10, verbose=False)
+    m = lm("mpg ~ standardize(wt)", data=mtcars).fit(verbose=False)
+    expected = r_table("predict(lm(mpg ~ datawizard::standardize(wt), d))", d=mtcars)
+    np.testing.assert_allclose(m.predict(mtcars), expected["value"])

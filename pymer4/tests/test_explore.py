@@ -411,42 +411,6 @@ def test_explore_ame_matches_marginaleffects(
     )
 
 
-@pytest.mark.parametrize(
-    "formula, estimate, mem_call, ame_call",
-    [
-        (
-            "sex",
-            "prob",
-            'emmeans::emmeans(m, ~sex, type = "response")',
-            'marginaleffects::avg_predictions(m, variables = "sex", by = "sex")',
-        ),
-        (
-            "age",
-            "age_trend",
-            'emmeans::emtrends(m, ~1, var = "age", regrid = "response")',
-            'marginaleffects::avg_slopes(m, variables = "age")',
-        ),
-    ],
-)
-def test_explore_ame_differs_from_mem(
-    survival, r_table, formula, estimate, mem_call, ame_call
-):
-    m = glm("survived ~ age * sex", data=survival, family="binomial")
-    m.fit(verbose=False)
-    mem, ame = m.explore(formula, how="mem"), m.explore(formula)
-    for table, call, column in [(mem, mem_call, estimate), (ame, ame_call, "estimate")]:
-        expected = r_table(
-            f"""
-            m <- glm(survived ~ age * sex, data = d, family = binomial)
-            as.data.frame({call})["{column.replace("age_trend", "age.trend")}"]
-            """,
-            d=survival,
-        )
-        np.testing.assert_allclose(table.select(estimate), expected)
-    assert mem.columns == ame.columns
-    assert not np.allclose(mem[estimate], ame[estimate], rtol=1e-3)
-
-
 def test_explore_ame_skips_rows_without_weights(mtcars, r_table):
     model = "mpg ~ wt + hp * gear_f"
     data = mtcars.with_columns(
@@ -605,6 +569,57 @@ def test_explore_ame_intervals(survival, r_table):
         d=survival,
     )
     np.testing.assert_allclose(table.select("prob", "asymp_LCL", "asymp_UCL"), expected)
+
+
+def test_explore_ame_glmer_intervals(titanic, r_table):
+    # As for a glm, intervals are computed in log-odds and converted
+    data = titanic.select("survived", "age", "sex", "pclass").drop_nulls()
+    m = glmer(LOGIT_GLMER, data=data, family="binomial").fit(verbose=False)
+    table = m.explore("sex", how="ame")
+    expected = r_table(
+        f"""
+        library(marginaleffects)
+        m <- lme4::glmer({LOGIT_GLMER}, data = d, family = binomial)
+        as.data.frame(avg_predictions(
+            m, variables = list(sex = c("female", "male")), by = "sex",
+            hypothesis = function(x) data.frame(term = 1:2, estimate = qlogis(x$estimate)),
+            transform = plogis
+        ))[c("estimate", "conf.low", "conf.high")]
+        """,
+        d=data,
+    )
+    np.testing.assert_allclose(table.select("prob", "asymp_LCL", "asymp_UCL"), expected)
+
+
+@pytest.mark.parametrize(
+    "formula, estimate, call",
+    [
+        (
+            "Days[2, 5]",
+            "emmean",
+            'avg_predictions(m, variables = list(Days = c(2, 5)), by = "Days")',
+        ),
+        ("Days", "Days_trend", 'avg_slopes(m, variables = "Days")'),
+    ],
+    ids=["means", "slope"],
+)
+def test_explore_ame_lmer_z_tests(sleep, r_table, formula, estimate, call):
+    # marginaleffects' z intervals, not the Satterthwaite df of how="mem"
+    model = "Reaction ~ Days + (Days | Subject)"
+    m = lmer(model, data=sleep).fit(verbose=False)
+    table = m.explore(formula, how="ame")
+    expected = r_table(
+        f"""
+        m <- lmerTest::lmer({model}, d)
+        t <- as.data.frame(marginaleffects::{call})
+        t[c("estimate", "std.error", "conf.low", "conf.high")]
+        """,
+        d=sleep,
+    )
+    np.testing.assert_allclose(
+        table.select(estimate, "SE", "asymp_LCL", "asymp_UCL"), expected
+    )
+    assert (table["df"] == float("inf")).all()
 
 
 @pytest.mark.parametrize(

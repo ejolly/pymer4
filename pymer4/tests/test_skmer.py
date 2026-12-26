@@ -5,24 +5,13 @@ from sklearn.model_selection import train_test_split, cross_val_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import r2_score
-from sklearn.linear_model import LinearRegression
-from sklearn.model_selection import LeaveOneGroupOut
-from pymer4 import load_dataset
-from scipy.stats import pearsonr
-
-penguins = load_dataset("penguins")
-sleep = load_dataset("sleep")
-mtcars = load_dataset("mtcars")
-titanic = load_dataset("titanic")
-corr = lambda x, y: pearsonr(x, y)[0]
+from sklearn.model_selection import KFold, LeaveOneGroupOut
 
 
 def test_skmer_lm(penguins):
     # Initialize just with formula
     # default model class is lm()
     ols = skmer("flipper_length_mm ~ bill_length_mm + bill_depth_mm + body_mass_g")
-    # We expect many tests to fail because the model X shape is parameterized by its formula
-    # results = check_estimator(ols, on_fail=None)
 
     # Prepare data sklearn style
     penguins = penguins.drop_nulls()
@@ -134,7 +123,7 @@ def test_skmer_glm(titanic):
     assert np.all((y_pred >= 0) & (y_pred <= 1))
 
 
-def test_skmer_sklearn_integration(penguins, mtcars, sleep):
+def test_skmer_sklearn_integration(penguins, mtcars, sleep, r_vector):
     # Prepare data
     penguins = penguins.drop_nulls()
     X = penguins[["bill_length_mm", "bill_depth_mm", "body_mass_g"]].to_numpy()
@@ -157,8 +146,7 @@ def test_skmer_sklearn_integration(penguins, mtcars, sleep):
     y_pred = pipeline.predict(X[:10])
     assert y_pred.shape[0] == 10
 
-    # Test cross-validation
-    mtcars = mtcars.drop_nulls()
+    # Test cross-validation: each fold's score is that of R's predictions
     X = mtcars[["disp", "hp"]].to_numpy()
     y = mtcars["mpg"].to_numpy()
 
@@ -169,15 +157,18 @@ def test_skmer_sklearn_integration(penguins, mtcars, sleep):
         cv=5,
         scoring="r2",
     )
-    linreg_scores = cross_val_score(
-        LinearRegression(),
-        X,
-        y,
-        cv=5,
-        scoring="r2",
-    )
-    assert np.allclose(scores, linreg_scores)
-    assert len(scores) == 5
+    expected = [
+        r2_score(
+            y[test],
+            r_vector(
+                "predict(lm(mpg ~ disp + hp, train), test)",
+                train=mtcars[train],
+                test=mtcars[test],
+            ),
+        )
+        for train, test in KFold(5).split(X)
+    ]
+    np.testing.assert_allclose(scores, expected)
 
     # cross_validation with lmer
     sleep = sleep.drop_nulls()
@@ -202,7 +193,7 @@ def test_skmer_sklearn_integration(penguins, mtcars, sleep):
     assert scores.mean() > 0.2
 
 
-def test_skmer_predict_unseen_string_groups():
+def test_skmer_predict_unseen_string_groups(penguins):
     """Groups not seen during fit get fixed-effects-only predictions, while groups
     seen during fit keep their random effects, including in the same call."""
     from pymer4.models import lmer
@@ -237,40 +228,38 @@ def test_skmer_predict_unseen_string_groups():
     assert np.isfinite(scores).all()
 
 
-def test_skmer_cross_val_pandas(mtcars):
-    from sklearn.model_selection import KFold, cross_val_predict
+def test_skmer_cross_val_pandas(mtcars, r_vector):
+    from sklearn.model_selection import cross_val_predict
 
     X = mtcars.select("wt", "hp")
     y = mtcars["mpg"].to_numpy()
     folds = KFold(5, shuffle=True, random_state=0)
     predicted = cross_val_predict(skmer("mpg ~ wt + hp"), X.to_pandas(), y, cv=folds)
-    expected = cross_val_predict(skmer("mpg ~ wt + hp"), X.to_numpy(), y, cv=folds)
-    assert np.allclose(predicted, expected)
+    expected = np.empty(len(y))
+    for train, test in folds.split(X):
+        expected[test] = r_vector(
+            "predict(lm(mpg ~ wt + hp, train), test)",
+            train=mtcars[train],
+            test=mtcars[test],
+        )
+    np.testing.assert_allclose(predicted, expected)
 
 
-def _r_coefs(code, data):
-    """R's coefficient vector of ``code`` run on ``d``"""
-    import rpy2.robjects as ro
-    from pymer4.tidystats.bridge import polars2R
-
-    return np.asarray(ro.r(f"function(d) {code}")(polars2R(data)))
-
-
-def test_skmer_coef_matches_r(sleep):
+def test_skmer_coef_matches_r(sleep, r_vector):
     X, y = sleep[["Days"]].to_numpy(), sleep["Reaction"].to_numpy()
     ols = skmer("Reaction ~ Days").fit(X, y)
-    expected = _r_coefs("coef(lm(Reaction ~ Days, d))", sleep)
+    expected = r_vector("coef(lm(Reaction ~ Days, d))", d=sleep)
     np.testing.assert_allclose([ols.intercept_, *ols.coef_], expected)
 
     X_with_group = np.column_stack([X, sleep["Subject"].to_numpy()])
     lmm = skmer("Reaction ~ Days + (Days | Subject)").fit(X_with_group, y)
-    expected = _r_coefs(
-        "lme4::fixef(lme4::lmer(Reaction ~ Days + (Days | Subject), d))", sleep
+    expected = r_vector(
+        "lme4::fixef(lme4::lmer(Reaction ~ Days + (Days | Subject), d))", d=sleep
     )
     np.testing.assert_allclose([lmm.intercept_, *lmm.coef_], expected)
 
 
-def test_skmer_set_params_repicks_class(sleep):
+def test_skmer_set_params_repicks_class(sleep, r_vector):
     from pymer4.models import lmer
 
     X = np.column_stack([sleep["Days"].to_numpy(), sleep["Subject"].to_numpy()])
@@ -279,7 +268,7 @@ def test_skmer_set_params_repicks_class(sleep):
     )
     model.fit(X, sleep["Reaction"].to_numpy())
     assert isinstance(model.model_, lmer)
-    expected = _r_coefs(
-        "lme4::fixef(lme4::lmer(Reaction ~ Days + (1 | Subject), d))", sleep
+    expected = r_vector(
+        "lme4::fixef(lme4::lmer(Reaction ~ Days + (1 | Subject), d))", d=sleep
     )
     np.testing.assert_allclose([model.intercept_, *model.coef_], expected)

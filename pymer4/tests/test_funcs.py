@@ -3,22 +3,18 @@ from datetime import date
 import numpy as np
 import polars as pl
 import rpy2.robjects as ro
-from numpy import ndarray
 from polars import DataFrame
 from polars.testing import assert_frame_equal
 from polars.datatypes import String, Enum
 from rpy2.robjects.vectors import FactorVector, StrVector
 import pymer4.tidystats as ts
-from pymer4.config import test_install
+from pymer4 import config
 from pymer4.models import lmer, lm, glm, glmer
-from rpy2.robjects.packages import importr
 import pytest
-
-lib_stats = importr("stats")
 
 
 def test_config():
-    test_install()
+    config.test_install()
 
 
 def test_categorical_conversion(poker):
@@ -36,104 +32,15 @@ def test_categorical_conversion(poker):
     assert isinstance(rframe.rx2("limit"), StrVector)
 
 
-def test_to_dict(poker):
-    """Test converting unsupported types to Python dicts. Mostly applies to R models and summaries."""
-
+def test_to_dict(poker, r_vector):
+    """R lists, such as models and their summaries, become dicts keyed by R's names"""
     model = ts.lm("balance ~ hand", data=poker)
     model_dict = ts.to_dict(model)
-    assert isinstance(model_dict, dict)
-
-    summary = ts.summary(model)
-    summary_dict = ts.to_dict(summary)
-    assert isinstance(summary_dict, dict)
-
-
-def test_anova_emmeans(poker):
-    # Basic lm with categorical variables
-    model = ts.lm("balance ~ hand*skill*limit", data=poker)
-    result = ts.tidy(model)
-    assert isinstance(result, DataFrame)
-
-    # Anova
-    anova_table = ts.joint_tests(model)
-    assert isinstance(anova_table, DataFrame)
-    assert anova_table.shape == (7, 5)
-
-    # Marginal means
-    means = ts.emmeans(model, specs="hand")
-    assert isinstance(means, DataFrame)
-    assert means.shape == (3, 6)
-
-    # Multiple factors
-    means2 = ts.emmeans(model, specs=["hand", "skill"])
-    assert isinstance(means2, DataFrame)
-    assert means2.shape == (6, 7)
-
-    # Equivalent
-    means2by = ts.emmeans(model, specs="hand", by="skill")
-    assert isinstance(means2by, DataFrame)
-    assert means2by.shape == (6, 7)
-    assert means2.equals(means2by)
-
-    # Pairwise contrasts
-    means = ts.emmeans(model, specs="hand", contrasts="pairwise")
-    assert isinstance(means, DataFrame)
-    assert means.shape == (3, 6)
-
-    # Custom contrasts
-    means = ts.emmeans(
-        model, specs="hand", contrasts={"lin_bad_neutral_good": [-1, 1, 0]}
+    np.testing.assert_allclose(model_dict["coefficients"], r_vector("coef(m)", m=model))
+    summary_dict = ts.to_dict(ts.summary(model))
+    np.testing.assert_allclose(
+        summary_dict["r.squared"], r_vector("summary(m)$r.squared", m=model)
     )
-    assert isinstance(means, DataFrame)
-    assert means.shape == (1, 6)
-
-
-def test_model_contrast_setting(poker):
-    # Dummy/treatment default
-    treatment = ts.lm("balance ~ hand", data=poker)
-    mat_treat = ts.model_matrix(treatment)
-    assert "handgood" in mat_treat.columns and "handneutral" in mat_treat.columns
-
-    # Set explicitly
-    m = ts.lm("balance ~ hand", data=poker, contrasts={"hand": "contr.treatment"})
-    mat = ts.model_matrix(m)
-    assert mat_treat.equals(mat)
-
-    # Or with explicit factor conversion on the Python side
-    m = ts.lm("balance ~ hand", data=ts.make_factors(poker, ["hand"]))
-    mat = ts.model_matrix(m)
-    assert mat_treat.equals(mat)
-
-    # Sum
-    sum_code = ts.lm("balance ~ hand", data=poker, contrasts={"hand": "contr.sum"})
-    mat_sum = ts.model_matrix(sum_code).unique()
-    assert "hand1" in mat_sum.columns and "hand2" in mat_sum.columns
-    assert not mat_treat.equals(mat_sum)
-
-    # Poly
-    poly_code = ts.lm("balance ~ hand", data=poker, contrasts={"hand": "contr.poly"})
-    mat_poly = ts.model_matrix(poly_code).unique()
-    assert "hand.L" in mat_poly.columns and "hand.Q" in mat_poly.columns
-    assert not mat_treat.equals(mat_poly) and not mat_sum.equals(mat_poly)
-
-
-def test_predict_simulate(sleep):
-    ols = ts.lm("Reaction ~ Days", data=sleep)
-
-    preds = ts.predict(ols)
-    assert isinstance(preds, ndarray)
-    assert len(preds) == sleep.height
-
-    preds = ts.predict(ols, sleep[:10])
-    assert len(preds) == 10
-
-    sims = ts.simulate(ols)
-    assert isinstance(sims, DataFrame)
-    assert sims.height == sleep.height
-
-    sims = ts.simulate(ols, nsim=3)
-    assert sims.height == sleep.height
-    assert sims.width == 3
 
 
 @pytest.mark.slow
@@ -145,24 +52,15 @@ def test_bootMer(sleep):
     assert boots.shape == (500, 4)
 
 
-def test_glm_family(titanic):
-    formula = "survived ~ fare"
-
-    # Logit link default
-    model = ts.glm(formula, data=titanic, family="binomial")
-    coef_1 = ts.tidy(model)
-
-    # Manually set family and link
-    family = getattr(lib_stats, "binomial")
-    r_family_link = family()
-    model = ts.glm(formula, data=titanic, family=r_family_link)
-    coef_2 = ts.tidy(model)
-    assert coef_1.equals(coef_2)
-
-    probit_family_link = family(link="probit")
-    model = ts.glm(formula, data=titanic, family=probit_family_link)
-    coef_3 = ts.tidy(model)
-    assert not coef_1.equals(coef_3)
+def test_glm_family(titanic, r_table):
+    """An R family object, link included, reaches glm()"""
+    probit = ro.r('binomial(link = "probit")')
+    model = ts.glm("survived ~ fare", data=titanic, family=probit)
+    expected = r_table(
+        'as.data.frame(broom::tidy(glm(survived ~ fare, binomial(link = "probit"), d)))',
+        d=titanic,
+    )
+    assert_frame_equal(ts.tidy(model), expected)
 
 
 @pytest.mark.slow
@@ -173,26 +71,45 @@ def test_easy_boot(sleep):
     assert boots.shape == (1000, 2)
 
 
-def test_model_params(sleep):
-    ols = lm("Reaction ~ Days", data=sleep)
-    ols.fit()
-    lmm = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
-    lmm.fit()
-    mle = glm("Reaction ~ Days", data=sleep, family="gaussian")
-    mle.fit()
-    log_lmm = glmer(
-        "Reaction ~ Days + (Days | Subject)", data=sleep, family="gamma", link="log"
+@pytest.mark.parametrize(
+    "model_class, formula, kwargs, params_kwargs, r_model",
+    [
+        (lm, "Reaction ~ Days", {}, {}, "lm(Reaction ~ Days, d)"),
+        (
+            glm,
+            "Reaction ~ Days",
+            {"family": "gaussian"},
+            {},
+            "glm(Reaction ~ Days, gaussian, d)",
+        ),
+        # Fixed effects only: with lme4 >= 2.0, parameters::model_parameters()
+        # (<= 0.31.0) leaves out the residual SD of GLMMs with a dispersion parameter
+        (
+            glmer,
+            "Reaction ~ Days + (Days | Subject)",
+            {"family": "gamma", "link": "log"},
+            {"effects": "fixed", "ci_method": "wald"},
+            'lme4::glmer(Reaction ~ Days + (Days | Subject), d, Gamma(link = "log"))',
+        ),
+    ],
+    ids=["lm", "glm", "glmer"],
+)
+def test_model_params(
+    sleep, r_table, model_class, formula, kwargs, params_kwargs, r_model
+):
+    model = model_class(formula, data=sleep, **kwargs).fit(verbose=False)
+    r_args = "".join(f', {name} = "{value}"' for name, value in params_kwargs.items())
+    expected = r_table(
+        f"""p <- parameters::model_parameters({r_model}{r_args})
+        as.data.frame(insight::standardize_names(p, style = "broom"))""",
+        d=sleep,
     )
-    log_lmm.fit()
-
-    ols_params = ts.model_params(ols)
-    mle_params = ts.model_params(mle)
-    assert ols_params.shape == mle_params.shape
-    # Compare fixed effects only: with lme4 >= 2.0, parameters::model_parameters()
-    # (<= 0.31.0) leaves out the residual SD of GLMMs with a dispersion parameter
-    lmm_params = ts.model_params(lmm, effects="fixed")
-    log_lmm_params = ts.model_params(log_lmm, effects="fixed", ci_method="wald")
-    assert lmm_params.shape == log_lmm_params.shape
+    columns = ["estimate", "std_error", "conf_low", "conf_high", "p_value"]
+    np.testing.assert_allclose(
+        ts.model_params(model, **params_kwargs).select(columns),
+        expected.select(columns),
+        rtol=1e-5,
+    )
 
 
 def test_R2numpy_copies_values():
@@ -221,12 +138,10 @@ def test_model_objects_convert_as_keyword_arguments(sleep):
     np.testing.assert_allclose(ts.predict(r_model=model), ts.predict(model.r_model))
 
 
-def test_simulate_glm_matches_r(titanic):
-    from polars.testing import assert_frame_equal
-
+def test_simulate_glm_matches_r(titanic, r_table):
     model = ts.glm("survived ~ fare", data=titanic, family="binomial")
     sims = ts.simulate(model, nsim=2, seed=10)
-    expected = ts.R2polars(lib_stats.simulate(model, nsim=2, seed=10))
+    expected = r_table("as.data.frame(simulate(m, nsim = 2, seed = 10))", m=model)
     assert_frame_equal(sims, expected)
 
 
@@ -249,7 +164,6 @@ def test_model_wrappers_reject_non_models(wrapper):
         wrapper("not a model")
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("kind", ["lm", "lmer"])
 def test_boot_dispatches_on_model_type(sleep, kind):
     from rpy2.robjects import r
@@ -308,7 +222,6 @@ def test_get_predicted_matches_r(r_table, sleep):
     assert ts.get_predicted(model).equals(expected)
 
 
-@pytest.mark.slow
 def test_bootMer_ranef_matches_r(r_table, sleep):
     model = ts.lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     ts.set_seed(1)
@@ -327,7 +240,6 @@ def test_bootMer_ranef_matches_r(r_table, sleep):
     )
 
 
-@pytest.mark.slow
 def test_boot_lm_keeps_transform_values(r_table, mtcars):
     # Each resample is refit with terms(model), so scale(wt) keeps the original data's mean and SD
     model = ts.lm("mpg ~ scale(wt)", data=mtcars)
@@ -480,6 +392,45 @@ def test_residual_panels_mixed_matches_lme4(sleep, r_table):
         np.testing.assert_allclose(qq["y"], expected["qy"], rtol=1e-6)
 
 
+def test_residual_panels_reference_lines(mtcars, sleep, r_table, r_vector):
+    model = lm("mpg ~ wt + hp", data=mtcars).fit()
+    panels = ts.residual_panels(model)
+
+    # The Q-Q line qqline(rstandard(m)) draws: through the quartiles, as plot.lm does
+    line = r_table(
+        """r <- rstandard(lm(mpg ~ wt + hp, d))
+        y <- quantile(r, c(0.25, 0.75), names = FALSE)
+        x <- qnorm(c(0.25, 0.75))
+        slope <- diff(y) / diff(x)
+        data.frame(intercept = y[1] - slope * x[1], slope = slope)""",
+        d=mtcars,
+    )
+    qqline = panels.filter(panel="Q-Q Residuals", layer="qqline")
+    np.testing.assert_allclose(
+        qqline["y"], line["intercept"].item() + line["slope"].item() * qqline["x"]
+    )
+
+    # Cook's distance 0.5 contour: sqrt(0.5 * p * (1 - h) / h) at each leverage h
+    contour = panels.filter(panel="Residuals vs Leverage", layer="cook_0.5").filter(
+        pl.col("y") > 0
+    )
+    expected = r_vector(
+        "p <- lm(mpg ~ wt + hp, d)$rank; sqrt(0.5 * p * (1 - h$h) / h$h)",
+        d=mtcars,
+        h=contour.select(h="x"),
+    )
+    np.testing.assert_allclose(contour["y"], expected)
+
+    # pymer4 adds a line at 0 across the fitted values to lme4's residuals vs fitted
+    mixed = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit()
+    zero = ts.residual_panels(mixed).filter(panel="Residuals vs Fitted", layer="zero")
+    fitted_range = r_vector(
+        "range(fitted(lme4::lmer(Reaction ~ Days + (Days | Subject), d)))", d=sleep
+    )
+    np.testing.assert_allclose(zero["x"], fitted_range)
+    np.testing.assert_allclose(zero["y"], [0, 0])
+
+
 def test_cor_matches_r(mtcars, r_table):
     columns = ["mpg", "wt", "hp"]
     out = ts.cor(mtcars.select(columns))
@@ -530,14 +481,12 @@ def test_predict_se_fit_lm_glm(mtcars, r_table, fit_func, formula, kwargs, r_mod
     np.testing.assert_allclose(result["se_fit"], expected["se_fit"])
 
 
-def test_predict_glm_with_custom_method(mtcars):
+def test_predict_glm_with_custom_method(mtcars, r_vector):
     r_model = ro.r(
         "function(d) glm(am ~ wt, binomial, d, method = function(...) glm.fit(...))"
     )(ts.polars2R(mtcars))
-    expected = ro.r('function(m) predict(m, type = "response")')(r_model)
-    np.testing.assert_allclose(
-        ts.predict(r_model, type="response"), np.asarray(expected)
-    )
+    expected = r_vector('predict(m, type = "response")', m=r_model)
+    np.testing.assert_allclose(ts.predict(r_model, type="response"), expected)
 
 
 def test_augment_glance_polars_newdata_and_pymer4_model(sleep, mtcars, r_table):
@@ -554,15 +503,15 @@ def test_augment_glance_polars_newdata_and_pymer4_model(sleep, mtcars, r_table):
     assert_frame_equal(ts.glance(ols), expected)
 
 
-def test_sig_stars_at_cutpoints():
+def test_sig_stars_at_cutpoints(r_vector):
     from pymer4.tidystats.tables import _sig_stars
 
-    expected = ro.r(
+    expected = r_vector(
         """as.character(symnum(c(.001, .01, .05, .1), corr = FALSE, na = FALSE,
             cutpoints = c(0, .001, .01, .05, .1, 1),
             symbols = c("***", "**", "*", ".", " ")))"""
     )
-    assert [_sig_stars(p) for p in [0.001, 0.01, 0.05, 0.1]] == list(expected)
+    assert [_sig_stars(p) for p in [0.001, 0.01, 0.05, 0.1]] == expected
 
 
 def test_predict_interval_matches_r(mtcars, r_table):
@@ -594,17 +543,17 @@ def test_model_params_lmer_satterthwaite(sleep, r_table):
     np.testing.assert_allclose(out["p_value"], expected["p"])
 
 
-def test_confint_term_matches_rownames(sleep, r_table):
+def test_confint_term_matches_rownames(sleep, r_vector):
     model = ts.lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
     out = ts.confint(model, method="Wald", as_df=True)
-    expected = ro.r(
-        """function(d) rownames(confint(
-            lme4::lmer(Reaction ~ Days + (1 | Subject), d), method = "Wald"))"""
-    )(ts.polars2R(sleep))
-    assert out["term"].to_list() == list(expected)
+    expected = r_vector(
+        """rownames(confint(
+            lme4::lmer(Reaction ~ Days + (1 | Subject), d), method = "Wald"))""",
+        d=sleep,
+    )
+    assert out["term"].to_list() == expected
 
 
-@pytest.mark.slow
 def test_bootMer_exponentiate_fixed_only(mtcars):
     model = ts.glmer("am ~ wt + (1 | cyl)", data=mtcars, family="binomial")
     ts.set_seed(1)
@@ -621,12 +570,12 @@ def test_bootMer_exponentiate_fixed_only(mtcars):
     assert_frame_equal(exponentiated.filter(~is_fixed), raw.filter(~is_fixed))
 
 
-def test_r_factors_return_as_enum():
+def test_r_factors_return_as_enum(r_vector):
     factor_frame = ro.r(
         'data.frame(f = factor(c("b", "a", NA), levels = c("c", "b", "a")))'
     )
     out = ts.R2polars(factor_frame)
-    levels = list(ro.r("function(d) levels(d$f)")(factor_frame))
+    levels = r_vector("levels(d$f)", d=factor_frame)
     assert out["f"].dtype == pl.Enum(levels)
     assert out["f"].to_list() == ["b", "a", None]
 

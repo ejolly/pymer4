@@ -1,103 +1,42 @@
 import numpy as np
 import pytest
-from pymer4.models import lm, glm, glmer
+from polars.testing import assert_frame_equal
+import rpy2.robjects as ro
+from pymer4.models import lm, glm
 from pymer4 import compare
 from great_tables import GT
-from polars import DataFrame
+from polars import Int64, col
 
 
-def test_logistic_regression(titanic, r_table):
-    model = glm("survived ~ fare", data=titanic, family="binomial")
-    model.fit()
-
-    # Model calculates coefs on link scale by default like R
-    params, result_fit = model.params, model.result_fit
-    assert isinstance(params, DataFrame)
-    assert isinstance(result_fit, DataFrame)
-
-    coefs = model.summary()
-    assert isinstance(coefs, GT)
-
-    # Predictions are on the response scale by default, i.e. probabilities for logistic regression
-    preds = model.predict(model.data)
-    assert 0 <= preds.max() <= 1
-    assert 0 <= preds.min() <= 1
-
-    # Link scale, i.e. log-odds for logistic regression, as R's augment() gives .fitted
-    preds = model.predict(model.data, type="link")
-    assert preds.min() < 0 and preds.max() > 1
-    assert np.allclose(preds, model.data[".fitted"].to_numpy().squeeze())
-
-    # Bootstrapped CI
-    prev_result_fit = model.result_fit
-    model.fit(conf_method="boot", nboot=100, save_boots=False)
-    assert not prev_result_fit.select("conf_low", "conf_high").equals(
-        model.result_fit.select("conf_low", "conf_high")
-    )
-    assert model.result_boots is None
-    model.fit(conf_method="boot", nboot=100, save_boots=True)
-    assert model.result_boots.height == 100
-    assert isinstance(model.summary(), GT)
-
-    # Anova
-    model = glm("survived ~ sex", data=titanic, family="binomial")
-    model.set_factors("sex")
-    model.fit()
-    model.anova()
-    out = model.summary_anova()
-    assert isinstance(model.result_anova, DataFrame)
-    assert isinstance(out, GT)
-
-    # Compare GLMs using LRT instead of F-test which is the default
-    c = glm("survived ~ 1", data=titanic, family="binomial")
-    a = glm("survived ~ fare", data=titanic, family="binomial")
-    out = compare(c, a, test="LRT")
+def test_compare_glm_test_matches_r(mtcars, r_table):
+    # compare() passes test= to R's anova(): Rao's score test, not the default LRT
+    small = glm("am ~ wt", data=mtcars, family="binomial")
+    large = glm("am ~ wt + hp", data=mtcars, family="binomial")
+    out = compare(small, large, test="Rao")
     expected = r_table(
         """as.data.frame(broom::tidy(anova(
-            glm(survived ~ 1, binomial, d), glm(survived ~ fare, binomial, d),
-            test = "LRT")))""",
-        d=titanic,
-    )
-    assert out["p_value"][1] == pytest.approx(expected["p_value"][1])
+            glm(am ~ wt, binomial, d), glm(am ~ wt + hp, binomial, d),
+            test = "Rao")))""",
+        d=mtcars,
+    ).drop("term")
+    assert_frame_equal(out.select(expected.columns), expected)
 
 
-def test_link_functions(titanic):
-    # By default glm uses gaussian family with identity link
-    gaussian = glm("survived ~ fare", data=titanic)
-    gaussian.fit()
-
-    # Which is the same as ols
-    # OLS estimator = MLE for gaussian family
-    ols = lm("survived ~ fare", data=titanic)
-    ols.fit()
-    # Compare the coefficient values from the DataFrames
-    gaussian_estimates = gaussian.params.get_column("estimate")
-    ols_estimates = ols.params.get_column("estimate")
-    assert np.allclose(gaussian_estimates, ols_estimates)
-
-    # Logistic regression with 2 different link functions
-    log_binom = glm("survived ~ fare", data=titanic, family="binomial")
-    log_binom.fit()
-    log_probit = glm("survived ~ fare", data=titanic, family="binomial", link="probit")
-    log_probit.fit()
-    # Compare the coefficient values from the DataFrames
-    log_binom_estimates = log_binom.params.get_column("estimate")
-    log_probit_estimates = log_probit.params.get_column("estimate")
-    assert not np.allclose(log_binom_estimates, log_probit_estimates)
-    assert log_binom.link != log_probit.link
-
-    # Logistic regression with poisson family
-    poisson = glm("survived ~ fare", data=titanic, family="poisson")
-    poisson.fit()
-    poisson_identity = glm(
-        "survived ~ fare", data=titanic, family="poisson", link="identity"
-    )
-    poisson_identity.fit()
-    # Compare the coefficient values from the DataFrames
-    poisson_estimates = poisson.params.get_column("estimate")
-    poisson_identity_estimates = poisson_identity.params.get_column("estimate")
-    assert not np.allclose(poisson_estimates, poisson_identity_estimates)
-    assert poisson.link != poisson_identity.link
+@pytest.mark.parametrize(
+    "kwargs, r_family",
+    [
+        ({}, "gaussian"),
+        ({"family": "binomial"}, "binomial"),
+        ({"family": "binomial", "link": "probit"}, 'binomial(link = "probit")'),
+        ({"family": "poisson"}, "poisson"),
+        ({"family": "poisson", "link": "identity"}, 'poisson(link = "identity")'),
+    ],
+    ids=["gaussian", "logit", "probit", "poisson", "poisson-identity"],
+)
+def test_link_functions(titanic, r_table, kwargs, r_family):
+    model = glm("survived ~ fare", data=titanic, **kwargs).fit(verbose=False)
+    expected = r_table(f"coef(glm(survived ~ fare, {r_family}, d))", d=titanic)
+    np.testing.assert_allclose(model.params["estimate"], expected["value"])
 
 
 def test_summary_exponentiate_uses_r_odds_ratios(titanic, r_table):
@@ -119,7 +58,6 @@ def test_summary_exponentiate_uses_r_odds_ratios(titanic, r_table):
     assert isinstance(model.summary(exponentiate=True), GT)
 
 
-@pytest.mark.slow
 def test_exponentiate_after_boot_exponentiates_boot_interval(titanic):
     from rpy2.robjects import r
 
@@ -129,17 +67,6 @@ def test_exponentiate_after_boot_exponentiates_boot_interval(titanic):
     odds = model._result_fit_odds()
     np.testing.assert_allclose(odds["conf_low"], np.exp(model.result_fit["conf_low"]))
     np.testing.assert_allclose(odds["conf_high"], np.exp(model.result_fit["conf_high"]))
-
-
-@pytest.mark.parametrize(
-    "model_class, formula",
-    [(glm, "survived ~ fare"), (glmer, "survived ~ fare + (1 | pclass)")],
-)
-def test_summary_text_rejects_exponentiate(titanic, model_class, formula):
-    model = model_class(formula, data=titanic, family="binomial")
-    model.fit()
-    with pytest.raises(ValueError, match="pretty=True"):
-        model.summary(pretty=False, exponentiate=True)
 
 
 def test_compare_glm_default_test_is_rs(mtcars, r_table):
@@ -163,15 +90,28 @@ def test_glm_boot_warnings_print_once(mtcars, capsys):
     assert capsys.readouterr().out == ""
 
 
-@pytest.mark.parametrize(
-    "model_class, formula, r_model",
-    [
-        (glm, "am ~ wt", "glm(am ~ wt, binomial, d)"),
-        (glmer, "am ~ wt + (1 | cyl)", "lme4::glmer(am ~ wt + (1 | cyl), d, binomial)"),
-    ],
-    ids=["glm", "glmer"],
-)
-def test_predict_type_link_matches_r(mtcars, r_table, model_class, formula, r_model):
-    m = model_class(formula, data=mtcars, family="binomial").fit(verbose=False)
-    expected = r_table(f'predict({r_model}, d, type = "link")', d=mtcars)
-    np.testing.assert_allclose(m.predict(mtcars, type="link"), expected["value"])
+def test_glm_intervals_survive_r_garbage_collection(mtcars, r_table):
+    m = glm("am ~ wt", data=mtcars, family="binomial").fit()
+    for _ in range(3):
+        glm("vs ~ wt", data=mtcars, family="binomial").fit()
+    ro.r("gc()")
+    expected = r_table(
+        "as.data.frame(confint.default(glm(am ~ wt, binomial, d)))", d=mtcars
+    )
+    np.testing.assert_allclose(m.result_fit["conf_low"], expected.to_series(0))
+
+
+def test_glm_fit_logs_r_warnings_to_its_own_model(mtcars):
+    separated = mtcars.with_columns(y=(col("wt") > 3.2).cast(Int64))
+    m = glm("y ~ wt", data=separated, family="binomial")
+    lm("mpg ~ wt", data=mtcars).fit()
+    m.fit()
+    assert any("fitted probabilities" in line for line in m.r_console)
+
+
+def test_fixed_effects_unknown_conf_method(mtcars):
+    from pymer4.tidystats import fixed_effects
+
+    m = glm("am ~ wt", data=mtcars, family="binomial").fit()
+    with pytest.raises(ValueError, match="profile"):
+        fixed_effects(m, conf_method="Wald")

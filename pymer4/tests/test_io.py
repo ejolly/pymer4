@@ -1,40 +1,34 @@
+import numpy as np
 import pytest
-from pymer4.models import glm, lm, lmer
+from pymer4.models import lm, lmer
 from pymer4.io import load_model, save_model
 
 
-def test_saveload_lmer_model(sleep, tmp_path):
-    model = lmer("Reaction ~ Days + (Days|Subject)", data=sleep)
-    model.fit()
-
-    # tmp_path = Path(".")
-    output_file = tmp_path / "model.joblib"
-    rds_file = tmp_path / "model.rds"
-
-    # Lmer models
-    save_model(model, output_file)
-    assert output_file.exists()
-    assert rds_file.exists()
-
-    m = load_model(output_file)
-    assert m.result_fit.equals(model.result_fit)
-
-
-def test_saveload_lm_model(sleep, tmp_path):
-    # Lm models
-    model = glm("Reaction ~ Days", data=sleep)
-    model.fit()
-
-    # tmp_path = Path(".")
-    output_file = tmp_path / "model.joblib"
-    rds_file = tmp_path / "model.rds"
-
-    save_model(model, output_file)
-    assert output_file.exists()
-    assert rds_file.exists()
-
-    m = load_model(output_file)
-    assert m.result_fit.equals(model.result_fit)
+@pytest.mark.parametrize(
+    "model_class, formula, r_refit",
+    [
+        (lm, "Reaction ~ Days", "lm(Reaction ~ 1, d)"),
+        (
+            lmer,
+            "Reaction ~ Days + (Days | Subject)",
+            "lme4::lmer(Reaction ~ Days + (1 | Subject), d)",
+        ),
+    ],
+    ids=["lm", "lmer"],
+)
+def test_load_model_restores_r_model(
+    sleep, tmp_path, r_vector, model_class, formula, r_refit
+):
+    model = model_class(formula, data=sleep).fit(verbose=False)
+    path = tmp_path / "model.joblib"
+    rds = str(tmp_path / "model.rds")
+    save_model(model, path)
+    # joblib also pickles the R model, so write another model to the .rds file
+    # to tell which one load_model() restores
+    r_vector(f'saveRDS({r_refit}, "{rds}"); TRUE', d=sleep)
+    loaded = load_model(path)
+    expected = r_vector(f'predict(readRDS("{rds}"), d)', d=sleep)
+    np.testing.assert_allclose(loaded.predict(sleep), expected)
 
 
 def test_save_unfitted_raises_before_writing(tmp_path, sleep):

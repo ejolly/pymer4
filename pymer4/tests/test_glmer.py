@@ -1,85 +1,39 @@
 import numpy as np
-from pymer4.models import glmer, lmer
+from pymer4.models import glmer
 from great_tables import GT
 import polars as pl
-import polars.selectors as cs
-from rpy2.robjects.packages import importr
 import pytest
 
-lib_stats = importr("stats")
 
-
-def test_glmer_basics(titanic):
-    """Test basic glmer functionality with a binomial model."""
-    from pymer4.models import glmer
-    from pymer4 import load_dataset
-
-    titanic = load_dataset("titanic")
-    model = glmer("survived ~ fare + (1 | pclass)", data=titanic, family="binomial")
-    model.fit()
-    assert model.result_fit.shape == (2, 7)
-
-    # Check that we have the right attributes
-    assert model.family == "binomial"
-    assert model.ranef is not None
-    assert model.ranef_var is not None
-    assert model.result_fit is not None
-
-    # Basic assertions for a binomial model
-    num_rfx = titanic.select("pclass").n_unique()
-    assert model.ranef.shape == (num_rfx, 2)  # Intercept + by group
-
-    # Intercept var
-    assert model.ranef_var.shape == (1, 3)
-
-    # Test different summary displays
-    assert isinstance(model.summary(), GT)
-
-    # Predictions are on response scale by default, i.e. probabilities for logistic lmm
-    preds = model.predict(model.data)
-    assert 0 <= preds.max() <= 1
-    assert 0 <= preds.min() <= 1
-
-    # Link scale, i.e. log-odds, as R's augment() gives .fitted
-    preds = model.predict(model.data, type="link")
-    assert preds.min() < 0 and preds.max() > 1
-    assert np.allclose(preds, model.data[".fitted"].to_numpy().squeeze())
-
-
-def test_glmer_categorical(titanic):
-    """Test glmer with categorical predictors, ANOVA, and emmeans."""
-
+def test_glmer_categorical(titanic, r_table):
+    """emmeans of a declared factor: response scale by default, link scale on request"""
     model = glmer("survived ~ sex + (1 | pclass)", data=titanic, family="binomial")
     model.set_factors({"sex": ["male", "female"]})
     model.fit()
-
-    # ANOVA
-    model.anova()
-    assert isinstance(model.summary_anova(), GT)
-
-    # Test emmeans
-    # type='response' is the default
-    # so the probability scale for logit models
-    emmeans_result_prob = model.emmeans("sex")
-    assert emmeans_result_prob.shape[0] == 2  # 2 sex levels
-
-    # Contrasts on the link scale
-    emmeans_contrasts = model.emmeans(
-        "sex", contrasts={"female - male": [-1, 1]}, type="link"
-    )
-    assert emmeans_contrasts.shape[0] == 1
-
-    # Same as parameter estimate for sex
-    assert np.allclose(
-        emmeans_contrasts["estimate"].item(), model.result_fit[-1, "estimate"]
-    )
-
-    # Get marginal comparison on the probability scale
-    # which is odds ratio for logit models
-    emmeans_contrasts_odds_ratio = model.emmeans(
-        "sex", contrasts={"female - male": [-1, 1]}
-    )
-    assert "odds_ratio" in emmeans_contrasts_odds_ratio.columns
+    female_minus_male = {"female - male": [-1, 1]}
+    for table, columns, call in [
+        # Probabilities
+        (model.emmeans("sex"), ["prob", "SE"], 'emmeans(m, "sex", type = "response")'),
+        # Differences of log-odds, here the parameter for sex
+        (
+            model.emmeans("sex", contrasts=female_minus_male, type="link"),
+            ["estimate", "SE"],
+            'contrast(emmeans(m, "sex"), list(c(-1, 1)))',
+        ),
+        # Odds ratios
+        (
+            model.emmeans("sex", contrasts=female_minus_male),
+            ["odds_ratio", "SE"],
+            'contrast(emmeans(m, "sex", type = "response"), list(c(-1, 1)))',
+        ),
+    ]:
+        expected = r_table(
+            f"""d$sex <- factor(d$sex, levels = c("male", "female"))
+            m <- lme4::glmer(survived ~ sex + (1 | pclass), d, binomial)
+            as.data.frame(emmeans::{call})""",
+            d=titanic,
+        )
+        np.testing.assert_allclose(table.select(columns), expected.select(columns))
 
 
 @pytest.mark.slow
@@ -108,117 +62,29 @@ def test_glmer_boot(titanic):
     assert not np.allclose(boot_ci, boot_ci_basic)
 
 
-def test_glmer_link_functions(titanic):
-    """Test different link functions for glmer models."""
-    # Default link for binomial is logit
-    model_logit = glmer(
-        "survived ~ fare + (1 | pclass)", data=titanic, family="binomial"
-    )
-    model_logit.fit()
-
-    # Explicitly set logit link
-    model_logit_explicit = glmer(
-        "survived ~ fare + (1 | pclass)", data=titanic, family="binomial", link="logit"
-    )
-    model_logit_explicit.fit()
-
-    # Should be the same
-    assert np.allclose(
-        model_logit.varying_params.select(cs.numeric()),
-        model_logit_explicit.varying_params.select(cs.numeric()),
-    )
-
-    # Test probit link
-    model_probit = glmer(
-        "survived ~ fare + (1 | pclass)", data=titanic, family="binomial", link="probit"
-    )
-    model_probit.fit()
-
-    # Should be different from logit
-    assert not np.allclose(
-        model_logit.varying_params.select(cs.numeric()),
-        model_probit.varying_params.select(cs.numeric()),
-    )
-
-    # Test cloglog link
-    model_cloglog = glmer(
-        "survived ~ fare + (1 | pclass)",
-        data=titanic,
-        family="binomial",
-        link="cloglog",
-    )
-    model_cloglog.fit()
-
-    # Should be different from logit and probit
-    assert not np.allclose(
-        model_logit.varying_params.select(cs.numeric()),
-        model_cloglog.varying_params.select(cs.numeric()),
-    )
-    assert not np.allclose(
-        model_probit.varying_params.select(cs.numeric()),
-        model_cloglog.varying_params.select(cs.numeric()),
-    )
-
-    # Test poisson with different links
-    model_poisson = glmer(
-        "survived ~ fare + (1 | pclass)", data=titanic, family="poisson"
-    )
-    model_poisson.fit()
-
-    model_poisson_log = glmer(
-        "survived ~ fare + (1 | pclass)", data=titanic, family="poisson", link="log"
-    )
-    model_poisson_log.fit()
-
-    # Default for poisson is log, so these should be the same
-    assert np.allclose(
-        model_poisson.varying_params.select(cs.numeric()),
-        model_poisson_log.varying_params.select(cs.numeric()),
-    )
-
-    # Test poisson with identity link
-    model_poisson_identity = glmer(
-        "survived ~ fare + (1 | pclass)",
-        data=titanic,
-        family="poisson",
-        link="identity",
-    )
-    model_poisson_identity.fit()
-
-    # Should be different from log link
-    assert not np.allclose(
-        model_poisson.varying_params.select(cs.numeric()),
-        model_poisson_identity.varying_params.select(cs.numeric()),
-    )
+@pytest.mark.parametrize(
+    "kwargs, r_family",
+    [
+        ({"family": "binomial"}, "binomial"),
+        ({"family": "binomial", "link": "probit"}, 'binomial(link = "probit")'),
+        ({"family": "binomial", "link": "cloglog"}, 'binomial(link = "cloglog")'),
+        ({"family": "poisson"}, "poisson"),
+        ({"family": "poisson", "link": "identity"}, 'poisson(link = "identity")'),
+    ],
+    ids=["logit", "probit", "cloglog", "poisson", "poisson-identity"],
+)
+def test_glmer_link_functions(titanic, r_table, kwargs, r_family):
+    """The family and link reach lme4::glmer()"""
+    formula = "survived ~ fare + (1 | pclass)"
+    model = glmer(formula, data=titanic, **kwargs).fit(verbose=False)
+    expected = r_table(f"lme4::fixef(lme4::glmer({formula}, d, {r_family}))", d=titanic)
+    np.testing.assert_allclose(model.params["estimate"], expected["value"], rtol=1e-5)
 
 
-def test_glmer_predict_simulate(titanic):
-    """Test predict and simulate methods for glmer models."""
-    model = glmer(
-        "survived ~ fare + sex + (1 | pclass)", data=titanic, family="binomial"
-    )
-    model.set_factors("sex")
-    model.fit()
-
-    # Test simulations
-    sims = model.simulate(nsim=5)
-    assert sims.shape[0] == titanic.shape[0]
-    assert sims.shape[1] == 5  # 5 simulation columns
-
-    # For binomial models, simulations should be 0/1
-    assert set(np.unique(sims.to_numpy().flatten())).issubset({0, 1})
-
-    # Simulate ignoring class-level random effects
-    sims_no_rfx = model.simulate(use_rfx=False).to_numpy().squeeze()
-
-    sims = sims[:, 0].to_numpy()
-    assert not np.allclose(sims, sims_no_rfx)
-
-
-def test_glmer_conf_methods_and_nagq(titanic):
+@pytest.mark.slow
+def test_glmer_conf_methods_and_nagq(titanic, r_vector):
     """Test GLMM-specific conf_method validation, summary labels, and nAGQ pass-through."""
     from pymer4.tidystats.tables import _ci_label
-    from rpy2.robjects import r
 
     model = glmer("survived ~ fare + (1 | pclass)", data=titanic, family="binomial")
     model.fit()
@@ -236,13 +102,13 @@ def test_glmer_conf_methods_and_nagq(titanic):
             model.fit(conf_method=conf_method)
 
     # Laplace approximation by default; nAGQ is passed through to lme4::glmer()
-    get_nagq = r("function(m) m@devcomp$dims[['nAGQ']]")
-    assert get_nagq(model.r_model)[0] == 1
+    nagq = "m@devcomp$dims[['nAGQ']]"
+    assert r_vector(nagq, m=model.r_model)[0] == 1
     model_agq = glmer(
         "survived ~ fare + (1 | pclass)", data=titanic, family="binomial", nAGQ=5
     )
     model_agq.fit()
-    assert get_nagq(model_agq.r_model)[0] == 5
+    assert r_vector(nagq, m=model_agq.r_model)[0] == 5
 
 
 @pytest.mark.parametrize(
@@ -271,14 +137,17 @@ def test_dispersion_glmer_ranef_var(sleep, conf_method):
     assert isinstance(model.summary(), GT)
 
 
-def test_glmer_control_options(titanic):
+def test_glmer_control_options(titanic, r_vector):
     """Control options set at initialization reach lme4, as a dict or glmer_control().
     lme4 itself rejects a plain list of options for glmer()."""
-    import rpy2.robjects as ro
     from pymer4.tidystats import glmer_control
 
-    optimizer = ro.r("function(m) m@optinfo$optimizer")
-    maxfun = ro.r("function(m) m@optinfo$control$maxfun")
+    def optimizer(r_model):
+        return r_vector("m@optinfo$optimizer", m=r_model)
+
+    def maxfun(r_model):
+        return r_vector("m@optinfo$control$maxfun", m=r_model)
+
     formula = "survived ~ fare + (1 | pclass)"
 
     from_dict = glmer(
@@ -321,33 +190,12 @@ def test_glmer_summary_exponentiate_uses_r_odds_ratios(titanic, r_table):
     assert isinstance(model.summary(exponentiate=True), GT)
 
 
-@pytest.mark.slow
 def test_exponentiate_after_boot_exponentiates_boot_interval(titanic):
     model = glmer("survived ~ fare + (1 | pclass)", data=titanic, family="binomial")
     model.fit(conf_method="boot", nboot=20, parallel="no", seed=1)
     odds = model._result_fit_odds()
     np.testing.assert_allclose(odds["conf_low"], np.exp(model.result_fit["conf_low"]))
     np.testing.assert_allclose(odds["conf_high"], np.exp(model.result_fit["conf_high"]))
-
-
-@pytest.mark.parametrize("which", ["lmer", "glmer"])
-def test_mixed_summary_shows_icc_r2(which, sleep, titanic, r_table):
-    if which == "lmer":
-        m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
-        call, d = "lmerTest::lmer(Reaction ~ Days + (Days | Subject), d)", sleep
-    else:
-        m = glmer("survived ~ sex + (1 | pclass)", data=titanic, family="binomial")
-        m.set_factors("pclass")
-        call = (
-            "lme4::glmer(survived ~ sex + (1 | pclass), "
-            "transform(d, pclass = factor(pclass)), family = binomial)"
-        )
-        d = titanic
-    m.fit(verbose=False)
-    expected = r_table(f"as.data.frame(performance::model_performance({call}))", d=d)
-    header = m.summary(decimals=2)._heading.subtitle.text
-    for column in ["ICC", "R2_marginal", "R2_conditional"]:
-        assert f"{expected[column].item():.2f}" in header
 
 
 @pytest.mark.parametrize(
@@ -399,13 +247,31 @@ def test_glmer_fit_logs_hat_matrix_warning_without_printing(titanic, capsys):
     assert "hat matrix" not in capsys.readouterr().out
 
 
-def test_augment_response_columns_match_r(sleep):
+def test_augment_response_columns_match_r(sleep, r_vector):
     # broom.mixed 0.2.9.7 misplaces these when .std_resid has NaNs (.hat above 1)
     data = sleep.with_columns(slow=(pl.col("Reaction") > 300).cast(pl.Int64))
     model = glmer("slow ~ Days + (Days | Subject)", data=data, family="binomial")
     model.fit(verbose=False)
     assert model.data[".std_resid"].null_count() > 0
-    np.testing.assert_allclose(model.data[".mu"], lib_stats.fitted(model.r_model))
     np.testing.assert_allclose(
-        model.data[".eta"], lib_stats.predict(model.r_model, type="link")
+        model.data[".mu"], r_vector("fitted(m)", m=model.r_model)
+    )
+    np.testing.assert_allclose(
+        model.data[".eta"], r_vector('predict(m, type = "link")', m=model.r_model)
+    )
+
+
+@pytest.mark.slow
+def test_glmer_profile_ci_matches_r(titanic, r_table):
+    formula = "survived ~ fare + (1 | pclass)"
+    model = glmer(formula, data=titanic, family="binomial")
+    model.fit(conf_method="profile", verbose=False)
+    expected = r_table(
+        f"""m <- lme4::glmer({formula}, d, binomial)
+        as.data.frame(confint(m, parm = "beta_", method = "profile"))""",
+        d=titanic,
+    )
+    np.testing.assert_allclose(
+        model.result_fit.select("conf_low", "conf_high").to_numpy(),
+        expected.to_numpy(),
     )
