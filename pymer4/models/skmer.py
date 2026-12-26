@@ -2,15 +2,22 @@ import numpy as np
 import pandas as pd
 import polars as pl
 from sklearn.base import BaseEstimator, RegressorMixin
+from sklearn.metrics import accuracy_score, r2_score
+from sklearn.utils import ClassifierTags
+from sklearn.utils.metaestimators import available_if
 from sklearn.utils.validation import check_array, check_is_fitted
 from ..tidystats.lme4 import findbars, formula_variables
 from ..tidystats.multimodel import coef
+from ..tidystats.stats import lib_base, lib_stats
 from .lm import lm
 from .glm import glm
 from .lmer import lmer
 from .glmer import glmer
 
 MODEL_CLASSES = {"lm": lm, "glm": glm, "lmer": lmer, "glmer": glmer}
+
+# Families for which skmer is a classifier: R predicts the probability of the second class
+BINOMIAL_FAMILIES = ("binomial", "quasibinomial")
 
 
 class skmer(RegressorMixin, BaseEstimator):
@@ -39,6 +46,16 @@ class skmer(RegressorMixin, BaseEstimator):
     alone. With several grouping factors, either all of them are given or none. Groups not seen
     during ``.fit()`` get fixed-effects-only predictions.
 
+    **Binomial models.** With ``family="binomial"`` or ``"quasibinomial"``, ``skmer`` is a
+    scikit-learn classifier (``is_classifier()`` is True). The response must have two classes,
+    ``classes_``, taken from the response R fits: 0 and 1, ``False`` and ``True``, or the two
+    levels of a factor such as ``factor(y)``. ``.predict_proba()`` gives R's probability of each
+    class, ``.predict()`` the label of the more probable class, and ``.score()`` the accuracy.
+    Scorers such as ``"accuracy"``, ``"roc_auc"``, ``"neg_log_loss"`` and ``"neg_brier_score"``
+    work, and an integer ``cv`` in ``cross_val_score()`` and ``GridSearchCV`` makes stratified
+    folds. For other families ``skmer`` is a regressor: ``.predict()`` gives R's predictions on
+    the response scale and ``.score()`` R².
+
     Args:
         formula (str): R model formula, e.g. ``"y ~ x1 + x2"`` or ``"y ~ x + (x | g)"``
         model_class (str, optional): ``"lm"``, ``"glm"``, ``"lmer"``, ``"glmer"`` or ``"auto"``. ``"auto"`` picks a mixed model (``lmer``, ``glmer``) when the formula has random-effect terms, found with `reformulas::findbars() <https://search.r-project.org/CRAN/refmans/reformulas/html/formfuns.html>`_, and a generalized model (``glm``, ``glmer``) when ``family`` is given. The class is picked by each ``.fit()``, so ``set_params()`` and grid searches can change it. A named class must agree with the formula and ``family``: ``.fit()`` raises a ``ValueError`` for ``lm`` or ``glm`` with random-effect terms, ``lmer`` or ``glmer`` without them, and ``lm`` or ``lmer`` with a ``family`` or ``link``. Defaults to "auto"
@@ -54,6 +71,7 @@ class skmer(RegressorMixin, BaseEstimator):
         n_features_in_ (int): number of columns of the design matrix, not counting the intercept; a factor with three levels gives two
         coef_varying_ (DataFrame): each group's coefficients, intercept included, R's ``coef()``; mixed models only
         coef_rfx_ (DataFrame): alias of ``coef_varying_``
+        classes_ (ndarray): the two classes of the response in the order R models them, R predicting the probability of the second: ``[0, 1]`` for a numeric response, ``[False, True]`` for a logical one, the two levels of a factor such as ``factor(y)``; binomial families only
 
     Examples:
         >>> model = skmer("Reaction ~ Days + (Days | Subject)")
@@ -82,7 +100,7 @@ class skmer(RegressorMixin, BaseEstimator):
             self: the fitted estimator
 
         Raises:
-            ValueError: if ``model_class`` is not a model class, does not match the formula's random effects, or is ``lm`` or ``lmer`` with a ``family`` or ``link``; if the formula's left-hand side has more than one variable; or if ``y`` is None, ``X`` lacks columns or its rows do not match ``y``
+            ValueError: if ``model_class`` is not a model class, does not match the formula's random effects, or is ``lm`` or ``lmer`` with a ``family`` or ``link``; if the formula's left-hand side has more than one variable; if ``y`` is None, ``X`` lacks columns or its rows do not match ``y``; or, for a binomial family, if the response R fitted does not have two classes
         """
         if y is None:
             raise ValueError("skmer requires y to be passed, but the target y is None")
@@ -124,7 +142,18 @@ class skmer(RegressorMixin, BaseEstimator):
         self.n_features_in_ = len(self.coef_)
         if model_class in (lmer, glmer):
             self.coef_varying_ = coef(self.model_.r_model)
+        if self.family in BINOMIAL_FAMILIES:
+            self.classes_ = _response_classes(self.model_.r_model, self.formula)
         return self
+
+    def __sklearn_tags__(self):
+        """scikit-learn's tags: a classifier for binomial families, a regressor otherwise"""
+        tags = super().__sklearn_tags__()
+        if self.family in BINOMIAL_FAMILIES:
+            tags.estimator_type = "classifier"
+            tags.classifier_tags = ClassifierTags()
+            tags.regressor_tags = None
+        return tags
 
     @property
     def coef_rfx_(self):
@@ -132,19 +161,48 @@ class skmer(RegressorMixin, BaseEstimator):
         return self.coef_varying_
 
     def predict(self, X):
-        """Predict the response for the rows of ``X``: ``model_.predict()``, on the response scale for ``glm`` and ``glmer``.
+        """Predict the response for the rows of ``X``.
 
-        For mixed models, ``X`` without the columns used only in random-effect terms gives fixed-effects-only predictions; see the class docstring.
+        For a binomial family, the label of the more probable class: ``classes_[1]`` where its probability from ``.predict_proba()`` is above 0.5, otherwise ``classes_[0]``, as scikit-learn's ``LogisticRegression`` does. For other families, ``model_.predict()``, on the response scale for ``glm`` and ``glmer``. For mixed models, ``X`` without the columns used only in random-effect terms gives fixed-effects-only predictions; see the class docstring.
 
         Args:
             X (array-like): polars or pandas DataFrame, numpy array or list
 
         Returns:
-            ndarray: one prediction per row of ``X``
+            ndarray: one prediction per row of ``X``; for a binomial family, with the dtype of ``classes_``
 
         Raises:
-            ValueError: if ``X`` lacks columns
+            ValueError: if ``X`` lacks columns, or, for a binomial family, if a row has a missing predictor, which gives it no probability
         """
+        check_is_fitted(self)
+        if self.family not in BINOMIAL_FAMILIES:
+            return self._predict_response(X)
+        probability = self._predict_response(X)
+        missing = np.isnan(probability).sum()
+        if missing:
+            raise ValueError(
+                f"{missing} rows of X have missing predictors, so R gives them no probability and "
+                "they have no label; drop or impute them, or use predict_proba(), which gives them NaN"
+            )
+        return self.classes_[(probability > 0.5).astype(int)]
+
+    def score(self, X, y, sample_weight=None):
+        """Accuracy of ``.predict(X)`` for a binomial family, R² otherwise, as scikit-learn's classifiers and regressors score.
+
+        Args:
+            X (array-like): polars or pandas DataFrame, numpy array or list
+            y (array-like): values of the response, one per row of ``X``
+            sample_weight (array-like, optional): weight of each row. Defaults to None
+
+        Returns:
+            float: ``sklearn.metrics.accuracy_score()`` for a binomial family, ``sklearn.metrics.r2_score()`` otherwise
+        """
+        if self.family in BINOMIAL_FAMILIES:
+            return accuracy_score(y, self.predict(X), sample_weight=sample_weight)
+        return r2_score(y, self.predict(X), sample_weight=sample_weight)
+
+    def _predict_response(self, X):
+        """R's predictions on the response scale: ``model_.predict()``, with random effects when ``X`` has their columns"""
         check_is_fitted(self)
         if not isinstance(self.model_, (lmer, glmer)):
             return self.model_.predict(_make_frame(X, self._x_columns))
@@ -156,6 +214,32 @@ class skmer(RegressorMixin, BaseEstimator):
             # Rows of groups not seen during fit get fixed-effects-only predictions
             return self.model_.predict(data, use_rfx=True, allow_new_levels=True)
         return self.model_.predict(data, use_rfx=False)
+
+    def _check_binomial(self):
+        """``available_if`` check for ``predict_proba``: the family must be binomial"""
+        if self.family not in BINOMIAL_FAMILIES:
+            raise AttributeError(
+                f"predict_proba needs family='binomial' or 'quasibinomial', but family is {self.family!r}"
+            )
+        return True
+
+    @available_if(_check_binomial)
+    def predict_proba(self, X):
+        """Predicted probability of each class of ``classes_`` for the rows of ``X``.
+
+        Column 1 is R's `predict(type = "response") <https://www.rdocumentation.org/packages/stats/topics/predict.glm>`_, the probability of ``classes_[1]``, and column 0 is one minus it. Rows with a missing predictor are ``NaN`` in both columns. Mixed models use the random effects as ``.predict()`` does. Exists only for ``family="binomial"`` or ``"quasibinomial"``.
+
+        Args:
+            X (array-like): polars or pandas DataFrame, numpy array or list
+
+        Returns:
+            ndarray: shape ``(n_samples, 2)``, one row per row of ``X``
+
+        Raises:
+            ValueError: if ``X`` lacks columns
+        """
+        probability = self._predict_response(X)
+        return np.column_stack([1 - probability, probability])
 
     def _resolve_model_class(self):
         """The pymer4 model class for the current parameters; see ``model_class`` in the class docstring"""
@@ -187,6 +271,40 @@ class skmer(RegressorMixin, BaseEstimator):
             needs_family = "link" if self.link is not None else "model_class='glmer'"
             raise ValueError(f"{needs_family} needs a family, e.g. family='binomial'")
         return MODEL_CLASSES[name]
+
+
+def _response_classes(r_model, formula):
+    """The two classes of a binomial model's response in R's order.
+
+    Reads the response R fitted, ``model.response(model.frame(model))``. R's binomial family
+    models the probability of 1 for a numeric response, of ``TRUE`` for a logical one and of
+    every level but the first for a factor. Raises a ``ValueError`` unless a factor has two
+    levels or the values are 0 and 1 (``FALSE`` and ``TRUE``).
+    """
+    response = lib_stats.model_response(lib_stats.model_frame(r_model))
+    name = formula.split("~")[0].strip()
+    if lib_base.is_factor(response)[0]:
+        levels = list(lib_base.levels(response))
+        if len(levels) != 2:
+            raise ValueError(
+                f"a binomial skmer needs a response with two classes, but R's response {name} "
+                f"is a factor with {len(levels)} levels: {levels}"
+            )
+        return np.array(levels)
+
+    values = np.unique(np.asarray(response))
+    if lib_base.is_logical(response)[0]:
+        values = values.astype(bool)
+    if len(values) != 2 or not np.isin(values, [0, 1]).all():
+        shown = values.tolist() if len(values) <= 5 else f"{values[:5].tolist()}, ..."
+        message = (
+            f"a binomial skmer needs a response with two classes, 0 and 1, but R's response "
+            f"{name} has {len(values)} distinct value{'s' if len(values) != 1 else ''}: {shown}"
+        )
+        if not np.isin(values, [0, 1]).all():
+            message += "; pymer4's glm fits proportions with weights"
+        raise ValueError(message)
+    return values
 
 
 def _has_columns(X, columns):
