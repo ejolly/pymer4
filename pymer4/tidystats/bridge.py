@@ -172,7 +172,7 @@ def convert_argkwarg_none(arg):
 def convert_argkwarg_dict(arg):
     """Convert args/kwargs that are Python dicts to proper R type(s)
 
-    Converts each value that is a DataFrame, list, numpy array, numpy number or None; nested dicts become R ListVectors.
+    Converts each value that is a DataFrame, list, numpy array, numpy number, None or pymer4 model; nested dicts become R ListVectors.
 
     Args:
         arg (Any): value to convert
@@ -181,24 +181,19 @@ def convert_argkwarg_dict(arg):
         dict with converted values if ``arg`` is a dict, otherwise ``arg`` unchanged
     """
     if isinstance(arg, dict):
-        out = dict()
-        for key, value in arg.items():
-            if isinstance(value, pl.DataFrame):
-                out[key] = convert_argkwarg_dataframe(value)
-            elif isinstance(value, list):
-                out[key] = convert_argkwarg_list(value)
-            elif isinstance(value, (np.ndarray, np.generic)):
-                out[key] = convert_argkwarg_numpy(value)
-            elif value is None:
-                out[key] = convert_argkwarg_none(value)
-            elif isinstance(value, dict):
-                # Recursive
-                out[key] = ro.ListVector(convert_argkwarg_dict(value))
-            else:
-                out[key] = convert_argkwarg_model(value)
-
-        return out
+        return {key: _convert_value(value) for key, value in arg.items()}
     return arg
+
+
+def _convert_value(value):
+    """The R value ``ensure_r_input`` passes for one argument, positional or keyword"""
+    if isinstance(value, dict):
+        return ro.ListVector(convert_argkwarg_dict(value))
+    value = convert_argkwarg_dataframe(value)
+    value = convert_argkwarg_list(value)
+    value = convert_argkwarg_numpy(value)
+    value = convert_argkwarg_none(value)
+    return convert_argkwarg_model(value)
 
 
 def convert_argkwarg_model(arg):
@@ -340,6 +335,25 @@ def _restore_missing(rdf, pandas_df):
         pandas_df.isetitem(position, array)
 
 
+def _r_column_types(rdf, names):
+    """The polars types of an R data.frame's character, logical and integer columns.
+
+    pandas infers a column's type from its values, so a column with no values, or
+    with only ``NA``, would arrive as a float column whatever its type in R.
+    """
+    types = {}
+    for name, column in zip(names, rdf):
+        if isinstance(column, ro.vectors.FactorVector) or "Date" in column.rclass:
+            continue
+        if isinstance(column, ro.vectors.StrVector):
+            types[name] = pl.String
+        elif isinstance(column, ro.vectors.BoolVector):
+            types[name] = pl.Boolean
+        elif isinstance(column, ro.vectors.IntVector):
+            types[name] = pl.Int64
+    return types
+
+
 def R2polars(rdf):
     """Local conversion of R dataframe to polars as recommended by rpy2
 
@@ -349,7 +363,7 @@ def R2polars(rdf):
         rdf (R data.frame): R data.frame or tibble
 
     Returns:
-        DataFrame: polars DataFrame with ``.`` in column names replaced by ``_`` (a leading ``.`` is kept) and any ``.rownames`` column dropped; factors, ordered or not, become ``pl.Enum`` columns with R's levels in R's order, unused levels included, and ``NA`` as null; ``rdf`` unchanged if already a polars DataFrame
+        DataFrame: polars DataFrame with ``.`` in column names replaced by ``_`` (a leading ``.`` is kept) and any ``.rownames`` column dropped; character, logical and integer columns are ``String``, ``Boolean`` and ``Int64`` columns, also when they have no rows or only ``NA``; factors, ordered or not, become ``pl.Enum`` columns with R's levels in R's order, unused levels included, and ``NA`` as null; ``rdf`` unchanged if already a polars DataFrame
     """
     if not isinstance(rdf, pl.DataFrame):
         if any(lib_base.is_matrix(column)[0] for column in rdf):
@@ -376,7 +390,7 @@ def R2polars(rdf):
             for position, column in enumerate(rdf)
             if isinstance(column, ro.vectors.FactorVector)
         }
-        pl_df = pl.from_pandas(pandas_df)
+        pl_df = pl.from_pandas(pandas_df).cast(_r_column_types(rdf, pandas_df.columns))
         if dates:
             # rpy2 hands R's Date columns over as days since 1970-01-01
             pl_df = pl_df.with_columns(pl.col(dates).cast(pl.Int32).cast(pl.Date))
@@ -528,11 +542,11 @@ def ensure_r_input(func):
     - polars DataFrames
     - python lists
     - numpy arrays
-    - python dictionaries
+    - python dictionaries, which become R lists
     - python None types
     - pymer4 model objects
 
-    Keyword arguments get the same conversions.
+    Positional and keyword arguments get the same conversions.
 
     Args:
         func (Callable): function that takes R objects
@@ -543,19 +557,8 @@ def ensure_r_input(func):
 
     @wraps(func)
     def wrapper(*args, **kwargs):
-        converted_args = []
-        for arg in args:
-            arg = convert_argkwarg_dataframe(arg)
-            arg = convert_argkwarg_list(arg)
-            arg = convert_argkwarg_numpy(arg)
-            arg = convert_argkwarg_dict(arg)
-            arg = convert_argkwarg_none(arg)
-            arg = convert_argkwarg_model(arg)
-            converted_args.append(arg)
-
+        converted_args = [_convert_value(arg) for arg in args]
         converted_kwargs = convert_argkwarg_dict(kwargs)
-
-        # Call the original function with the converted arguments
         return func(*converted_args, **converted_kwargs)
 
     return wrapper

@@ -1,7 +1,8 @@
+import polars as pl
 import rpy2.robjects as ro
-from .bridge import importr, ensure_r_input
+from .bridge import importr, ensure_r_input, polars2R
 
-__all__ = ["summary", "set_seed", "summary_text", "set_warn_immediate"]
+__all__ = ["summary", "set_seed", "summary_text", "set_warn_immediate", "as_character"]
 
 lib_base = importr("base")
 
@@ -87,3 +88,21 @@ def set_warn_immediate():
     """
     if lib_base.getOption("warn")[0] == 0:
         lib_base.options(warn=1)
+
+
+@ensure_r_input
+def as_character(values):
+    """R's text for each value, from `base::as.character() <https://www.rdocumentation.org/packages/base/topics/character>`_: the text R makes a factor's levels from, e.g. ``1`` for the float 1.0 and ``TRUE`` for True.
+
+    Args:
+        values (Series | list | ndarray | R vector): the values; a polars Series reaches R as a DataFrame column does
+
+    Returns:
+        list: one str per value, None for a missing value
+    """
+    if isinstance(values, pl.Series):
+        values = polars2R(values.to_frame("values")).rx2("values")
+    return [
+        None if text is ro.NA_Character else text
+        for text in lib_base.as_character(values)
+    ]

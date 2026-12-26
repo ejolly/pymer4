@@ -2,6 +2,7 @@ import numpy as np
 import polars as pl
 from .bridge import importr
 from .bridge import convert_argkwarg_model, ensure_py_output, ensure_r_input
+from .lme4 import _is_mixed
 from .multimodel import _is_glm, _unsupported_model_error
 import rpy2.robjects as ro
 
@@ -57,7 +58,7 @@ def tidy(r_model, **kwargs):
     Raises:
         TypeError: if ``r_model`` is not an R or pymer4 model
     """
-    if isinstance(r_model, ro.methods.RS4):
+    if _is_mixed(r_model):
         func = lib_broom_mixed.tidy_merMod
     elif isinstance(r_model, ro.vectors.ListVector):
         func = lib_broom.tidy_glm if _is_glm(r_model) else lib_broom.tidy_lm
@@ -111,7 +112,7 @@ def _mixed_fixed_effects(r_model, conf_method, conf_level, exponentiate):
 
 def _conf_methods(r_model):
     """``conf_method`` values ``fixed_effects()`` takes for an R model; the first is the default"""
-    if isinstance(r_model, ro.methods.RS4):
+    if _is_mixed(r_model):
         if _is_lmer_test(r_model):
             return ("satterthwaite", "wald", "profile")
         return ("wald", "profile")
@@ -158,7 +159,7 @@ def fixed_effects(r_model, conf_method=None, conf_level=0.95, exponentiate=False
         raise ValueError(
             f"conf_method must be one of {valid} for this model, not {conf_method!r}"
         )
-    if isinstance(r_model, ro.methods.RS4):
+    if _is_mixed(r_model):
         return _mixed_fixed_effects(r_model, conf_method, conf_level, exponentiate)
     if _is_glm(r_model) and conf_method == "wald":
         table = tidy(r_model, exponentiate=exponentiate)
@@ -234,7 +235,7 @@ def glance(r_model, /, **kwargs):
     Raises:
         TypeError: if ``r_model`` is not an R or pymer4 model
     """
-    if isinstance(r_model, ro.methods.RS4):
+    if _is_mixed(r_model):
         func = lib_broom_mixed.glance_merMod
     elif isinstance(r_model, ro.vectors.ListVector):
         func = lib_broom.glance_glm if _is_glm(r_model) else lib_broom.glance_lm
@@ -259,7 +260,7 @@ def augment(r_model, /, **kwargs):
     Raises:
         TypeError: if ``r_model`` is not an R or pymer4 model
     """
-    if isinstance(r_model, ro.methods.RS4):
+    if _is_mixed(r_model):
         augmented = lib_broom_mixed.augment_merMod(r_model, **kwargs)
         if "newdata" in kwargs:
             return augmented

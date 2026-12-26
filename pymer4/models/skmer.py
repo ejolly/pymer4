@@ -7,10 +7,10 @@ from sklearn.utils import ClassifierTags
 from sklearn.utils.metaestimators import available_if
 from sklearn.utils.validation import check_array, check_is_fitted
 from rpy2.rinterface_lib.embedded import RRuntimeError
-from ..tidystats.bridge import polars2R
+from ..tidystats.base import as_character
 from ..tidystats.lme4 import findbars, formula_variables
 from ..tidystats.multimodel import coef
-from ..tidystats.stats import lib_base, lib_stats
+from ..tidystats.stats import model_response, used_rows
 from .lm import lm
 from .glm import glm
 from .lmer import lmer
@@ -175,7 +175,7 @@ class skmer(RegressorMixin, BaseEstimator):
         if binomial:
             # R models the probability of its second class; scikit-learn wants the
             # classes sorted, so the estimator keeps which of them R models
-            r_classes = _response_classes(model.r_model, lhs, y, y_series)
+            r_classes = _response_classes(model, lhs, y, y_series)
             classes = np.unique(r_classes)
             modeled_column = int(np.flatnonzero(classes == r_classes[1])[0])
 
@@ -388,13 +388,21 @@ def _y_values(y, positions):
 def _r_class_labels(response, name):
     """R's text for the two classes of a binomial response, in the order R models them.
 
+    ``response`` is the table :func:`~pymer4.tidystats.stats.model_response` returns.
     R's binomial family models the probability of 1 for a numeric response, of ``TRUE``
     for a logical one and of every level but the first for a factor. Raises a
     ``ValueError`` unless a factor has two levels or the values are 0 and 1 (``FALSE``
     and ``TRUE``).
     """
-    if lib_base.is_factor(response)[0]:
-        levels = list(lib_base.levels(response))
+    if response.columns != ["response"]:
+        raise ValueError(
+            f"a binomial skmer needs a response with two classes, but R's response {name} "
+            f"is a matrix with {response.width} columns; pymer4's glm fits counts of "
+            f"successes and failures"
+        )
+    response = response["response"]
+    if isinstance(response.dtype, pl.Enum):
+        levels = response.dtype.categories.to_list()
         if len(levels) != 2:
             raise ValueError(
                 f"a binomial skmer needs a response with two classes, but R's response {name} "
@@ -402,10 +410,7 @@ def _r_class_labels(response, name):
             )
         return levels
 
-    values = np.unique(np.asarray(response))
-    logical = lib_base.is_logical(response)[0]
-    if logical:
-        values = values.astype(bool)
+    values = response.unique().sort().to_numpy()
     if len(values) != 2 or not np.isin(values, [0, 1]).all():
         shown = values.tolist() if len(values) <= 5 else f"{values[:5].tolist()}, ..."
         message = (
@@ -415,31 +420,32 @@ def _r_class_labels(response, name):
         if not np.isin(values, [0, 1]).all():
             message += "; pymer4's glm fits proportions with weights"
         raise ValueError(message)
-    return ["FALSE", "TRUE"] if logical else ["0", "1"]
+    return ["FALSE", "TRUE"] if response.dtype == pl.Boolean else ["0", "1"]
 
 
-def _response_classes(r_model, name, y, y_series):
+def _response_classes(model, name, y, y_series):
     """The two classes of a binomial model's response, as values of ``y``, in R's order.
 
     ``name`` is the formula's left-hand side as written, e.g. ``factor(y)``, for messages.
-    Reads the response R fitted, ``model.response(model.frame(model))``, and compares it,
-    as `as.character() <https://www.rdocumentation.org/packages/base/topics/character>`_
-    renders it, with ``y`` in R, row by row over the rows R kept: R drops rows with
-    missing values, and the model frame's row names say which rows it kept. When they
-    agree, as for ``y`` itself or ``factor(y)``, the classes are ``y``'s values for R's
-    two classes, in R's order, with ``y``'s type. Raises a ``ValueError`` when they do
-    not, as for ``I(y > 1)``, whose classes are not values of ``y``.
+    Reads the response R fitted (:func:`~pymer4.tidystats.stats.model_response`) and
+    compares R's text for it with R's text for ``y``
+    (:func:`~pymer4.tidystats.base.as_character`), row by row over the rows R kept
+    (:func:`~pymer4.tidystats.stats.used_rows`): R drops rows with missing values. When
+    they agree, as for ``y`` itself or ``factor(y)``, the classes are ``y``'s values for
+    R's two classes, in R's order, with ``y``'s type. Raises a ``ValueError`` when they
+    do not, as for ``I(y > 1)``, whose classes are not values of ``y``.
     """
-    frame = lib_stats.model_frame(r_model)
-    response = lib_stats.model_response(frame)
+    response = model_response(model.r_model)
     labels = _r_class_labels(response, name)
+    response = response["response"]
+    if isinstance(response.dtype, pl.Enum):
+        response_text = response.cast(pl.String).to_list()
+    else:
+        # The values are 0 and 1, or FALSE and TRUE, which R writes as the labels
+        response_text = [labels[int(value)] for value in response]
 
-    r_y = polars2R(y_series.to_frame())
-    y_text = list(lib_base.as_character(r_y.rx2(y_series.name)))
-    kept = (
-        np.asarray(lib_base.match(lib_base.rownames(frame), lib_base.rownames(r_y))) - 1
-    )
-    response_text = list(lib_base.as_character(response))
+    y_text = as_character(y_series)
+    kept = used_rows(model.r_model, model.data)
     agrees = len(response_text) == len(kept) and all(
         y_text[row] == text for row, text in zip(kept, response_text)
     )

@@ -120,6 +120,8 @@ Every plot method and `pymer4.plots` function passes its keyword arguments to `s
 | `coefficient_name()` | the coefficient name `parameters::model_parameters()` gives, e.g. "Odds Ratio" |
 | `summary_text()` | `capture.output(summary())` |
 | `set_warn_immediate()` | `options(warn = 1)` |
+| `model_response()` | `model.response(model.frame())`: the response a model was fitted to |
+| `as_character()` | `as.character()` |
 
 ### Other changes
 

@@ -1,9 +1,9 @@
 from .bridge import importr
 from .bridge import ensure_py_output, ensure_r_input
 from .tibble import as_tibble
-from .lme4 import bootMer
+from .lme4 import bootMer, _is_mixed
 from .boot_lib import boot_lm
-from rpy2.robjects import RS4, ListVector
+from rpy2.robjects import ListVector
 import polars as pl
 
 lib_stats = importr("stats")
@@ -42,7 +42,7 @@ def coef(r_model, *args, **kwargs):
         TypeError: if ``r_model`` is not an R or pymer4 model
     """
 
-    if isinstance(r_model, RS4):
+    if _is_mixed(r_model):
         func = lib_lmer.coef_merMod
     elif isinstance(r_model, ListVector):
         func = lib_stats.coef
@@ -68,7 +68,7 @@ def predict(r_model, *args, **kwargs):
     Raises:
         TypeError: if ``r_model`` is not an R or pymer4 model
     """
-    if isinstance(r_model, RS4):
+    if _is_mixed(r_model):
         func = lib_lmer.predict_merMod
     elif isinstance(r_model, ListVector):
         # Calling the method rather than the generic predict(object, ...) lets
@@ -98,7 +98,7 @@ def simulate(r_model, *args, **kwargs):
     Raises:
         TypeError: if ``r_model`` is not an R or pymer4 model
     """
-    if isinstance(r_model, RS4):
+    if _is_mixed(r_model):
         func = lib_lmer.simulate_merMod
     elif isinstance(r_model, ListVector):
         # stats has no simulate.glm(); simulate.lm() handles glm models too
@@ -125,7 +125,7 @@ def confint(r_model, *args, as_df=True, **kwargs):
         TypeError: if ``r_model`` is not an R or pymer4 model
     """
 
-    if isinstance(r_model, RS4):
+    if _is_mixed(r_model):
         func = lib_lmer.confint_merMod
     elif isinstance(r_model, ListVector):
         func = lib_stats.confint_glm if _is_glm(r_model) else lib_stats.confint_lm
@@ -165,7 +165,7 @@ def boot(
     Raises:
         TypeError: if ``r_model`` is not an `lm`, `glm`, `lmer`, or `glmer` model, or if ``kwargs`` are given for an `lm` or `glm` model
     """
-    if isinstance(r_model, RS4):
+    if _is_mixed(r_model):
         return bootMer(
             r_model,
             nboot=nboot,

@@ -30,6 +30,11 @@ lib_broom = importr("broom")
 lib_base = importr("base")
 
 
+def _is_mixed(r_model):
+    """Whether an R model is a mixed model from ``lmer()`` or ``glmer()``: R's ``inherits(model, "merMod")``"""
+    return isinstance(r_model, RS4) and bool(lib_base.inherits(r_model, "merMod")[0])
+
+
 @ensure_r_input
 def glmer(*args, **kwargs):
     """Fit a generalized linear-mixed-model using `glmer <https://www.rdocumentation.org/packages/lme4/topics/glmer>`_
@@ -136,7 +141,7 @@ def bootMer(
     Raises:
         TypeError: if ``r_model`` is not an `lmer` or `glmer` model
     """
-    if not isinstance(r_model, RS4):
+    if not _is_mixed(r_model):
         raise TypeError(
             "To perform bootstrapping on lm/glm models, use the boot() function"
         )
@@ -222,7 +227,7 @@ def bootMer_ranef(
         ``conf_high``, one row per row of ``as.data.frame(lme4::ranef(model))``,
         in that order
     """
-    if not isinstance(r_model, RS4):
+    if not _is_mixed(r_model):
         raise TypeError("bootMer_ranef() needs an lmer or glmer model")
     # Written in R because bootMer() may run it on forked workers
     condval = r("function(x) as.data.frame(lme4::ranef(x))$condval")

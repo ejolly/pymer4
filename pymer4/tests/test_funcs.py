@@ -200,6 +200,23 @@ def test_R2polars_keeps_missing_values():
     assert out["lgl"].to_list() == [None, True]
 
 
+def test_R2polars_types_without_values():
+    # A column with no rows or only NA keeps the type it has in R
+    all_na = ts.R2polars(ro.r("data.frame(text = c(NA_character_, NA_character_))"))
+    no_rows = ts.R2polars(ro.r("data.frame(text = character(0), flag = logical(0))"))
+    assert all_na.schema == {"text": pl.String}
+    assert no_rows.schema == {"text": pl.String, "flag": pl.Boolean}
+
+
+def test_model_response(r_table, mtcars):
+    model = ts.glm("factor(am) ~ wt", data=mtcars, family=ts.family("binomial")[0])
+    expected = r_table(
+        "data.frame(response = model.response(model.frame(glm(factor(am) ~ wt, binomial, d))))",
+        d=mtcars,
+    )
+    assert_frame_equal(ts.model_response(model), expected)
+
+
 def test_varcorr_matches_r(r_table, sleep):
     model = ts.lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     expected = r_table(

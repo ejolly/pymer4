@@ -8,6 +8,7 @@ from .bridge import (
     ensure_py_output,
     ensure_r_input,
     numpy2R,
+    R2polars,
 )
 from .tibble import as_tibble
 
@@ -26,6 +27,7 @@ __all__ = [
     "cor",
     "used_rows",
     "augmented_rows",
+    "model_response",
     "sigma",
     "set_codings",
     "contrast_codings",
@@ -253,6 +255,20 @@ def augmented_rows(r_model):
     """
     fitted = lib_stats.fitted(convert_argkwarg_model(r_model))
     return np.array(lib_base.names(fitted)).astype(int)
+
+
+@ensure_r_input
+def model_response(r_model):
+    """The response a model was fitted to, after any call in the formula such as ``factor(y)``: `model.response() <https://www.rdocumentation.org/packages/stats/topics/model.extract>`_ of the model's `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_.
+
+    Args:
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+
+    Returns:
+        DataFrame: one row per row R used, in the order of :func:`used_rows`, with one column, ``response``: an ``Enum`` with R's levels in R's order for a factor, ``Boolean`` for a logical, otherwise numbers. A matrix response, e.g. ``cbind(successes, failures)``, has one column per matrix column, named as R's ``data.frame()`` names them
+    """
+    response = lib_stats.model_response(lib_stats.model_frame(r_model))
+    return R2polars(lib_base.data_frame(response=response))
 
 
 @ensure_r_input
