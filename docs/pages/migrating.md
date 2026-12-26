@@ -26,6 +26,8 @@ These run as before but return different numbers or a different kind of result.
 | `.formula` | spaces removed | the formula as written | none |
 | `skmer.model_` | the pymer4 model, not fitted | the fitted pymer4 model, with all its results | none |
 | `skmer.feature_names_`, `n_features_in_` | the formula's predictors | design-matrix columns without the intercept, e.g. `speciesGentoo` | none |
+| `skmer(..., family="binomial").predict()` | predicted probabilities | class labels from `.classes_`: `classes_[1]` where the probability is above 0.5 | `.predict_proba(X)[:, 1]` for probabilities |
+| `skmer(..., family="binomial").score()` and default scoring in `cross_val_score()`, `GridSearchCV` | R² | accuracy, on stratified folds when `cv` is an integer | `scoring=make_scorer(r2_score, response_method="predict_proba")` for 0.9's R² |
 | `.ranef`, `.ranef_var`, group coefficients after `.set_factors()` or `.set_contrasts()` | random effects in treatment coding | random effects in the requested coding; fixed effects unchanged | none |
 | `.vif()` with a factor | one row per level | one row per factor with its generalized VIF, as `car::vif()` reports | none |
 | `lmer.fit(conf_method="wald")` | t tests with residual df | lme4's normal intervals | `"satterthwaite"`, the default |
@@ -67,6 +69,8 @@ These run as before but return different numbers or a different kind of result.
 | `.vif()` of a model with one term | `ValueError` | none |
 | `.plot_explore(..., color="purple")`, `s=` or another point or line style | `TypeError`: its keyword arguments go to `sns.FacetGrid` | `scatter_kws={"color": "purple"}` for points, `line_kws={...}` for lines |
 | `.plot_explore(how="mem")` or another `.explore()` argument without a formula | `ValueError` | pass the formula, e.g. `.plot_explore("x ~ group", how="mem")` |
+| `skmer(..., family="binomial").fit()` with a response that is not two classes, e.g. proportions or a factor with three levels | `ValueError` | `glm` for proportions with weights; a two-level response |
+| `skmer(..., family="binomial").predict()` on rows with a missing predictor | `ValueError` | drop or impute those rows, or `.predict_proba()`, which gives them `NaN` |
 | `.fit()`, `.summary()`, `.predict()`, ... on a model saved by 0.9 | `ValueError`; the saved data and results load for reading | create the model again from the original data |
 
 ### Renamed or removed
