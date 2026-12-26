@@ -199,3 +199,14 @@ def test_mediate_rewords_r_refusals(case, mtcars, sample_data):
     with pytest.raises(ValueError, match=message) as error:
         mediate(model_m, model_y, nboot=10, **kwargs)
     assert isinstance(error.value.__cause__, RRuntimeError)
+
+
+def test_mediate_prints_r_warning_once(mtcars, capsys):
+    model_m = lm("wt ~ cyl", mtcars).set_factors("cyl").fit(verbose=False)
+    model_y = lm("mpg ~ wt + cyl", mtcars).set_factors("cyl").fit(verbose=False)
+    # R warns that the default control and treatment values, 0 and 1, are not
+    # levels of cyl
+    for _ in range(2):
+        mediate(model_m, model_y, treat="cyl", mediator="wt", nboot=50)
+        assert capsys.readouterr().out.count("do not match factor levels") == 1
+    assert sum("do not match factor levels" in line for line in model_y.r_console) == 1

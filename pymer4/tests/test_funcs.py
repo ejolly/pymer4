@@ -509,3 +509,57 @@ def test_design_rows_matches_r(sleep_missing, r_table):
         d=sleep_missing,
     )
     np.testing.assert_array_equal(out, expected["value"])
+
+
+@pytest.mark.parametrize(
+    "fit_func, formula, kwargs, r_model",
+    [
+        (ts.lm, "mpg ~ wt + hp", {}, "lm(mpg ~ wt + hp, d)"),
+        (ts.glm, "am ~ wt", {"family": "binomial"}, "glm(am ~ wt, binomial, d)"),
+    ],
+    ids=["lm", "glm"],
+)
+def test_predict_se_fit_lm_glm(mtcars, r_table, fit_func, formula, kwargs, r_model):
+    model = fit_func(formula, data=mtcars, **kwargs)
+    result = ts.predict(model, newdata=mtcars, se_fit=True)
+    expected = r_table(
+        f'as.data.frame(predict({r_model}, d, se.fit = TRUE)[c("fit", "se.fit")])',
+        d=mtcars,
+    )
+    np.testing.assert_allclose(np.asarray(result.rx2("fit")), expected["fit"])
+    np.testing.assert_allclose(np.asarray(result.rx2("se.fit")), expected["se_fit"])
+
+
+def test_predict_glm_with_custom_method(mtcars):
+    r_model = ro.r(
+        "function(d) glm(am ~ wt, binomial, d, method = function(...) glm.fit(...))"
+    )(ts.polars2R(mtcars))
+    expected = ro.r('function(m) predict(m, type = "response")')(r_model)
+    np.testing.assert_allclose(
+        ts.predict(r_model, type="response"), np.asarray(expected)
+    )
+
+
+def test_augment_glance_polars_newdata_and_pymer4_model(sleep, mtcars, r_table):
+    mixed = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit(verbose=False)
+    expected = r_table(
+        """m <- lmerTest::lmer(Reaction ~ Days + (Days | Subject), d)
+        as.data.frame(broom.mixed::augment(m, newdata = head(d, 5)))""",
+        d=sleep,
+    )
+    assert_frame_equal(ts.augment(mixed, newdata=sleep.head(5)), expected)
+
+    ols = lm("mpg ~ wt + hp", data=mtcars).fit()
+    expected = r_table("as.data.frame(broom::glance(lm(mpg ~ wt + hp, d)))", d=mtcars)
+    assert_frame_equal(ts.glance(ols), expected)
+
+
+def test_sig_stars_at_cutpoints():
+    from pymer4.tidystats.tables import _sig_stars
+
+    expected = ro.r(
+        """as.character(symnum(c(.001, .01, .05, .1), corr = FALSE, na = FALSE,
+            cutpoints = c(0, .001, .01, .05, .1, 1),
+            symbols = c("***", "**", "*", ".", " ")))"""
+    )
+    assert [_sig_stars(p) for p in [0.001, 0.01, 0.05, 0.1]] == list(expected)

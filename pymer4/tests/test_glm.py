@@ -146,3 +146,12 @@ def test_compare_glm_default_test_is_rs(mtcars, r_table):
         d=mtcars,
     )
     assert out["Pr(>Chi)"][1] == pytest.approx(expected["Pr(>Chi)"][1])
+
+
+def test_glm_boot_warnings_print_once(mtcars, capsys):
+    m = glm("am ~ wt + hp", data=mtcars, family="binomial")
+    m.fit(conf_method="boot", nboot=30, parallel="no", seed=1)
+    # boot::boot.ci() warns when an interval uses the most extreme replicates
+    assert capsys.readouterr().out.count("extreme order statistics") == 1
+    m.fit(conf_method="boot", nboot=30, parallel="no", seed=1, verbose=False)
+    assert capsys.readouterr().out == ""

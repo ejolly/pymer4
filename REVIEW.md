@@ -14,7 +14,7 @@ No statistic from `explore()`, `mediate()` or `compare()` disagreed with the dir
 
 ## 1. Bugs fixed without an API change
 
-Status (2026-12-25): all of 1.1 to 1.15 are fixed in the working tree, uncommitted, and reviewed by two independent reviewers; `pixi run ok` passes. No tests are written yet: the proposed ones are at the end of this section.
+Status (2026-12-25): all of 1.1 to 1.15 are fixed and committed (`650bd2f`), and were reviewed by two independent reviewers; `pixi run ok` passes. The 16 tests at the end of this section are written (uncommitted); each fails when its bug is put back.
 
 ### Bridge
 
@@ -58,7 +58,7 @@ Status (2026-12-25): all of 1.1 to 1.15 are fixed in the working tree, uncommitt
 - **Open**: in `compare()`'s non-mixed branch, reading each model's `.diagnostics` routes R output to that model, unprinted, not to the first model.
 - **Open**: neither `mediate()` nor `compare()` has a `verbose` switch.
 
-### Proposed tests for the fixes (need approval)
+### Tests for the fixes (approved by Eshin, 2026-12-25)
 
 | Fix | Test | Compares with |
 |---|---|---|
@@ -130,8 +130,8 @@ For 2.8 to 2.14 the decision is the recommendation made in this review.
   - `emmeans(interaction=...)` without `contrasts` is silently ignored (`tidystats/emmeans_lib.py:165`, `:213`). Recommended: raise `ValueError`.
   - `verbose=` reaches R from `emmeans()` and `emtrends()`, and `empredict(verbose=False)` passes it to `ref_grid()` (`models/base.py:129-139`). Recommended: the decorator pops `verbose`; document it on each method.
   - `ts.boot()` drops `**kwargs` for `lm` and `glm` without a message (`tidystats/multimodel.py:173-181`). Recommended: raise `TypeError`.
-  - Open: `ts.bootMer(exponentiate=True)` also exponentiates random-effect SDs (`tidystats/lmerTest.py:177-185`). `lme4::bootMer()` has no such argument; pymer4 passes it to `broom::tidy.boot()`, which exponentiates every statistic in the bootstrap, and pymer4's statistic holds the fixed effects and the SDs in one vector. `broom.mixed::tidy(exponentiate=TRUE)` exponentiates fixed effects only. No model method passes the argument: `glmer` odds-ratio intervals come from `_result_fit_odds`. Recommended: remove the parameter. Alternative: exponentiate the fixed-effect rows only, with a second `tidy.boot()` call.
-  - Open: `RESERVED_NAMES` (`explore.py:33`). marginaleffects 1.0.0 refuses 12 of the 18 names itself with a clear error (`sanity_reserved`: `group`, `term`, `contrast`, `estimate`, `std.error`, `statistic`, `conf.low`, `conf.high`, `p.value`, `p.value.nonsup`, `p.value.noninf`, `by`). The other six (`type`, `model`, `unique`, `idx`, `DT1`, `rowid_dedup`) and names starting with `contrast` give wrong numbers or an unrelated R error; six more (`df`, `rowid`, `predicted`, `tmp_idx`, `newdata`, `marginaleffects_internal`) fail with pandas, `KeyError` or broadcast errors. Recommended: drop the 12 and let R's error through; keep the list for the names marginaleffects does not catch, add the six that crash, and report them upstream so entries can be deleted as they are fixed.
+  - Decided (Eshin, 2026-12-25): `ts.bootMer(exponentiate=True)` stays and exponentiates the fixed effects only, as `broom.mixed::tidy(exponentiate=TRUE)` does; random-effect SDs and correlations are left as they are (`tidystats/lmerTest.py:177-185`). `lme4::bootMer()` has no such argument: pymer4 passes it to `broom::tidy.boot()`, which exponentiates every statistic, and pymer4's statistic holds the fixed effects and the SDs in one vector.
+  - Decided (Eshin, 2026-12-25): `RESERVED_NAMES` (`explore.py:33`) keeps the 12 names marginaleffects 1.0.0 also refuses (`sanity_reserved`). The overlap is deliberate (commit `0ca383a`, spec `2026-12-10-w26-notebooks-on-0.10.0.md`): pymer4's error names the column and `how="mem"`, where R's only says to rename it. Not reported upstream. Open: add `df`, `rowid`, `predicted`, `tmp_idx`, `newdata`, `marginaleffects_internal`, which fail under `how="ame"` with pandas, `KeyError` or broadcast errors.
   - `.data` can be reassigned, leaving results and `design_matrix` stale (`models/base.py:274-275`). Recommended: a property whose setter clears results.
   - `config.check_modelfit` prints and swallows errors, so `test-install` exits 0 on a broken install (read; `config.py:56-62`). Recommended: re-raise.
   - `pymer4.__version__` does not exist. Recommended: export it.

@@ -74,3 +74,62 @@ def test_methods_with_missing_data(sleep_missing):
     ols = lm("Reaction ~ Days", data=sleep_missing)
     ols.fit(conf_method="boot", nboot=20)
     assert ols.result_boots.shape[0] == 20
+
+
+@pytest.mark.parametrize(
+    "model_class, formula, kwargs, r_call, r_fitted, r_resid",
+    [
+        (
+            lm,
+            "Reaction ~ Days",
+            {},
+            "lm(Reaction ~ Days, d, subset = keep)",
+            "fitted(m)",
+            "residuals(m)",
+        ),
+        (
+            glm,
+            "Reaction ~ Days",
+            {"family": "gamma", "link": "log"},
+            'glm(Reaction ~ Days, Gamma(link = "log"), d, subset = keep)',
+            'predict(m, type = "link")',
+            'residuals(m, type = "deviance")',
+        ),
+        (
+            lmer,
+            "Reaction ~ Days + (1 | Subject)",
+            {},
+            "lmerTest::lmer(Reaction ~ Days + (1 | Subject), d, subset = keep)",
+            "fitted(m)",
+            "residuals(m)",
+        ),
+        (
+            glmer,
+            "Reaction ~ Days + (1 | Subject)",
+            {"family": "gamma", "link": "log"},
+            'lme4::glmer(Reaction ~ Days + (1 | Subject), d, Gamma(link = "log"), subset = keep)',
+            'predict(m, type = "link")',
+            'residuals(m, type = "deviance")',
+        ),
+    ],
+    ids=["lm", "glm", "lmer", "glmer"],
+)
+def test_subset_augmented_columns_match_r(
+    sleep_missing, r_table, model_class, formula, kwargs, r_call, r_fitted, r_resid
+):
+    data = sleep_missing.with_columns(keep=(col("Days") != 3).fill_null(True))
+    model = model_class(formula, data=data, subset=data["keep"].to_numpy(), **kwargs)
+    model.fit(verbose=False)
+    # R names each fitted value after its row of d: 0, 1, ...
+    expected = r_table(
+        f"""m <- {r_call}
+        data.frame(row = as.integer(names(fitted(m))), fitted = {r_fitted}, resid = {r_resid})""",
+        d=data,
+    )
+    rows = model.data.with_row_index("row")
+    used = rows.join(expected, on="row", how="semi", maintain_order="left")
+    np.testing.assert_allclose(used[".fitted"], expected["fitted"])
+    np.testing.assert_allclose(used[".resid"], expected["resid"])
+    unused = rows.join(expected, on="row", how="anti")
+    assert unused[".fitted"].is_null().all()
+    assert unused[".resid"].is_null().all()

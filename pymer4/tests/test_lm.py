@@ -1,3 +1,6 @@
+import re
+from datetime import date
+
 import numpy as np
 from pymer4.models import lm, glm, lmer, glmer
 from pymer4 import compare
@@ -1400,3 +1403,93 @@ def test_jointtest_columns(poker, r_table):
     )
     assert out.columns[0] == "term"
     assert out["term"].to_list() == expected["term"].to_list()
+
+
+def test_lm_date_predictor_matches_r(r_table):
+    y = np.random.default_rng(0).normal(size=10)
+    dates = pl.date_range(date(2024, 1, 1), date(2024, 1, 10), eager=True)
+    m = lm("y ~ d", data=DataFrame({"d": dates, "y": y})).fit()
+    # R's own Dates, not pymer4's conversion of the column
+    expected = r_table(
+        'coef(lm(y ~ d, data.frame(d = as.Date("2024-01-01") + 0:9, y = data$y)))',
+        data=DataFrame({"y": y}),
+    )
+    np.testing.assert_allclose(m.result_fit["estimate"], expected["value"])
+
+
+def test_boot_lm_subset_matches_prefiltered(mtcars):
+    data = mtcars.select("mpg", "wt", w=col("qsec"))
+    keep = (mtcars["cyl"] != 6).to_numpy()
+    m = lm("mpg ~ wt", data=data, weights="w", subset=keep)
+    m.fit(conf_method="boot", nboot=100, parallel="no", seed=1)
+    cis = m.result_fit.select("conf_low", "conf_high").to_numpy()
+    np.testing.assert_allclose(cis, _r_boot_cis(data.filter(keep), 100, "perc"))
+
+
+def test_setters_clear_results(mtcars):
+    m = lm("mpg ~ wt + cyl", data=mtcars).fit()
+    m.anova()
+    m.vif()
+    m.emtrends("wt")
+    m.set_factors("cyl")
+    assert m.result_anova is None
+    assert m.result_vif is None
+    assert m.result_emmeans is None
+    with pytest.raises(ValueError, match="jointtest"):
+        m.summary_jointtest()
+
+
+def test_summary_header_rounds_fit_stats(mtcars, r_table):
+    html = lm("mpg ~ wt + hp", data=mtcars).fit().summary().as_raw_html()
+    expected = r_table(
+        "m <- lm(mpg ~ wt + hp, d); c(logLik(m), AIC(m), BIC(m))", d=mtcars
+    )
+    # summary() shows 3 decimals by default
+    for value in expected["value"]:
+        assert f"<em>{value:.3f}</em>" in html
+
+
+def _compare_row_cells(table, row):
+    """Text of each cell in a row of a compare(pretty=True) table, keyed by the column's HTML id"""
+    html = table.as_raw_html()
+    return dict(re.findall(rf'headers="stub-{row} ([^"]+)"[^>]*>(.*?)</td>', html))
+
+
+def test_compare_pretty_matches_anova_print(mtcars, sleep, r_table):
+    table = compare(
+        lm("mpg ~ wt + hp", data=mtcars),
+        lm("mpg ~ wt + qsec", data=mtcars),
+        pretty=True,
+    )
+    expected = r_table(
+        "as.data.frame(anova(lm(mpg ~ wt + hp, d), lm(mpg ~ wt + qsec, d)))", d=mtcars
+    )
+    cells = _compare_row_cells(table, 2)
+    assert cells["Res_Df"] == str(int(expected["Res_Df"][1]))
+    assert cells["Df"] == str(int(expected["Df"][1])) == "0"
+    # R gives no F test between models with the same residual df
+    assert expected.select("F", "Pr(>F)").row(1) == (None, None)
+    assert cells["F"] == cells["Pr-F"] == ""
+
+    small = lmer("Reaction ~ 1 + (1 | Subject)", data=sleep).fit(verbose=False)
+    big = lmer("Reaction ~ Days + (1 | Subject)", data=sleep).fit(verbose=False)
+    table = compare(small, big, pretty=True)
+    expected = r_table(
+        """a <- lmerTest::lmer(Reaction ~ 1 + (1 | Subject), d)
+        b <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), d)
+        as.data.frame(anova(a, b))""",
+        d=sleep,
+    )
+    for row, deviance in enumerate(expected["-2*log(L)"], start=1):
+        assert _compare_row_cells(table, row)["2-log-L"] == f"{deviance:.2f}"
+
+
+def test_lm_header_p_value_below_001(r_table):
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=30)
+    data = DataFrame({"x": x, "y": 0.6 * x + rng.normal(size=30)})
+    p = r_table("broom::glance(lm(y ~ x, d))$p.value", d=data)["value"].item()
+    # the seed was chosen for a p-value just below .001, which rounds to .001
+    assert 0.00095 <= p < 0.001
+    html = lm("y ~ x", data=data).fit().summary().as_raw_html()
+    assert "p = &lt;.001" in html

@@ -768,3 +768,53 @@ def test_compare_names_models(sleep, r_table):
     assert out.columns[:2] == ["model", "formula"]
     assert out["model"].to_list() == [1, 2]
     assert out["formula"].to_list() == [formulas[name] for name in order]
+
+
+def test_lmer_empredict_satterthwaite_above_3000_rows(sleep, r_table):
+    # 20 copies of each subject, with noise so the copies differ
+    copies = [sleep.with_columns(Subject=col("Subject") * 100 + i) for i in range(20)]
+    big = pl.concat(copies)
+    big = big.with_columns(
+        Reaction=col("Reaction") + np.random.default_rng(0).normal(0, 10, big.height)
+    )
+    assert big.height > 3000
+    m = lmer("Reaction ~ Days + (Days | Subject)", data=big).fit(verbose=False)
+    out = m.empredict({"Days": [0, 5]})
+    expected = r_table(
+        """m <- lmerTest::lmer(Reaction ~ Days + (Days | Subject), d)
+        grid <- emmeans::ref_grid(m, at = list(Days = c(0, 5)),
+                                  lmer.df = "satterthwaite", lmerTest.limit = Inf)
+        as.data.frame(summary(grid, infer = c(TRUE, FALSE)))""",
+        d=big,
+    )
+    columns = ["df", "lower_CL", "upper_CL"]
+    assert_frame_equal(out.select(columns), expected.select(columns))
+
+
+def test_lmer_summary_random_effect_rows(sleep_g, r_table):
+    formula = "Reaction ~ Days + (Days | Subject) + (1 | g)"
+    html = lmer(formula, data=sleep_g).fit(verbose=False).summary().as_raw_html()
+    # Row labels: group and statistic ("Subject-cor"), then the term without
+    # broom.mixed's "sd__" or "cor__" prefix ("(Intercept).Days")
+    expected = r_table(
+        f"""t <- broom.mixed::tidy(lmerTest::lmer({formula}, d), effects = "ran_pars")
+        data.frame(
+            rfx = paste(t$group, sub("__.*", "", t$term), sep = "-"),
+            param = sub("^[a-z]+__", "", t$term)
+        )""",
+        d=sleep_g,
+    )
+    n = expected.height
+    rfx = re.findall(r'headers="rfx"[^>]*>(.*?)</td>', html)[:n]
+    param = re.findall(r'headers="param"[^>]*>(.*?)</td>', html)[:n]
+    assert rfx == expected["rfx"].to_list()
+    assert param == expected["param"].to_list()
+
+
+def test_compare_prints_r_messages_once(sleep, capsys):
+    a = lmer("Reaction ~ 1 + (1 | Subject)", data=sleep).fit(verbose=False)
+    b = lmer("Reaction ~ Days + (1 | Subject)", data=sleep).fit(verbose=False)
+    for _ in range(2):
+        compare(a, b)
+        assert capsys.readouterr().out.count("refitting model(s) with ML") == 1
+    assert sum("refitting model(s) with ML" in line for line in a.r_console) == 1
