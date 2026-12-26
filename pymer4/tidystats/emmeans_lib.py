@@ -117,10 +117,10 @@ def _keep_levels(grid, levels):
 @ensure_py_output
 @ensure_r_input
 def joint_tests(r_model, **kwargs):
-    """Compute ANOVA-style F-tests using `emmeans::joint_tests <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/joint_tests>`_
+    """Compute ANOVA-style F-tests using `emmeans::joint_tests() <https://rvlenth.github.io/emmeans/reference/joint_tests.html>`_
 
     Args:
-        r_model (R model | pymer4 model): `lm`, `glm`, `lmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         **kwargs: passed to ``emmeans::joint_tests()``
 
     Returns:
@@ -142,19 +142,43 @@ def _check_interaction_has_contrasts(contrasts, interaction):
         )
 
 
+def _contrast_table(emm_grid, contrasts, kwargs):
+    """The table of an emmeans grid, or of ``contrasts`` over it, shared by :func:`emmeans` and :func:`emtrends`.
+
+    Args:
+        emm_grid (R emmGrid): means or slopes
+        contrasts (str | dict | None): emmeans' contrast method or weights; None returns the grid's own table
+        kwargs (dict): the caller's arguments; ``interaction`` compares each contrast across the cells of ``by``, as R's ``contrast(contrast(...), interaction, by = "contrast")`` does
+
+    Returns:
+        R data.frame: the table
+    """
+    if contrasts is None:
+        return as_tibble(emm_grid)
+    # The grid already has by
+    kwargs = {name: value for name, value in kwargs.items() if name != "by"}
+    interaction = kwargs.pop("interaction", None)
+    marginals = lib_emmeans.contrast(emm_grid, contrasts, **kwargs)
+    if interaction is None:
+        return as_tibble(marginals)
+    return as_tibble(
+        lib_emmeans.contrast(marginals, method=interaction, by="contrast", **kwargs)
+    )
+
+
 @ensure_py_output
 @ensure_r_input
 def emmeans(r_model, specs, contrasts: str | dict | None = None, **kwargs):
-    """This function combines functionality from `emmeans::emmeans <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emmeans>`_  and `emmeans::contrast <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/contrast>`_, by first generating a grid and then optionally computing contrasts over it if ``contrasts`` is not None.
+    """This function combines functionality from `emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html>`_  and `emmeans::contrast() <https://rvlenth.github.io/emmeans/reference/contrast.html>`_, by first generating a grid and then optionally computing contrasts over it if ``contrasts`` is not None.
 
     Args:
-        r_model (R model | pymer4 model): `lm`, `glm`, `lmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         specs (str): name of predictor
         contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `specs`. Defaults to None.
         **kwargs: passed to ``emmeans::emmeans()`` and ``emmeans::contrast()``, e.g. ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) how to compare each contrast across the levels of ``by``, all combinations of them when ``by`` lists several predictors, as ``contrast(contrasts, interaction, by = "contrast")`` in R
 
     Returns:
-        DataFrame: Table of marginal effects and/or means
+        DataFrame: table of means, or of contrasts between them
 
     Raises:
         ValueError: if ``interaction`` is given without ``contrasts``
@@ -172,39 +196,23 @@ def emmeans(r_model, specs, contrasts: str | dict | None = None, **kwargs):
         kwargs = _without_grid_arguments(kwargs)
         emm_grid = lib_emmeans.emmeans(grid, specs, by=by, **kwargs)
     else:
-        emm_grid = lib_emmeans.emmeans(r_model, spec=specs, **kwargs)
+        emm_grid = lib_emmeans.emmeans(r_model, specs=specs, **kwargs)
 
-    if contrasts is None:
-        return as_tibble(emm_grid)
-    else:
-        # By is already set by the grid above
-        _ = kwargs.pop("by", None)
-        interaction = kwargs.pop("interaction", None)
-        if interaction is None:
-            return as_tibble(lib_emmeans.contrast(emm_grid, contrasts, **kwargs))
-        else:
-            # Compare each contrast across the cells of by, as R's
-            # contrast(contrast(...), interaction, by = "contrast") does
-            marginals = lib_emmeans.contrast(emm_grid, contrasts, **kwargs)
-            return as_tibble(
-                lib_emmeans.contrast(
-                    marginals, method=interaction, by="contrast", **kwargs
-                )
-            )
+    return _contrast_table(emm_grid, contrasts, kwargs)
 
 
 @ensure_py_output
 @ensure_r_input
 def emtrends(r_model, contrasts: str | dict | None = None, **kwargs):
-    """This function combines functionality from `emmeans::emtrends <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emtrends>`_ and `emmeans::contrast <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/contrast>`_, by first generating a grid and then optionally computing contrasts over it if ``contrasts`` is not None.
+    """This function combines functionality from `emmeans::emtrends() <https://rvlenth.github.io/emmeans/reference/emtrends.html>`_ and `emmeans::contrast() <https://rvlenth.github.io/emmeans/reference/contrast.html>`_, by first generating a grid and then optionally computing contrasts over it if ``contrasts`` is not None.
 
     Args:
-        r_model (R model | pymer4 model): `lm`, `glm`, `lmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `specs`. Defaults to None.
         **kwargs: passed to ``emmeans::emtrends()`` and ``emmeans::contrast()``, e.g. ``var`` (str) the predictor whose slopes are estimated, ``specs`` (str) predictor to compute slopes at each level of, ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) how to compare each contrast across the levels of ``by``, all combinations of them when ``by`` lists several predictors, as ``contrast(contrasts, interaction, by = "contrast")`` in R
 
     Returns:
-        DataFrame: Table of marginal effects and/or means
+        DataFrame: table of slopes, or of contrasts between them
 
     Raises:
         ValueError: if ``interaction`` is given without ``contrasts``
@@ -226,29 +234,13 @@ def emtrends(r_model, contrasts: str | dict | None = None, **kwargs):
     else:
         emm_grid = lib_emmeans.emtrends(r_model, **kwargs)
 
-    if contrasts is None:
-        return as_tibble(emm_grid)
-    else:
-        # By is already set by the grid above
-        _ = kwargs.pop("by", None)
-        interaction = kwargs.pop("interaction", None)
-        if interaction is None:
-            return as_tibble(lib_emmeans.contrast(emm_grid, contrasts, **kwargs))
-        else:
-            # Compare each contrast across the cells of by, as R's
-            # contrast(contrast(...), interaction, by = "contrast") does
-            marginals = lib_emmeans.contrast(emm_grid, contrasts, **kwargs)
-            return as_tibble(
-                lib_emmeans.contrast(
-                    marginals, method=interaction, by="contrast", **kwargs
-                )
-            )
+    return _contrast_table(emm_grid, contrasts, kwargs)
 
 
 @ensure_py_output
 @ensure_r_input
 def ref_grid(r_model, *args, **kwargs):
-    """Create a reference grid of model predictions. Uses `emmeans::ref_grid <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/ref_grid>`_ and `emmeans::summary_emmGrid <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/summary_emmGrid>`_.
+    """Create a reference grid of model predictions. Uses `emmeans::ref_grid() <https://rvlenth.github.io/emmeans/reference/ref_grid.html>`_ and `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_.
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
@@ -312,7 +304,7 @@ def _r_contrast_method(method: str) -> str:
 
 
 def contrast_coefs(method: str, levels: list):
-    """The weight of each factor level in the contrasts made by one of emmeans' `contrast methods <https://rvlenth.github.io/emmeans/reference/contrast-methods.html>`_, e.g. from ``pairwise.emmc()``.
+    """The weight of each factor level in the contrasts made by one of emmeans' `contrast methods <https://rvlenth.github.io/emmeans/reference/emmc-functions.html>`_, e.g. from ``pairwise.emmc()``.
 
     Args:
         method (str): name of the contrast method, e.g. "pairwise", "consec" or "poly"

@@ -6,7 +6,6 @@ from polars import Float64, Series, col
 from polars import selectors as cs
 from .tidystats.bridge import importr
 
-from .models import glmer, lmer
 from .models.rconsole import print_r_output
 from .tidystats.broom import tidy_anova
 from .tidystats.stats import model_matrix
@@ -22,15 +21,10 @@ REML_NOTE = (
 __all__ = ["compare"]
 
 
-def _is_mixed(m):
-    """Whether a model has random effects"""
-    return isinstance(m, (lmer, glmer))
-
-
 def _reml_fits_of_same_fixed_effects(models):
     """Whether every model is a mixed model fit by REML with the same fixed-effects
     design matrix (``model.matrix()``: same columns, coding and rows)"""
-    if not all(_is_mixed(m) for m in models):
+    if not all(m._is_mixed for m in models):
         return False
     if not all(lib_lme4.isREML(m.r_model)[0] for m in models):
         return False
@@ -39,7 +33,7 @@ def _reml_fits_of_same_fixed_effects(models):
 
 
 def compare(*models, pretty=False, test="auto", refit="auto", decimals=3, verbose=True):
-    """Compare 2 or more nested models with an F test or likelihood-ratio test. Uses the `anova <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_ function in R, `lme4::anova.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/anova.merMod>`_ for mixed models, and tidies its table with `broom::tidy() <https://broom.tidymodels.org/reference/tidy.anova.html>`_.
+    """Compare 2 or more nested models with an F test or likelihood-ratio test. Uses the `anova <https://www.rdocumentation.org/packages/stats/topics/anova>`_ function in R, `lme4::anova.merMod <https://www.rdocumentation.org/packages/lme4/topics/merMod-class>`_ for mixed models, and tidies its table with `broom::tidy() <https://broom.tidymodels.org/reference/tidy.anova.html>`_.
 
     Mixed models must have the same levels and contrasts set with ``.set_factors()`` and ``.set_contrasts()``: lme4 compares models only if they were fit to the same data, and raises an error otherwise.
 
@@ -66,7 +60,7 @@ def compare(*models, pretty=False, test="auto", refit="auto", decimals=3, verbos
     for m in models:
         if not m.fitted:
             m.fit(verbose=verbose)
-    is_mixed = [_is_mixed(m) for m in models]
+    is_mixed = [m._is_mixed for m in models]
     # "auto" passes no test, so R chooses: F for lm and for glm families with an
     # estimated dispersion, likelihood-ratio for the others; lme4 always uses LRT
     test_arg = {} if test == "auto" else {"test": test}

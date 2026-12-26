@@ -1,14 +1,11 @@
 from .lmer import lmer
-from .base import enable_logging, requires_fit
+from .base import _ExponentiableMixin, enable_logging, requires_fit
 from ..tidystats.lmerTest import glmer as glmer_
 from ..tidystats.tables import summary_glmm_table
 from polars import DataFrame
-from ..tidystats.bridge import importr
-
-lib_stats = importr("stats")
 
 
-class glmer(lmer):
+class glmer(_ExponentiableMixin, lmer):
     """Generalized linear mixed model, fit by maximum likelihood with `lme4::glmer() <https://www.rdocumentation.org/packages/lme4/topics/glmer>`_.
 
     Args:
@@ -23,6 +20,9 @@ class glmer(lmer):
         >>> model.fit()
         >>> model.empredict({"x": [1, 2]})  # raw values of x
     """
+
+    # broom.mixed's intervals, plus "boot", which pymer4 implements with lme4::bootMer()
+    _conf_methods = ("wald", "profile", "boot")
 
     def __init__(self, formula, data, family, link="default", **kwargs):
         if family is None:
@@ -49,7 +49,7 @@ class glmer(lmer):
         verbose=True,
         **kwargs,
     ):
-        """Fit a generalized linear mixed effects model using ``glmer()`` in R.
+        """Fit a generalized linear mixed effects model using R's `lme4::glmer() <https://www.rdocumentation.org/packages/lme4/topics/glmer>`_.
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False
@@ -72,8 +72,13 @@ class glmer(lmer):
 
         Returns:
             glmer | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
+
+        Raises:
+            TypeError: if ``control`` or another unknown argument is passed; set ``control`` when creating the model
+            ValueError: if ``conf_method`` is not one of the values above, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
         """
-        super().fit(
+        return super().fit(
+            summary=summary,
             conf_method=conf_method,
             nboot=nboot,
             save_boots=save_boots,
@@ -86,16 +91,13 @@ class glmer(lmer):
             verbose=verbose,
             **kwargs,
         )
-        if summary:
-            return self.summary()
-        return self
 
     @requires_fit
     def summary(self, pretty=True, decimals=3, exponentiate=False):
         """A formatted summary table of ``.result_fit`` and the model's fit statistics, made with the ``great_tables`` package
 
         Args:
-            pretty (bool): return a ``great_tables`` table; otherwise print R's summary. Defaults to True
+            pretty (bool): return a ``great_tables`` table; otherwise print R's `summary.merMod() <https://www.rdocumentation.org/packages/lme4/topics/summary>`_. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 3
             exponentiate (bool): show fixed effects exponentiated by `broom.mixed::tidy(exponentiate = TRUE) <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_, e.g. odds ratios for logistic models, without the SE column, which R leaves on the link scale. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.fixed_effects(model, exponentiate=True)``
 
@@ -103,30 +105,9 @@ class glmer(lmer):
             GT | None: summary table if ``pretty=True``
 
         Raises:
-            ValueError: if ``exponentiate=True`` and ``pretty=False``, because R's ``summary()`` printout has no exponentiated form
+            ValueError: if the model is not fitted, or if ``exponentiate=True`` and ``pretty=False``, because R's ``summary()`` printout has no exponentiated form
         """
-        if exponentiate and not pretty:
-            raise ValueError(
-                "exponentiate applies to the summary table; use pretty=True"
-            )
-        if pretty:
-            return self._summary_func(
-                self, exponentiate=exponentiate, decimals=decimals
-            )
-        return super().summary(pretty=False)
-
-    @requires_fit
-    def plot_fit(self, exponentiate=False, **kwargs):
-        """Forest plot of ``.result_fit``: each term's estimate and confidence interval, with a line at 0 (``plots.fit()``).
-
-        Args:
-            exponentiate (bool): plot the estimates and intervals ``.summary(exponentiate=True)`` shows, e.g. odds ratios for logistic models, on a log axis with a line at 1. Defaults to False
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
-
-        Returns:
-            FacetGrid: the plot
-        """
-        return self._plot_fit_exponentiable(exponentiate, **kwargs)
+        return self._summary_exponentiable(pretty, decimals, exponentiate)
 
     def predict(self, data: DataFrame, use_rfx=True, type="response", **kwargs):
         """Make predictions using new data with `lme4::predict.merMod() <https://www.rdocumentation.org/packages/lme4/topics/predict.merMod>`_.
@@ -139,6 +120,10 @@ class glmer(lmer):
 
         Returns:
             ndarray | DataFrame: predicted values; with ``se_fit=True``, a table of R's ``as.data.frame()`` of the result, with columns ``fit`` and ``se_fit``
+
+        Raises:
+            TypeError: if ``type_predict`` is passed instead of ``type``
+            ValueError: if the model is not fitted
         """
         if "type_predict" in kwargs:
             # R would ignore it without an error and predict on the response scale

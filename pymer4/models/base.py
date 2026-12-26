@@ -64,10 +64,11 @@ def _check_column_names(data):
 
 def _align_rows(table, used_rows, n_rows):
     """Spread the rows of ``table``, one per row R used in a fit, over all ``n_rows`` rows of the data; rows R dropped get nulls"""
-    position = np.full(n_rows, -1)
-    position[used_rows] = np.arange(len(used_rows))
-    index = Series(position).replace(-1, None)
-    return table.select(col("*").gather(index))
+    # "_row" cannot clash: the columns of table are R's, which start with "."
+    numbered = table.with_columns(_row=Series(used_rows, dtype=pl.Int64))
+    all_rows = DataFrame({"_row": np.arange(n_rows, dtype=np.int64)})
+    aligned = all_rows.join(numbered, on="_row", how="left", maintain_order="left")
+    return aligned.drop("_row")
 
 
 def requires_fit(func):
@@ -191,7 +192,7 @@ class model(RConsole):
 
     Raises:
         ValueError: if ``contrasts`` is given; use ``.set_contrasts()`` or ``C()`` in the formula
-        ValueError: if ``offset`` is given; use `offset() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/offset>`_ in the formula, which ``.predict()`` applies to new data
+        ValueError: if ``offset`` is given; use `offset() <https://www.rdocumentation.org/packages/stats/topics/offset>`_ in the formula, which ``.predict()`` applies to new data
     """
 
     # The formula as the user wrote it, which is what R fits. None for models
@@ -554,7 +555,7 @@ class model(RConsole):
         return self
 
     def set_factors(self, factors_and_levels: str | dict | list):
-        """Declare 1 or more variables as factors, or change the order of their levels. Provide either a list of column names or a dictionary where keys are column names and values are lists of levels in the requested order. ``.fit()`` sets the levels with R's `factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_ on the data it passes to R, so every term that uses the column has them, random effects included; ``.data`` is not changed. Call ``.fit()`` again after changing them.
+        """Declare 1 or more variables as factors, or change the order of their levels. Provide either a list of column names or a dictionary where keys are column names and values are lists of levels in the requested order. ``.fit()`` sets the levels with R's `factor() <https://www.rdocumentation.org/packages/base/topics/factor>`_ on the data it passes to R, so every term that uses the column has them, random effects included; ``.data`` is not changed. Call ``.fit()`` again after changing them.
 
         Columns given without levels get R's default order. Factors use R's default coding unless ``.set_contrasts()`` sets another, which is kept when levels are set again. Other factors already set are left as they are and can be seen with ``.show_factors()``.
 
@@ -644,16 +645,20 @@ class model(RConsole):
         return columns
 
     def show_factors(self):
-        """Print the factors the model uses and the `levels() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/levels>`_ R uses for them, in order. Works before fitting. It lists every factor in the fixed effects or on the left of a random-effect bar, whether or not it was set with ``.set_factors()``, e.g. string columns and ``factor(cyl)`` in the formula. Variables used only for grouping, e.g. ``Subject`` in ``(1 | Subject)``, are not listed because lme4 gives them no coding. The response is not listed, and neither are levels that are not in the rows R fits. A factor removed with ``-``, as in ``y ~ . - a``, is still listed, as in the ``xlevels`` of R's ``lm``. The order of factor levels determines what parameter estimates represent and how post-hoc contrasts are specified."""
+        """Print the factors the model uses and the `levels() <https://www.rdocumentation.org/packages/base/topics/levels>`_ R uses for them, in order. Works before fitting. It lists every factor in the fixed effects or on the left of a random-effect bar, whether or not it was set with ``.set_factors()``, e.g. string columns and ``factor(cyl)`` in the formula. Variables used only for grouping, e.g. ``Subject`` in ``(1 | Subject)``, are not listed because lme4 gives them no coding. The response is not listed, and neither are levels that are not in the rows R fits. A factor removed with ``-``, as in ``y ~ . - a``, is still listed, as in the ``xlevels`` of R's ``lm``. The order of factor levels determines what parameter estimates represent and how post-hoc contrasts are specified.
+
+        Raises:
+            ValueError: if the model was saved by a version before 0.10.0
+        """
         self._route_r_output()
         levels, _ = self._factors_in_use()
         print(levels if levels else "No factors set")
 
     def set_contrasts(self, contrasts: dict, normalize=False):
         """
-        Change the `default contrast coding scheme used by R <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrast>`_ for factors or specify a set of custom contrasts between factor levels. Unlike base R, custom contrasts should be provided in terms of a human-readable *contrast matrix* representing differences across factor levels. This is similar to the `make.contrasts <https://www.rdocumentation.org/packages/gmodels/versions/2.18.1.1/topics/make.contrasts>`_ function from the ``gmodels`` package. Custom contrasts are *automatically* converted to a *coding matrix* which is what R expects. This allows you to specify fewer than *k-1* contrasts for a factor with *k* levels and we will solve for the remaining orthogonal contrasts just like R.
+        Change the `default contrast coding scheme used by R <https://www.rdocumentation.org/packages/stats/topics/contrast>`_ for factors or specify a set of custom contrasts between factor levels. Unlike base R, custom contrasts should be provided in terms of a human-readable *contrast matrix* representing differences across factor levels. This is similar to the `make.contrasts <https://www.rdocumentation.org/packages/gmodels/topics/make.contrasts>`_ function from the ``gmodels`` package. Custom contrasts are *automatically* converted to a *coding matrix* which is what R expects. This allows you to specify fewer than *k-1* contrasts for a factor with *k* levels and we will solve for the remaining orthogonal contrasts just like R.
 
-        ``.fit()`` sets each coding on its column of the data it passes to R, as R's `contrasts(d$g) <- contr.sum(3) <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_ does, so random-effect terms use it too; ``.data`` is not changed. Call ``.fit()`` again after changing contrasts. Contrasts already set for other columns are left as they are.
+        ``.fit()`` sets each coding on its column of the data it passes to R, as R's `contrasts(d$g) <- contr.sum(3) <https://www.rdocumentation.org/packages/stats/topics/contrasts>`_ does, so random-effect terms use it too; ``.data`` is not changed. Call ``.fit()`` again after changing contrasts. Contrasts already set for other columns are left as they are.
 
         ``.fit()`` raises a ``ValueError`` if a call in the formula discards a coding set here, e.g. ``factor(g)`` or ``C(g, contr.helmert)``; use ``g`` in the formula instead.
 
@@ -698,7 +703,11 @@ class model(RConsole):
         return self
 
     def show_contrasts(self):
-        """Print the `coding <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_ R uses for each factor the model uses, the same factors as ``.show_factors()``. Works before fitting. Variables used only for grouping are not listed because lme4 gives them no coding, and neither is the response. A coding set with ``.set_contrasts()`` is printed as it was given, one set in the formula, e.g. with ``C(g, contr.sum)``, as R's coding matrix, and any other as the name of R's default. R goes back to its default, with a warning, if a level of the factor is not in the rows it fits."""
+        """Print the `coding <https://www.rdocumentation.org/packages/stats/topics/contrasts>`_ R uses for each factor the model uses, the same factors as ``.show_factors()``. Works before fitting. Variables used only for grouping are not listed because lme4 gives them no coding, and neither is the response. A coding set with ``.set_contrasts()`` is printed as it was given, one set in the formula, e.g. with ``C(g, contr.sum)``, as R's coding matrix, and any other as the name of R's default. R goes back to its default, with a warning, if a level of the factor is not in the rows it fits.
+
+        Raises:
+            ValueError: if the model was saved by a version before 0.10.0
+        """
         self._route_r_output()
         _, codings = self._factors_in_use()
         print(codings if codings else "No contrasts set")
@@ -944,7 +953,7 @@ class model(RConsole):
     @enable_logging
     @requires_fit
     def empredict(self, at: dict, type="response", **kwargs):
-        """Compute marginal predictions at arbitrary levels of predictors by passing in a dictionary of predictor names and values, with `emmeans::ref_grid() <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/ref_grid>`_. If the string 'data' is used for predictor, then all observed values for that predictor will be used. If a factor is omitted, the result has one row for each of its levels. If a continuous predictor is omitted, its plain mean is used, even if the model has ``weights``, or both of its values if it has only two.
+        """Compute marginal predictions at arbitrary levels of predictors by passing in a dictionary of predictor names and values, with `emmeans::ref_grid() <https://rvlenth.github.io/emmeans/reference/ref_grid.html>`_. If the string 'data' is used for predictor, then all observed values for that predictor will be used. If a factor is omitted, the result has one row for each of its levels. If a continuous predictor is omitted, its plain mean is used, even if the model has ``weights``, or both of its values if it has only two.
 
         Pass values as they are in the data: raw values of ``x`` for ``center(x)`` in the formula, under the column name ``x``, not ``center(x)``. Columns given to ``.set_factors()`` or ``.set_contrasts()`` can have plain values, e.g. ``4`` or ``"4"``.
 
@@ -1007,7 +1016,7 @@ class model(RConsole):
         ``"g[A, B]"``                     means of those groups
         ``"g[A - B]"``                    difference between two groups
         ``"g[A - (B + C)/2]"``            difference between one group and two others
-        ``"pairwise(g)"``                 every difference between two groups, or another of emmeans' `contrast methods <https://rvlenth.github.io/emmeans/reference/contrast-methods.html>`_, e.g. ``consec(g)`` or ``poly(g)``
+        ``"pairwise(g)"``                 every difference between two groups, or another of emmeans' `contrast methods <https://rvlenth.github.io/emmeans/reference/emmc-functions.html>`_, e.g. ``consec(g)`` or ``poly(g)``
         ``"... ~ h"``                     any of these within each level of ``h``
         ``"... ~ z[20, 50]"``             any of these at those values of ``z``
         ``"... ~ h[C - D]"``              how any of these, except ``pairwise(g)``, differ between ``C`` and ``D``
@@ -1106,7 +1115,7 @@ class model(RConsole):
 
     @requires_fit
     def predict(self, data: DataFrame, **kwargs):
-        """Make predictions using new data, with R's ``predict()`` (``tidystats.predict()``)
+        """Make predictions using new data, with R's `stats::predict() <https://www.rdocumentation.org/packages/stats/topics/predict>`_ (``tidystats.predict()``)
 
         Args:
             data (DataFrame): polars DataFrame; columns given to ``set_factors()`` or ``set_contrasts()`` can hold plain values. Integer columns reach R as the type they had in training, unless that would change a value; float columns stay floats
@@ -1114,6 +1123,9 @@ class model(RConsole):
 
         Returns:
             predictions (ndarray | DataFrame): predicted values; with ``se_fit=True`` or ``interval``, a table of R's ``as.data.frame()`` of the result, e.g. columns ``fit``, ``se_fit``, ``df`` and ``residual_scale``, or ``fit``, ``lwr`` and ``upr`` (``fit_fit``, ``fit_lwr``, ... with both)
+
+        Raises:
+            ValueError: if the model is not fitted
         """
         self._route_r_output()
         data = prepare_new_data(data, self.data, self._training_levels())
@@ -1121,7 +1133,7 @@ class model(RConsole):
 
     @requires_fit
     def simulate(self, nsim: int = 1, **kwargs):
-        """Simulate values of the response from the model with R's ``simulate()`` (``tidystats.simulate()``)
+        """Simulate values of the response from the model with R's `stats::simulate() <https://www.rdocumentation.org/packages/stats/topics/simulate>`_ (``tidystats.simulate()``)
 
         Args:
             nsim (int): number of simulations to run
@@ -1129,6 +1141,9 @@ class model(RConsole):
 
         Returns:
             simulations (DataFrame): one column per simulation and one row per row R fitted, or per row of ``newdata``
+
+        Raises:
+            ValueError: if the model is not fitted
         """
         self._route_r_output()
         if kwargs.get("newdata") is not None:
@@ -1142,11 +1157,14 @@ class model(RConsole):
         """A formatted summary table of ``.result_fit`` and the model's fit statistics, made with the ``great_tables`` package, which can be `exported in a variety of formats <https://posit-dev.github.io/great-tables/reference/#export>`_
 
         Args:
-            pretty (bool): if True return a ``great_tables`` table; if False print R's own summary output instead. Defaults to True
+            pretty (bool): if True return a ``great_tables`` table; if False print the coefficients and what follows them in R's `summary() <https://www.rdocumentation.org/packages/base/topics/summary>`_ output instead. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 3
 
         Returns:
             GT | None: summary table if ``pretty=True``
+
+        Raises:
+            ValueError: if the model is not fitted
         """
         if pretty:
             return self._summary_func(self, decimals=decimals)
@@ -1161,6 +1179,9 @@ class model(RConsole):
 
         Returns:
             GT: ANOVA summary table
+
+        Raises:
+            ValueError: if ``.jointtest()`` has not been called
         """
         return anova_table(self, decimals=decimals)
 
@@ -1178,7 +1199,7 @@ class model(RConsole):
             DataFrame: one row per term with columns ``term``, ``vif`` and ``ci_increase_factor`` (how much wider the term's confidence interval is than it would be without collinearity)
 
         Raises:
-            ValueError: if the model has fewer than two terms
+            ValueError: if the model is not fitted, or has fewer than two terms
         """
         self._route_r_output()
         table = check_collinearity(self.r_model)
@@ -1191,13 +1212,6 @@ class model(RConsole):
         self.result_vif = out
         return out
 
-    def _plot_fit_exponentiable(self, exponentiate, **kwargs):
-        """``plot_fit()`` of ``glm`` and ``glmer``: ``.result_fit``, or with ``exponentiate`` the table ``.summary(exponentiate=True)`` shows, on a log axis with a line at 1"""
-        if not exponentiate:
-            return plots.fit(self.result_fit, **kwargs)
-        self._route_r_output()
-        return plots.fit(self._result_fit_odds(), null=1, log_scale=True, **kwargs)
-
     @requires_fit
     def plot_fit(self, **kwargs):
         """Forest plot of ``.result_fit``: each term's estimate and confidence interval, with a line at 0 (``plots.fit()``).
@@ -1207,6 +1221,9 @@ class model(RConsole):
 
         Returns:
             FacetGrid: the plot
+
+        Raises:
+            ValueError: if the model is not fitted
         """
         return plots.fit(self.result_fit, **kwargs)
 
@@ -1219,6 +1236,9 @@ class model(RConsole):
 
         Returns:
             FacetGrid: the plot
+
+        Raises:
+            ValueError: if the model is not fitted
         """
         self._route_r_output()
         return plots.resid(residual_panels(self), **kwargs)
@@ -1272,7 +1292,7 @@ class model(RConsole):
             FacetGrid: the plot
 
         Raises:
-            ValueError: if the model has no terms besides the intercept, as ``.vif()`` does
+            ValueError: if the model is not fitted, or has no terms besides the intercept, as ``.vif()`` does
         """
         self._route_r_output()
         columns = self.design_matrix.drop("(Intercept)", strict=False)
@@ -1294,6 +1314,9 @@ class model(RConsole):
 
         Returns:
             FacetGrid: the plot
+
+        Raises:
+            ValueError: if the model was saved by a version before 0.10.0
         """
         self._route_r_output()
         table = self.design_matrix
@@ -1353,7 +1376,45 @@ class model(RConsole):
 
         Returns:
             None: the report is printed, not returned
+
+        Raises:
+            ValueError: if the model is not fitted
         """
         self._route_r_output()
         self._report = str(report_(self.r_model))
         print(self._report)
+
+
+class _ExponentiableMixin:
+    """Methods shared by ``glm`` and ``glmer``, whose estimates R can exponentiate, e.g. into odds ratios. List it before the model class it extends, e.g. ``class glm(_ExponentiableMixin, lm)``, so its methods come first."""
+
+    def _summary_exponentiable(self, pretty, decimals, exponentiate):
+        """What ``glm.summary()`` and ``glmer.summary()`` do; each keeps its own docstring"""
+        if exponentiate and not pretty:
+            raise ValueError(
+                "exponentiate applies to the summary table; use pretty=True"
+            )
+        if pretty:
+            return self._summary_func(
+                self, exponentiate=exponentiate, decimals=decimals
+            )
+        return super().summary(pretty=False)
+
+    @requires_fit
+    def plot_fit(self, exponentiate=False, **kwargs):
+        """Forest plot of ``.result_fit``: each term's estimate and confidence interval, with a line at 0 (``plots.fit()``).
+
+        Args:
+            exponentiate (bool): plot the estimates and intervals ``.summary(exponentiate=True)`` shows, e.g. odds ratios for logistic models, on a log axis with a line at 1. Defaults to False
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
+
+        Returns:
+            FacetGrid: the plot
+
+        Raises:
+            ValueError: if the model is not fitted
+        """
+        if not exponentiate:
+            return plots.fit(self.result_fit, **kwargs)
+        self._route_r_output()
+        return plots.fit(self._result_fit_odds(), null=1, log_scale=True, **kwargs)

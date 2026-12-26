@@ -28,7 +28,7 @@ def _unsupported_model_error(model):
 @ensure_py_output
 @ensure_r_input
 def coef(r_model, *args, **kwargs):
-    """Extract coefficients from ``lm``, ``glm``, ``lmer`` or ``glmer`` models. Uses `lme4::coef.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/coef.merMod>`_ for linear-mixed-models and `stats::coef.lm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/coef.lm>`_ for linear models.
+    """Extract coefficients from ``lm``, ``glm``, ``lmer`` or ``glmer`` models. Uses `lme4::coef.merMod <https://www.rdocumentation.org/packages/lme4/topics/merMod-class>`_ for linear-mixed-models and `stats::coef.lm <https://www.rdocumentation.org/packages/stats/topics/coef>`_ for linear models.
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
@@ -55,7 +55,7 @@ def coef(r_model, *args, **kwargs):
 @ensure_py_output
 @ensure_r_input
 def predict(r_model, *args, **kwargs):
-    """Generate predictions from a model given existing or new data. Uses `lme4::predict.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/predict.merMod>`_ for linear-mixed-models, `stats::predict.lm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/predict.lm>`_ for linear models, and `stats::predict.glm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/predict.glm>`_ for generalized linear models.
+    """Generate predictions from a model given existing or new data. Uses `lme4::predict.merMod <https://www.rdocumentation.org/packages/lme4/topics/predict.merMod>`_ for linear-mixed-models, `stats::predict.lm <https://www.rdocumentation.org/packages/stats/topics/predict.lm>`_ for linear models, and `stats::predict.glm <https://www.rdocumentation.org/packages/stats/topics/predict.glm>`_ for generalized linear models.
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
@@ -85,7 +85,7 @@ def predict(r_model, *args, **kwargs):
 @ensure_py_output
 @ensure_r_input
 def simulate(r_model, *args, **kwargs):
-    """Simulate a new dataset from a model. Uses `lme4::simulate.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/simulate.merMod>`_ for linear-mixed-models, `stats::simulate.lm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/simulate.lm>`_ for linear and generalized linear models.
+    """Simulate a new dataset from a model. Uses `lme4::simulate.merMod <https://www.rdocumentation.org/packages/lme4/topics/simulate.merMod>`_ for linear-mixed-models, `stats::simulate.lm <https://www.rdocumentation.org/packages/stats/topics/simulate>`_ for linear and generalized linear models.
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
@@ -110,7 +110,7 @@ def simulate(r_model, *args, **kwargs):
 
 @ensure_r_input
 def confint(r_model, *args, as_df=True, **kwargs):
-    """Confidence intervals including via bootstrapping using `stats::confint <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/confint>`_ or `lme4::confint.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/confint.merMod>`_
+    """Confidence intervals including via bootstrapping using `stats::confint <https://www.rdocumentation.org/packages/stats/topics/confint>`_ or `lme4::confint.merMod <https://www.rdocumentation.org/packages/lme4/topics/confint.merMod>`_
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model

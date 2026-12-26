@@ -45,7 +45,7 @@ _restore_response_columns = ro.r(
 @ensure_py_output
 @ensure_r_input
 def tidy(r_model, **kwargs):
-    """Summarize information about model components. Uses `broom.mixed::tidy.merMod <https://www.rdocumentation.org/packages/broom.mixed/versions/0.2.9.6/topics/lme4_tidiers>`_ for linear-mixed-models, `broom::tidy.lm <https://www.rdocumentation.org/packages/broom/versions/0.7.0/topics/tidy.lm>`_ for linear models, and `broom::tidy.glm <https://www.rdocumentation.org/packages/broom/versions/0.7.0/topics/tidy.glm>`_ for generalized linear models.
+    """Summarize information about model components. Uses `broom.mixed::tidy.merMod <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_ for linear-mixed-models, `broom::tidy.lm <https://broom.tidymodels.org/reference/tidy.lm.html>`_ for linear models, and `broom::tidy.glm <https://broom.tidymodels.org/reference/tidy.glm.html>`_ for generalized linear models.
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
@@ -207,7 +207,7 @@ def random_effects(r_model, effects="ran_vals"):
 @ensure_py_output
 @ensure_r_input
 def tidy_anova(*models, **kwargs):
-    """ANOVA table of one model, or the comparison of several, from R's `anova() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_, tidied by `broom::tidy.anova() <https://broom.tidymodels.org/reference/tidy.anova.html>`_.
+    """ANOVA table of one model, or the comparison of several, from R's `anova() <https://www.rdocumentation.org/packages/stats/topics/anova>`_, tidied by `broom::tidy.anova() <https://broom.tidymodels.org/reference/tidy.anova.html>`_.
 
     Args:
         *models (R model | pymer4 model): one `lm`, `glm`, `lmer`, or `glmer` model for its ANOVA table, or several for R's model-comparison table
@@ -222,7 +222,7 @@ def tidy_anova(*models, **kwargs):
 @ensure_py_output
 @ensure_r_input
 def glance(r_model, /, **kwargs):
-    """Report information about the entire model. Uses `broom.mixed:::glance.merMod <https://www.rdocumentation.org/packages/broom.mixed/versions/0.2.9.6/topics/lme4_tidiers>`_ for linear-mixed-models, `broom::glance.lm <https://www.rdocumentation.org/packages/broom/versions/0.7.0/topics/glance.lm>`_ for linear models, and `broom::glance.glm <https://www.rdocumentation.org/packages/broom/versions/0.7.0/topics/glance.glm>`_ for generalized linear models.
+    """Report information about the entire model. Uses `broom.mixed:::glance.merMod <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_ for linear-mixed-models, `broom::glance.lm <https://broom.tidymodels.org/reference/glance.lm.html>`_ for linear models, and `broom::glance.glm <https://broom.tidymodels.org/reference/glance.glm.html>`_ for generalized linear models.
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
@@ -247,7 +247,7 @@ def glance(r_model, /, **kwargs):
 @ensure_py_output
 @ensure_r_input
 def augment(r_model, /, **kwargs):
-    """Add information as observations to dataset. Uses `broom.mixed:::augment.merMod <https://www.rdocumentation.org/packages/broom.mixed/versions/0.2.9.6/topics/lme4_tidiers>`_ for linear-mixed-models, `broom::augment.lm <https://www.rdocumentation.org/packages/broom/versions/0.7.0/topics/augment.lm>`_ for linear models, and `broom::augment.glm <https://www.rdocumentation.org/packages/broom/versions/0.7.0/topics/augment.glm>`_ for generalized linear models.
+    """Add information as observations to dataset. Uses `broom.mixed:::augment.merMod <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_ for linear-mixed-models, `broom::augment.lm <https://broom.tidymodels.org/reference/augment.lm.html>`_ for linear models, and `broom::augment.glm <https://broom.tidymodels.org/reference/augment.glm.html>`_ for generalized linear models.
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model

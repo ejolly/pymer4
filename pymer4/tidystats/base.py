@@ -18,7 +18,7 @@ def summary(arg):
 
 
 def set_seed(seed):
-    """Seed R's random number generator with `base::set.seed() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/Random>`_.
+    """Seed R's random number generator with `base::set.seed() <https://www.rdocumentation.org/packages/base/topics/Random>`_.
 
     Makes R's random draws reproducible, e.g. the resamples of ``boot::boot()``
     and ``lme4::bootMer()``, which both draw them before any parallel refitting.

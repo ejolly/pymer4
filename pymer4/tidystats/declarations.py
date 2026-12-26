@@ -39,9 +39,9 @@ _r_variables = ro.r(
 
 
 def _formula_terms(formula, r_data, is_mixed):
-    """R's `terms() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/terms.formula>`_ of a formula, for all its variables and for the ones that get a coding.
+    """R's `terms() <https://www.rdocumentation.org/packages/stats/topics/terms.formula>`_ of a formula, for all its variables and for the ones that get a coding.
 
-    In a mixed model, `reformulas::noSpecials() <https://www.rdocumentation.org/packages/reformulas/topics/noSpecials>`_
+    In a mixed model, `reformulas::noSpecials() <https://www.rdocumentation.org/packages/reformulas/topics/splitForm>`_
     turns covariance structures like ``cs(1 | g)`` into ``(1 | g)``, then
     `subbars() <https://www.rdocumentation.org/packages/reformulas/topics/subbars>`_ turns the bars into ``+``.
     `sub_specials() <https://www.rdocumentation.org/packages/reformulas/topics/sub_specials>`_ does too but
@@ -109,7 +109,7 @@ def _cast_levels(levels, column, dtype):
 
 
 def factor_levels(data, column, levels=None):
-    """Levels of a column as R's `base::factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_ gives them.
+    """Levels of a column as R's `base::factor() <https://www.rdocumentation.org/packages/base/topics/factor>`_ gives them.
 
     Args:
         data (DataFrame): polars DataFrame
@@ -139,7 +139,7 @@ def factor_levels(data, column, levels=None):
 
 
 def _level_labels(values):
-    """Values as the text R uses for factor levels, e.g. 4.0 as ``"4"``, from `base::as.character() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/character>`_.
+    """Values as the text R uses for factor levels, e.g. 4.0 as ``"4"``, from `base::as.character() <https://www.rdocumentation.org/packages/base/topics/character>`_.
 
     Args:
         values (Any): a single value, list, numpy array or polars Series
@@ -155,8 +155,8 @@ def _level_labels(values):
 def declare_columns(data, factors, contrasts):
     """Convert data to R and set the declared levels, then the declared codings, on its columns.
 
-    Uses `base::factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_
-    and `stats::contrasts<- <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_.
+    Uses `base::factor() <https://www.rdocumentation.org/packages/base/topics/factor>`_
+    and `stats::contrasts<- <https://www.rdocumentation.org/packages/stats/topics/contrasts>`_.
     A column with a coding but no levels gets R's ``factor(x)``.
 
     Args:
@@ -191,9 +191,9 @@ def check_declarations_kept(formula, r_data, factors, contrasts, is_mixed):
     """Raise if a call in the formula discards the levels or coding declared for a column, as ``factor(g)`` discards the coding of ``g``.
 
     R evaluates each call that uses a single declared column. If the result is a
-    factor with the same set of levels as the column, in any order, its `levels() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/levels>`_
-    and `contrasts() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_
-    are compared with the column's by `identical() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/identical>`_.
+    factor with the same set of levels as the column, in any order, its `levels() <https://www.rdocumentation.org/packages/base/topics/levels>`_
+    and `contrasts() <https://www.rdocumentation.org/packages/stats/topics/contrasts>`_
+    are compared with the column's by `identical() <https://www.rdocumentation.org/packages/base/topics/identical>`_.
     A call that gives other levels, like ``factor(g == "a")`` or ``factor(g, labels = ...)``,
     makes a new variable and is left to R. Codings are compared only for variables
     that get one: fixed effects and the left of random-effect bars. lme4 gives
@@ -296,7 +296,12 @@ def prepare_new_data(data, training_data, levels):
     """Convert new data to R, giving integer columns the type and declared columns the levels they had in training.
 
     A value that is not a training level is kept as an extra level, so R raises
-    its own error for it. Uses `base::factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_.
+    its own error for it. Uses `base::factor() <https://www.rdocumentation.org/packages/base/topics/factor>`_.
+
+    A float column that was an integer column in training, and is not declared,
+    reaches R as a double, as it would in R itself. R labels groups by their text,
+    so a float ID such as 100000.0 (``"1e+05"``) is not the integer training ID
+    100000 (``"100000"``), and lme4 reports it as a new level.
 
     Args:
         data (DataFrame): polars DataFrame; not changed. Anything else, e.g. None or an R data.frame, is returned as it is
@@ -328,7 +333,7 @@ def factors_in_use(formula, r_data, contrasts, is_mixed, weights=None, subset=No
     for grouping, on the right of a bar, are not included because lme4 gives them
     no coding, and neither is the response.
 
-    Levels and codings come from the `model.frame() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.frame>`_
+    Levels and codings come from the `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_
     that R's model functions build, without rows that have missing values or weights
     and without unused levels. R drops the coding of a factor that loses a level.
 
@@ -341,7 +346,7 @@ def factors_in_use(formula, r_data, contrasts, is_mixed, weights=None, subset=No
         subset (ndarray, optional): the rows to use, as R's ``subset`` argument takes them. Defaults to None
 
     Returns:
-        tuple[dict, dict]: each variable, under R's name for it (``"Student"``, ``"factor(cyl)"``), mapped to its levels, and to its coding: the declared one if R uses it, the matrix from `contrasts() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_ (ndarray, one row per level) if the formula sets one, otherwise the name of R's default in ``getOption("contrasts")``
+        tuple[dict, dict]: each variable, under R's name for it (``"Student"``, ``"factor(cyl)"``), mapped to its levels, and to its coding: the declared one if R uses it, the matrix from `contrasts() <https://www.rdocumentation.org/packages/stats/topics/contrasts>`_ (ndarray, one row per level) if the formula sets one, otherwise the name of R's default in ``getOption("contrasts")``
     """
     contrasts = contrasts or {}
     whole, coded = _formula_terms(formula, r_data, is_mixed)

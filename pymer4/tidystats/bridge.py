@@ -41,18 +41,18 @@ __all__ = [
 
 
 def to_dict(listVector):
-    """Recursively convert an R ListVector into a Python dict with all Python types. Ignores R 'call' and 'terms'. Useful for seeing an ``lm()`` or ``lmer()`` model object or the output of ``summary()`` as a Python dict.
+    """Recursively convert a named R list into a Python dict. Useful for seeing an ``lm()`` model object or the output of ``summary()`` as a Python dict.
 
-    Elements of types it doesn't handle are left out.
+    Elements named ``call`` or ``terms``, and elements of types it doesn't handle (functions, formulas, calls, ``NULL``, ...), are left out. Elements are keyed by their R names, so of two elements with the same name only the last is kept.
 
     Args:
-        listVector (ListVector): R list to convert
+        listVector (ListVector): named R list to convert
 
     Returns:
-        dict: numeric vectors as numpy arrays, character vectors as lists, data frames as polars DataFrames, and nested lists as dicts
+        dict: numeric and logical vectors and matrices as numpy arrays (logicals as 0/1 integers, factors as their integer codes), character vectors as lists, and nested lists, data frames and tibbles included, as dicts of their columns; a nested list that cannot be converted, e.g. one without names, is kept as an R ListVector
 
     Raises:
-        TypeError: if ``listVector`` is not an R ListVector
+        TypeError: if ``listVector`` is not an R ListVector, or it has no names
     """
 
     if not isinstance(listVector, ro.vectors.ListVector):
@@ -77,7 +77,6 @@ def to_dict(listVector):
             try:
                 new_value = to_dict(orig_value)
             except Exception:
-                # raise Exception(f"Failed on key = {key}")
                 new_value = orig_value
 
         # StrVectors
@@ -91,7 +90,6 @@ def to_dict(listVector):
             new_value = R2polars(orig_value)
 
         else:
-            # warn(f"Ignoring Unhandled: Key: {key}, Type: {type(orig_value)}")
             continue
 
         out[key] = new_value
@@ -161,7 +159,6 @@ def convert_argkwarg_none(arg):
         R ``NULL`` if ``arg`` is None, otherwise ``arg`` unchanged
     """
     if arg is None:
-        # arg = ro.NA_Real
         arg = ro.NULL
     return arg
 
@@ -276,8 +273,8 @@ def _restore_dates(df, r_data):
     """Make the Date columns of ``df``, which reach R as days since 1970-01-01, R ``Date`` columns.
 
     Nulls, which pandas holds as ``NaN``, become ``NA``.
-    Uses `base::as.Date() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/as.Date>`_
-    and `base::is.na<- <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/NA>`_.
+    Uses `base::as.Date() <https://www.rdocumentation.org/packages/base/topics/as.Date>`_
+    and `base::is.na<- <https://www.rdocumentation.org/packages/base/topics/NA>`_.
     """
     set_na = getattr(lib_base, "is_na<-")
     set_column = getattr(lib_base, "[[<-")
@@ -296,8 +293,8 @@ def _restore_numbers(df, r_data):
     Integer columns of ``df``, which ``polars2R()`` leaves only where the values fit
     R's integers, become R integers. Nulls, which pandas holds as ``NaN``, become ``NA``:
     R's ``factor()`` would make ``NaN`` a level. A ``NaN`` in ``df`` stays ``NaN``.
-    Uses `base::as.integer() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/integer>`_
-    and `base::is.na<- <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/NA>`_.
+    Uses `base::as.integer() <https://www.rdocumentation.org/packages/base/topics/integer>`_
+    and `base::is.na<- <https://www.rdocumentation.org/packages/base/topics/NA>`_.
     """
     set_na = getattr(lib_base, "is_na<-")
     set_column = getattr(lib_base, "[[<-")
@@ -457,7 +454,7 @@ def ensure_py_output(func):
         if isinstance(result, ro.vectors.FloatVector):
             result = R2numpy(result)
 
-        # Check if result is an R ListVector
+        # Check if result is an R StrVector
         elif isinstance(result, ro.vectors.StrVector):
             result = list(result)
 
@@ -502,7 +499,7 @@ def _drop_rownames(result):
 
 def sanitize_polars_columns(result):
     """
-    Clean up polars columns using auxillary functions
+    Clean up polars columns using auxiliary functions
 
     Replaces ``.`` in column names with ``_`` except a leading ``.``, and drops any ``.rownames`` column.
 
@@ -520,7 +517,7 @@ def sanitize_polars_columns(result):
 
 
 def ensure_r_input(func):
-    """Decorator that converts function arguments that are Pyton types into corresponding R types. Currently this includes:
+    """Decorator that converts function arguments that are Python types into corresponding R types. Currently this includes:
 
     - polars DataFrames
     - python lists
@@ -560,7 +557,7 @@ def ensure_r_input(func):
 
 def con2R(arr):
     """
-    Convert human-readable contrasts into a form that R requires. Works like the `make.contrasts() <https://www.rdocumentation.org/packages/gmodels/versions/2.18.1/topics/make.contrasts>`_ function from the `gmodels <https://cran.r-project.org/web/packages/gmodels/index.html>`_ package, in that it will auto-solve for the remaining orthogonal k-1 contrasts if fewer than k-1 contrasts are specified.
+    Convert human-readable contrasts into a form that R requires. Works like the `make.contrasts() <https://www.rdocumentation.org/packages/gmodels/topics/make.contrasts>`_ function from the `gmodels <https://cran.r-project.org/web/packages/gmodels/index.html>`_ package, in that it will auto-solve for the remaining orthogonal k-1 contrasts if fewer than k-1 contrasts are specified.
 
     Args:
         arr (np.ndarray | list): 1d or 2d numpy array with each row reflecting a unique contrast and each column a factor level
@@ -607,10 +604,10 @@ def con2R(arr):
 
 def R2con(arr):
     """
-    Convert R-flavored contrast matrix to intepretable contrasts as would be specified by user. `Reference <https://goo.gl/E4Mms2>`_
+    Convert R-flavored contrast matrix to interpretable contrasts as would be specified by user. `Reference <https://rstudio-pubs-static.s3.amazonaws.com/65059_586f394d8eb84f84b1baaf56ffb6b47f.html>`_
 
     Args:
-        arr (np.ndarry): 2d contrast matrix output from R's contrasts() function.
+        arr (np.ndarray): 2d contrast matrix output from R's contrasts() function.
 
     Returns:
         np.ndarray: 2d array organized as contrasts X factor levels

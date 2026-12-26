@@ -42,7 +42,7 @@ lib_broom = importr("broom")
 
 @ensure_r_input
 def lm(*args, **kwargs):
-    """Fit a linear-model using `stats::lm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/lm>`_
+    """Fit a linear-model using `stats::lm <https://www.rdocumentation.org/packages/stats/topics/lm>`_
 
     Args:
         *args: passed to ``stats::lm()``: the model formula (str) and data (pl.DataFrame)
@@ -56,11 +56,11 @@ def lm(*args, **kwargs):
 
 @ensure_r_input
 def glm(*args, **kwargs):
-    """Fit a generalized linear model using `stats::glm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/glm>`_
+    """Fit a generalized linear model using `stats::glm <https://www.rdocumentation.org/packages/stats/topics/glm>`_
 
     Args:
         *args: passed to ``stats::glm()``: the model formula (str) and data (pl.DataFrame)
-        **kwargs: passed to ``stats::glm()``, e.g. ``family``, an R glm `family <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/family>`_ object
+        **kwargs: passed to ``stats::glm()``, e.g. ``family``, an R glm `family <https://www.rdocumentation.org/packages/stats/topics/family>`_ object
 
     Returns:
         model (R ListVector): R model object
@@ -72,7 +72,7 @@ def glm(*args, **kwargs):
 @ensure_r_input
 def anova(*args, **kwargs):
     """
-    ANOVA table of a model, or comparison of several models, from R's generic `stats::anova() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_, which dispatches to the model's method, e.g. ``anova.lm``, ``anova.glm``, lmerTest's ``anova.lmerModLmerTest`` or lme4's ``anova.merMod``. Prefer ``ts.joint_tests`` from `emmeans` for balanced Type III tests
+    ANOVA table of a model, or comparison of several models, from R's generic `stats::anova() <https://www.rdocumentation.org/packages/stats/topics/anova>`_, which dispatches to the model's method, e.g. ``anova.lm``, ``anova.glm``, lmerTest's ``anova.lmerModLmerTest`` or lme4's ``anova.merMod``. Prefer ``ts.joint_tests`` from `emmeans` for balanced Type III tests
 
     Args:
         *args: models to compare, passed to ``stats::anova()``
@@ -87,7 +87,7 @@ def anova(*args, **kwargs):
 @ensure_py_output
 @ensure_r_input
 def resid(r_model, *args, **kwargs):
-    """Extract model `residuals <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/residuals>`_
+    """Extract model `residuals <https://www.rdocumentation.org/packages/stats/topics/residuals>`_
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
@@ -103,7 +103,7 @@ def resid(r_model, *args, **kwargs):
 @ensure_r_input
 def model_matrix(r_model):
     """
-    Extract model `design matrix <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_
+    Extract model `design matrix <https://www.rdocumentation.org/packages/stats/topics/model.matrix>`_
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
@@ -124,7 +124,7 @@ def _matrix_to_polars(r_matrix):
 
 @ensure_r_input
 def design_matrix(formula, data, weights=None, subset=None):
-    """Design matrix of a model formula and data without fitting the model: R's `model.matrix() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_ of the fixed-effects part of the formula (`lme4::nobars() <https://www.rdocumentation.org/packages/lme4/topics/nobars>`_) over `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_ of all its variables (``lme4::subbars()``), so rows with missing values in any of them, grouping columns included, are dropped as fitting drops them.
+    """Design matrix of a model formula and data without fitting the model: R's `model.matrix() <https://www.rdocumentation.org/packages/stats/topics/model.matrix>`_ of the fixed-effects part of the formula (`lme4::nobars() <https://www.rdocumentation.org/packages/lme4/topics/reformulas_imports>`_) over `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_ of all its variables (``lme4::subbars()``), so rows with missing values in any of them, grouping columns included, are dropped as fitting drops them.
 
     Args:
         formula (str): model formula, random-effect terms allowed
@@ -159,7 +159,7 @@ def _r_design_matrix(formula, data, weights=None, subset=None):
 
 @ensure_r_input
 def design_terms(formula, data):
-    """The term each design-matrix column belongs to, from the ``assign`` attribute of R's `model.matrix() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_ and the term labels of `terms() <https://www.rdocumentation.org/packages/stats/topics/terms>`__, e.g. ``factor(cyl)6`` and ``factor(cyl)8`` to ``factor(cyl)``. Columns and formula are as in ``design_matrix()``.
+    """The term each design-matrix column belongs to, from the ``assign`` attribute of R's `model.matrix() <https://www.rdocumentation.org/packages/stats/topics/model.matrix>`_ and the term labels of `terms() <https://www.rdocumentation.org/packages/stats/topics/terms>`__, e.g. ``factor(cyl)6`` and ``factor(cyl)8`` to ``factor(cyl)``. Columns and formula are as in ``design_matrix()``.
 
     Args:
         formula (str): model formula, random-effect terms allowed
@@ -181,7 +181,7 @@ def design_terms(formula, data):
 
 @ensure_r_input
 def design_rows(formula, data, weights=None, subset=None):
-    """Rows of the data the design matrix of ``design_matrix()`` uses: the positions in ``data`` of the row names of R's `model.matrix() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_, which keeps every row except those with a missing value in a formula variable or weight.
+    """Rows of the data the design matrix of ``design_matrix()`` uses: the positions in ``data`` of the row names of R's `model.matrix() <https://www.rdocumentation.org/packages/stats/topics/model.matrix>`_, which keeps every row except those with a missing value in a formula variable or weight.
 
     Args:
         formula (str): model formula, random-effect terms allowed
@@ -232,7 +232,7 @@ def used_rows(r_model, data):
 
 
 def augmented_rows(r_model):
-    """Rows of the data that a model's fitted values and residuals describe: the row names of R's `fitted() <https://www.rdocumentation.org/packages/stats/topics/fitted.values>`_.
+    """Rows of the data that a model's fitted values and residuals describe: the row names of R's `fitted() <https://www.rdocumentation.org/packages/stats/topics/fitted>`_.
 
     These are the rows R used, as :func:`used_rows` gives. A model fitted with ``na.action = na.exclude`` also has the rows it dropped for missing values, where R returns NA.
 
@@ -268,7 +268,7 @@ def boot_lm(
     conf_level=0.95,
     conf_type="perc",
 ):
-    """Case-resampling bootstrap of an `lm` or `glm` model with `boot::boot <https://www.rdocumentation.org/packages/boot/topics/boot>`_, summarized with `boot::boot.ci <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_ and `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_. Resamples the rows R used in the fit, recovered with `insight::get_data <https://easystats.github.io/insight/reference/get_data.html>`_. Each resample is refit with the model's `terms() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/terms>`_, so formula transforms that depend on the data, such as ``scale(x)`` and ``poly(x, 2)``, keep the values they took on the original data, as in ``predict()``. Use R's ``set.seed()`` for reproducible results.
+    """Case-resampling bootstrap of an `lm` or `glm` model with `boot::boot <https://www.rdocumentation.org/packages/boot/topics/boot>`_, summarized with `boot::boot.ci <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_ and `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_. Resamples the rows R used in the fit, recovered with `insight::get_data <https://easystats.github.io/insight/reference/get_data.html>`_. Each resample is refit with the model's `terms() <https://www.rdocumentation.org/packages/stats/topics/terms>`_, so formula transforms that depend on the data, such as ``scale(x)`` and ``poly(x, 2)``, keep the values they took on the original data, as in ``predict()``. Use R's ``set.seed()`` for reproducible results.
 
     Args:
         r_model (R model | pymer4 model): `lm` or `glm` model
@@ -363,9 +363,9 @@ def boot_lm(
 def set_codings(r_data, codings):
     """Set contrast codings on columns of an R data.frame, as ``contrasts(d$g) <- contr.sum(levels(d$g))``.
 
-    Each column becomes a factor with `base::factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_
+    Each column becomes a factor with `base::factor() <https://www.rdocumentation.org/packages/base/topics/factor>`_
     unless it already is one, then gets its coding with
-    `stats::contrasts<- <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_.
+    `stats::contrasts<- <https://www.rdocumentation.org/packages/stats/topics/contrasts>`_.
     The coding is set on the column, so every term of a model that uses the
     column, random-effect terms included, uses it.
 
@@ -398,7 +398,7 @@ def set_codings(r_data, codings):
 
 @ensure_r_input
 def matrix_rank(X):
-    """Rank of a matrix from `base::qr() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/qr>`_.
+    """Rank of a matrix from `base::qr() <https://www.rdocumentation.org/packages/base/topics/qr>`_.
 
     Args:
         X (DataFrame | R matrix): the matrix
@@ -412,7 +412,7 @@ def matrix_rank(X):
 @ensure_py_output
 @ensure_r_input
 def p_adjust(p, method: str):
-    """Adjust p-values for multiple comparisons with `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/p.adjust>`_.
+    """Adjust p-values for multiple comparisons with `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/topics/p.adjust>`_.
 
     Args:
         p (list | ndarray): p-values of one set of comparisons

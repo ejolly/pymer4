@@ -284,7 +284,7 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
         levels (dict): each predictor's values in R's reference grid, from ``grid_levels()``
         factors (set): names of the predictors that are factors
         type (str): 'response' or 'link'; the same for models without a link
-        p_adjust (str): 'auto' for no adjustment, a method of `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/p.adjust>`_ (``P_ADJUST_METHODS``), or 'bonf', emmeans' name for 'bonferroni'
+        p_adjust (str): 'auto' for no adjustment, a method of `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/topics/p.adjust>`_ (``P_ADJUST_METHODS``), or 'bonf', emmeans' name for 'bonferroni'
         has_link (bool): whether the model is a ``glm`` or ``glmer``
 
     Returns:
@@ -439,6 +439,14 @@ def _read_term(node, formula, levels, factors) -> Term:
             return Term(name)
         case ast.Call(func=ast.Name(id=method), args=[ast.Name(id=name)], keywords=[]):
             _check_predictor(name, levels)
+            try:
+                _r_contrast_method(method)
+            except ValueError:
+                raise ValueError(
+                    f"emmeans has no contrast method named {method!r} in {formula!r}. "
+                    f"Name a predictor by its column, e.g. {name} for {ast.unparse(node)} "
+                    "in the model's formula"
+                ) from None
             if name not in factors:
                 raise ValueError(
                     f"{method}() compares the levels of a factor, but {name} is "

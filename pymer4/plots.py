@@ -345,7 +345,7 @@ def explore(
         factors (set, optional): numeric columns to treat as categories, e.g. ``cyl`` of ``factor(cyl)``
         interval_kws (dict, optional): style of the bands (``ax.fill_between``) or error bars (``ax.vlines``)
         ref_kws (dict, optional): style of the reference line
-        **kwargs: ``sns.FacetGrid`` arguments, or point and line styles
+        **kwargs: ``sns.FacetGrid`` arguments, or line styles (``ax.plot``) when ``x`` is drawn as a line and point styles (``ax.scatter``) otherwise
 
     Returns:
         FacetGrid: the plot
@@ -374,7 +374,11 @@ def explore(
         table = table.with_columns(pl.lit(label).alias("_label"))
     x_column = x or "_label"
     x_order = table[x_column].unique(maintain_order=True).to_list()
-    hue_order = table[hue].unique(maintain_order=True).to_list() if hue else [None]
+    hue_order = [None]
+    if hue:
+        hue_order = list(
+            kwargs.pop("hue_order", None) or table[hue].unique(maintain_order=True)
+        )
     # rows R could not estimate (missing estimate) are named in the title
     not_estimable = table.filter(pl.col(estimate).is_null())
     if len(not_estimable):

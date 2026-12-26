@@ -4,6 +4,7 @@ from .models import lm
 from .io import load_dataset
 
 installed_packages = importr("utils").installed_packages
+lib_base = importr("base")
 
 __all__ = ["Rhome", "check_rlibs", "check_modelfit", "test_install"]
 
@@ -40,7 +41,8 @@ def check_rlibs():
         "boot",
         "mediation",
     )
-    libs = [lib for lib in installed_packages() if isinstance(lib, str)]
+    # One row per package, named after it
+    libs = list(lib_base.rownames(installed_packages()))
     missing_libs = []
     for required_lib in required:
         if required_lib not in libs:

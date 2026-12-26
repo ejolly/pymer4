@@ -131,8 +131,9 @@ def simulate(
             shared by two levels joined in ``cross_levels`` or ``link_levels``; a list's
             length is neither 1 nor the level's size; ``create_level`` gets both or
             neither of ``n`` and ``labels``, or repeated labels; levels and variables
-            are mixed, or ``n`` is given with levels; a variable is named like a column
-            the level already has.
+            are mixed, or ``n`` is given with levels; a variable or a level's ID
+            column is named like a column the level already has; ``nest_level`` gets
+            a list of sizes whose length is not the number of parent rows.
         TypeError: a variable is not a distribution, expression, list, array or
             :func:`choice`.
 
@@ -177,7 +178,7 @@ def simulate(
                 frame = _cross(parents)
             else:
                 frame = _link(parents, level.n, rng)
-            frame = frame.with_columns(_ids(name, frame.height))
+            frame = _with_ids(frame, name)
             used.update(level.by)
         frame = _add_variables(frame, level.vars, rng)
         level_order = [lv for lv in levels if lv in frame.columns]
@@ -311,6 +312,15 @@ def _ids(name, count):
     return pl.Series(name, [str(i).zfill(width) for i in range(1, count + 1)])
 
 
+def _with_ids(frame, name):
+    """Add the ID column of a level built from earlier levels."""
+    if name in frame.columns:
+        raise ValueError(
+            f"the ID column of level '{name}' would replace an existing column"
+        )
+    return frame.with_columns(_ids(name, frame.height))
+
+
 def _create(name, level):
     if level.labels is not None:
         return pl.DataFrame({name: level.labels})
@@ -321,15 +331,16 @@ def _nest(parent, name, n):
     """Repeat each parent row n times (one n, one per row, or a parent column)."""
     if isinstance(n, Expr):
         counts = parent.select(n).to_series().to_numpy()
+    elif np.size(n) == 1:
+        counts = np.full(parent.height, np.ravel(n)[0])
     else:
-        counts = np.broadcast_to(np.asarray(n), parent.height)
+        counts = np.asarray(n)
     if len(counts) != parent.height:
         raise ValueError(
             f"nest_level '{name}': n has {len(counts)} sizes for {parent.height} parent rows"
         )
     rows = np.repeat(np.arange(parent.height), counts)
-    frame = parent.select(pl.all().gather(rows))
-    return frame.with_columns(_ids(name, frame.height))
+    return _with_ids(parent.select(pl.all().gather(rows)), name)
 
 
 def _check_no_shared_columns(name, parents):

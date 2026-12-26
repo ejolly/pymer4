@@ -1,14 +1,11 @@
 from .lm import lm
-from .base import enable_logging, requires_fit
+from .base import _ExponentiableMixin, enable_logging, requires_fit
 from polars import DataFrame
 from ..tidystats.stats import glm as glm_
 from ..tidystats.tables import summary_glm_table
-from ..tidystats.bridge import importr
-
-lib_stats = importr("stats")
 
 
-class glm(lm):
+class glm(_ExponentiableMixin, lm):
     """Generalized linear model, fit by maximum likelihood with R's `glm() <https://www.rdocumentation.org/packages/stats/topics/glm>`_.
 
     Args:
@@ -45,7 +42,7 @@ class glm(lm):
         seed=None,
         verbose=True,
     ):
-        """Fit a GLM using ``glm()`` in R.
+        """Fit a GLM using R's `stats::glm() <https://www.rdocumentation.org/packages/stats/topics/glm>`_.
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False
@@ -61,9 +58,12 @@ class glm(lm):
 
         Returns:
             glm | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
-        """
 
-        super().fit(
+        Raises:
+            ValueError: if ``conf_method`` is not one of the values above, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
+        """
+        return super().fit(
+            summary=summary,
             conf_method=conf_method,
             nboot=nboot,
             save_boots=save_boots,
@@ -74,16 +74,13 @@ class glm(lm):
             seed=seed,
             verbose=verbose,
         )
-        if summary:
-            return self.summary()
-        return self
 
     @requires_fit
     def summary(self, pretty=True, decimals=3, exponentiate=False):
         """A formatted summary table of ``.result_fit`` and the model's fit statistics, made with the ``great_tables`` package
 
         Args:
-            pretty (bool): return a ``great_tables`` table; otherwise print R's summary. Defaults to True
+            pretty (bool): return a ``great_tables`` table; otherwise print R's `summary.glm() <https://www.rdocumentation.org/packages/stats/topics/summary.glm>`_. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 3
             exponentiate (bool): show fixed effects exponentiated by `broom::tidy(exponentiate = TRUE) <https://broom.tidymodels.org/reference/tidy.glm.html>`_, e.g. odds ratios for logistic models, without the SE column, which R leaves on the link scale. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.fixed_effects(model, exponentiate=True)``
 
@@ -91,30 +88,9 @@ class glm(lm):
             GT | None: summary table if ``pretty=True``
 
         Raises:
-            ValueError: if ``exponentiate=True`` and ``pretty=False``, because R's ``summary()`` printout has no exponentiated form
+            ValueError: if the model is not fitted, or if ``exponentiate=True`` and ``pretty=False``, because R's ``summary()`` printout has no exponentiated form
         """
-        if exponentiate and not pretty:
-            raise ValueError(
-                "exponentiate applies to the summary table; use pretty=True"
-            )
-        if pretty:
-            return self._summary_func(
-                self, exponentiate=exponentiate, decimals=decimals
-            )
-        return super().summary(pretty=False)
-
-    @requires_fit
-    def plot_fit(self, exponentiate=False, **kwargs):
-        """Forest plot of ``.result_fit``: each term's estimate and confidence interval, with a line at 0 (``plots.fit()``).
-
-        Args:
-            exponentiate (bool): plot the estimates and intervals ``.summary(exponentiate=True)`` shows, e.g. odds ratios for logistic models, on a log axis with a line at 1. Defaults to False
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
-
-        Returns:
-            FacetGrid: the plot
-        """
-        return self._plot_fit_exponentiable(exponentiate, **kwargs)
+        return self._summary_exponentiable(pretty, decimals, exponentiate)
 
     def predict(self, data: DataFrame, type="response", **kwargs):
         """Make predictions from the model with R's `stats::predict.glm() <https://www.rdocumentation.org/packages/stats/topics/predict.glm>`_.
@@ -126,6 +102,10 @@ class glm(lm):
 
         Returns:
             ndarray | DataFrame: predicted values; with ``se_fit=True``, a table of R's ``as.data.frame()`` of the result, with columns ``fit``, ``se_fit`` and ``residual_scale``
+
+        Raises:
+            TypeError: if ``type_predict`` is passed instead of ``type``
+            ValueError: if the model is not fitted
         """
         if "type_predict" in kwargs:
             # R would ignore it without an error and predict on the response scale

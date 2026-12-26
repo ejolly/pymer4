@@ -21,7 +21,7 @@ _averages_on_link_scale = ro.r(
 
 
 def _with_used_columns(r_model):
-    """The model with only its formula's columns as its data, set with `marginaleffects::set_modeldata() <https://marginaleffects.com/man/r/set_modeldata.html>`_. marginaleffects refuses data with columns named like those of its results, e.g. ``group``, even if the model does not use them."""
+    """The model with only its formula's columns as its data, set with `marginaleffects::set_modeldata() <https://www.rdocumentation.org/packages/marginaleffects/topics/get_modeldata>`_. marginaleffects refuses data with columns named like those of its results, e.g. ``group``, even if the model does not use them."""
     data = lib_marginaleffects.get_modeldata(r_model)
     # terms() replaces the . in y ~ . with the columns it stands for
     formula = lib_stats.terms(lib_stats.formula(r_model), data=data)

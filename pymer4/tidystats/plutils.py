@@ -56,7 +56,7 @@ def join_on_common_cols(df1, df2):
 
 
 def _r_factor(df, column):
-    """A column as R's `base::factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_ makes it, as a polars Enum.
+    """A column as R's `base::factor() <https://www.rdocumentation.org/packages/base/topics/factor>`_ makes it, as a polars Enum.
 
     R chooses the levels and their labels, e.g. ``"2"`` for the float 2.0 and ``"TRUE"`` for True.
     """
@@ -78,7 +78,7 @@ def make_factors(
 
     Args:
         df (DataFrame): The DataFrame to convert
-        factors_and_levels (str | dict | list): The column(s) to convert to factors, or a dict of each column and its levels. Columns given without levels get the levels R's `base::factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_ gives them: numbers in numeric order, text in R's locale order
+        factors_and_levels (str | dict | list): The column(s) to convert to factors, or a dict of each column and its levels. Columns given without levels get the levels R's `base::factor() <https://www.rdocumentation.org/packages/base/topics/factor>`_ gives them: numbers in numeric order, text in R's locale order
         return_factor_dict (bool, optional): Whether to return the factor dictionary. Defaults to False.
 
     Returns:
@@ -107,7 +107,7 @@ def make_factors(
 
 @pl.api.register_expr_namespace("random")
 class RandomExpr:
-    """Polars expression namespace for random number generation accessilble as ``.random.*`` as part of a polars expression.
+    """Polars expression namespace for random number generation accessible as ``.random.*`` as part of a polars expression.
 
     Examples:
         >>> import polars as pl

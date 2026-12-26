@@ -9,7 +9,7 @@ lib_tibble = importr("tibble")
 @ensure_py_output
 @ensure_r_input
 def as_tibble(*args, **kwargs):
-    """Coerce input to a `tibble <https://www.rdocumentation.org/packages/tibble/versions/3.2.1/topics/as_tibble>`_
+    """Coerce input to a `tibble <https://www.rdocumentation.org/packages/tibble/topics/as_tibble>`_
 
     Args:
         *args: passed to ``tibble::as_tibble()``, e.g. a DataFrame to coerce

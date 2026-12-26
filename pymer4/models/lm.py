@@ -86,7 +86,7 @@ class lm(model):
         seed=None,
         verbose=True,
     ):
-        """Fit a model using ``lm()`` in R.
+        """Fit a model using R's `stats::lm() <https://www.rdocumentation.org/packages/stats/topics/lm>`_.
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False.
@@ -103,12 +103,15 @@ class lm(model):
         Returns:
             lm | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
 
+        Raises:
+            ValueError: if ``conf_method`` is not one of the values above, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
+
         Examples:
             >>> lm("mpg ~ cyl", data).set_factors("cyl").fit().params
         """
         if conf_method not in self._conf_methods:
             raise ValueError(
-                f"conf_method must be one of {self._conf_methods}, not '{conf_method}'"
+                f"conf_method must be one of {self._conf_methods} for {type(self).__name__} models, not {conf_method!r}"
             )
         super().fit(
             conf_method=conf_method,

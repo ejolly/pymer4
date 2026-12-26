@@ -65,7 +65,7 @@ class RConsole:
         self._r_console_call_start = len(self.r_console)
 
     def _r_console_handler(self, msg):
-        """Handle console messages from R.
+        """Add a piece of R's console output or a warning to ``r_console``; rpy2 calls this for both.
 
         Args:
             msg (str): Message from R console
@@ -84,25 +84,6 @@ class RConsole:
         call_start = getattr(self, "_r_console_call_start", 0)
         if last.endswith("\n") and last in self.r_console[call_start:-1]:
             self.r_console.pop()
-
-    def _r_warnerror_handler(self, msg):
-        """Handle warning and error messages from R, printing them in addition to saving.
-
-        Args:
-            msg (str): Warning or error message from R
-        """
-        if msg and msg not in self.r_console:
-            self.r_console.append(msg)
-            print(msg)
-
-    def _r_print_handler(self, msg):
-        """Handle print messages from R, saving them without printing.
-
-        Args:
-            msg (str): Print message from R
-        """
-        if msg and msg not in self.r_console:
-            self.r_console.append(msg)
 
     def show_logs(self):
         """Show any captured messages and warnings from R.

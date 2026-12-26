@@ -32,7 +32,7 @@ lib_base = importr("base")
 
 @ensure_r_input
 def lmer(*args, **kwargs):
-    """Fit a linear-mixed-model using `lmer <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/lmer>`_ and get inferential stats using `lmerTest <https://www.rdocumentation.org/packages/lmerTest/versions/3.1-3/topics/lmerTest-package>`_
+    """Fit a linear-mixed-model using `lmer <https://www.rdocumentation.org/packages/lme4/topics/lmer>`_ and get inferential stats using `lmerTest <https://www.rdocumentation.org/packages/lmerTest/topics/lmerTest-package>`_
 
     Args:
         *args: passed to ``lmerTest::lmer()``: the model formula (str) and data (pl.DataFrame)
@@ -46,11 +46,11 @@ def lmer(*args, **kwargs):
 
 @ensure_r_input
 def glmer(*args, **kwargs):
-    """Fit a generalized linear-mixed-model using `glmer <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/glmer>`_
+    """Fit a generalized linear-mixed-model using `glmer <https://www.rdocumentation.org/packages/lme4/topics/glmer>`_
 
     Args:
         *args: passed to ``lme4::glmer()``: the model formula (str) and data (pl.DataFrame)
-        **kwargs: passed to ``lme4::glmer()``, e.g. ``family``, an R glm `family <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/family>`_ object
+        **kwargs: passed to ``lme4::glmer()``, e.g. ``family``, an R glm `family <https://www.rdocumentation.org/packages/stats/topics/family>`_ object
 
     Returns:
         model (R RS4): R model object
@@ -61,7 +61,7 @@ def glmer(*args, **kwargs):
 @ensure_py_output
 @ensure_r_input
 def fixef(r_model, *args, **kwargs) -> ndarray:
-    """Extract model fixed-effects using `fixef <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/fixef>`_
+    """Extract model fixed-effects using `fixef <https://www.rdocumentation.org/packages/lme4/topics/fixef>`_
 
     Args:
         r_model (R model | pymer4 model): `lmer` or `glmer` model
@@ -77,7 +77,7 @@ def fixef(r_model, *args, **kwargs) -> ndarray:
 @ensure_py_output
 @ensure_r_input
 def ranef(r_model, *args, **kwargs):
-    """Extract model random-effects/conditional-modes using `ranef <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/ranef>`_
+    """Extract model random-effects/conditional-modes using `ranef <https://www.rdocumentation.org/packages/lme4/topics/ranef>`_
 
     Args:
         r_model (R model | pymer4 model): `lmer` or `glmer` model
@@ -131,7 +131,7 @@ def bootMer(
     save_boots=True,
     **kwargs,
 ):
-    """Bootstrap model parameters using `bootMer <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/bootMer>`_, summarized with `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_. Each replicate returns the fixed effects from ``fixef()`` and the random-effect SDs and correlations from ``broom.mixed::tidy(effects = "ran_pars")``.
+    """Bootstrap model parameters using `bootMer <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, summarized with `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_. Each replicate returns the fixed effects from ``fixef()`` and the random-effect SDs and correlations from ``broom.mixed::tidy(effects = "ran_pars")``.
 
     Args:
         r_model (R model | pymer4 model): `lmer` or `glmer` model
@@ -272,7 +272,7 @@ def is_singular(r_model):
 
 @ensure_r_input
 def ngrps(r_model):
-    """Number of levels of each grouping factor in the rows a mixed model used, from `lme4::ngrps() <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/ngrps>`_.
+    """Number of levels of each grouping factor in the rows a mixed model used, from `lme4::ngrps() <https://www.rdocumentation.org/packages/lme4/topics/ngrps>`_.
 
     Args:
         r_model (R model | pymer4 model): `lmer` or `glmer` model
@@ -285,7 +285,7 @@ def ngrps(r_model):
 
 
 def findbars(formula):
-    """Whether a formula has random-effect terms, from `reformulas::findbars() <https://www.rdocumentation.org/packages/reformulas/topics/findbars>`_.
+    """Whether a formula has random-effect terms, from `reformulas::findbars() <https://search.r-project.org/CRAN/refmans/reformulas/html/formfuns.html>`_.
 
     Args:
         formula (str): model formula
@@ -297,7 +297,7 @@ def findbars(formula):
 
 
 def formula_variables(formula):
-    """The variables a model formula names, from `all.vars() <https://www.rdocumentation.org/packages/base/topics/allnames>`_.
+    """The variables a model formula names, from `all.vars() <https://www.rdocumentation.org/packages/base/topics/all.names>`_.
 
     The response is read from the left-hand side with `update(formula, . ~ 1) <https://www.rdocumentation.org/packages/stats/topics/update.formula>`_, and the fixed-effect variables after `reformulas::nobars() <https://www.rdocumentation.org/packages/reformulas/topics/nobars>`_ removes the random-effect terms.
 
@@ -320,8 +320,8 @@ def formula_variables(formula):
 
 @ensure_r_input
 def varcorr(r_model):
-    """Variance components as a table: `as.data.frame(lme4::VarCorr()) <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/VarCorr>`_,
-    with each row's grouping factor from `lme4::getME(model, "cnms") <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/getME>`_.
+    """Variance components as a table: `as.data.frame(lme4::VarCorr()) <https://www.rdocumentation.org/packages/lme4/topics/VarCorr>`_,
+    with each row's grouping factor from `lme4::getME(model, "cnms") <https://www.rdocumentation.org/packages/lme4/topics/getME>`_.
 
     Args:
         r_model (R model | pymer4 model): `lmer` or `glmer` model

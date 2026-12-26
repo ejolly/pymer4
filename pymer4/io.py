@@ -10,6 +10,11 @@ from importlib import resources
 base = importr("base")
 
 
+def _rds_path(filepath):
+    """The .rds file next to a .joblib file: ``m.joblib`` becomes ``m.rds``"""
+    return filepath.removesuffix(".joblib") + ".rds"
+
+
 def save_model(model, filepath, **kwargs):
     """
     Function for saving pymer4 models. All models are saved using joblib.dump files so
@@ -22,7 +27,7 @@ def save_model(model, filepath, **kwargs):
         kwargs: optional keyword arguments to joblib.dump
 
     Raises:
-        IOError: if filepath does not end with .joblib
+        IOError: if filepath does not end with .joblib, or a file was not written
         ValueError: if the model has not been fit; nothing is written
     """
 
@@ -32,15 +37,17 @@ def save_model(model, filepath, **kwargs):
     if model.r_model is None:
         raise ValueError("You must .fit() the model before calling save_model()")
 
-    rds_file = filepath.replace(".joblib", ".rds")
+    rds_file = _rds_path(filepath)
 
     # Save the python object
     dump(model, filepath, **kwargs)
-    assert os.path.exists(filepath)
+    if not os.path.exists(filepath):
+        raise IOError(f"{filepath} was not written")
 
     # Now deal with model object in R if needed
     base.saveRDS(model.r_model, rds_file)
-    assert os.path.exists(rds_file)
+    if not os.path.exists(rds_file):
+        raise IOError(f"{rds_file} was not written")
 
 
 def load_model(filepath):
@@ -63,7 +70,7 @@ def load_model(filepath):
     if not filepath.endswith(".joblib"):
         raise IOError("filepath must end with .joblib")
 
-    rds_file = filepath.replace(".joblib", ".rds")
+    rds_file = _rds_path(filepath)
 
     # Load python object
     model = load(filepath)

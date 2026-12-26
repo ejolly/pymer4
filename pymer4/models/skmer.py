@@ -21,7 +21,7 @@ class skmer(RegressorMixin, BaseEstimator):
     ``factor(g)``, ``offset(o)``, ...).
 
     **Columns of X.** ``X`` holds the variables of the formula's right-hand side, as
-    `all.vars() <https://www.rdocumentation.org/packages/base/topics/allnames>`_ lists them:
+    `all.vars() <https://www.rdocumentation.org/packages/base/topics/all.names>`_ lists them:
     each variable once, in the order it first appears in the formula, grouping variables
     included. For ``"y ~ x * z + (x | g)"`` they are ``x``, ``z`` and ``g``, and for
     ``"y ~ center(x) + (1 | a/b)"`` they are ``x``, ``a`` and ``b``. A polars or pandas
@@ -41,7 +41,7 @@ class skmer(RegressorMixin, BaseEstimator):
 
     Args:
         formula (str): R model formula, e.g. ``"y ~ x1 + x2"`` or ``"y ~ x + (x | g)"``
-        model_class (str, optional): ``"lm"``, ``"glm"``, ``"lmer"``, ``"glmer"`` or ``"auto"``. ``"auto"`` picks a mixed model (``lmer``, ``glmer``) when the formula has random-effect terms, found with `reformulas::findbars() <https://www.rdocumentation.org/packages/reformulas/topics/findbars>`_, and a generalized model (``glm``, ``glmer``) when ``family`` is given. The class is picked by each ``.fit()``, so ``set_params()`` and grid searches can change it. A named class must agree with the formula and ``family``: ``.fit()`` raises a ``ValueError`` for ``lm`` or ``glm`` with random-effect terms, ``lmer`` or ``glmer`` without them, and ``lm`` or ``lmer`` with a ``family`` or ``link``. Defaults to "auto"
+        model_class (str, optional): ``"lm"``, ``"glm"``, ``"lmer"``, ``"glmer"`` or ``"auto"``. ``"auto"`` picks a mixed model (``lmer``, ``glmer``) when the formula has random-effect terms, found with `reformulas::findbars() <https://search.r-project.org/CRAN/refmans/reformulas/html/formfuns.html>`_, and a generalized model (``glm``, ``glmer``) when ``family`` is given. The class is picked by each ``.fit()``, so ``set_params()`` and grid searches can change it. A named class must agree with the formula and ``family``: ``.fit()`` raises a ``ValueError`` for ``lm`` or ``glm`` with random-effect terms, ``lmer`` or ``glmer`` without them, and ``lm`` or ``lmer`` with a ``family`` or ``link``. Defaults to "auto"
         family (str, optional): distribution family for ``glm`` and ``glmer``, e.g. ``"binomial"``. Defaults to None
         link (str, optional): link function for ``glm`` and ``glmer``; None uses the family's default. Defaults to None
         verbose (bool, optional): whether ``.fit()`` prints R's messages and warnings from fitting, e.g. convergence warnings. Defaults to True

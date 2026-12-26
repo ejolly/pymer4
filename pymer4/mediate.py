@@ -2,7 +2,6 @@
 Mediation analysis with R's ``mediation`` package.
 """
 
-from .models import glmer, lmer
 from .models.rconsole import print_r_output
 from .tidystats import mediation as ts_mediation
 from .tidystats.base import set_seed
@@ -81,9 +80,7 @@ def mediate(
     # to the outcome model's log and are printed if verbose
     with print_r_output(model_y, verbose=verbose):
         if boot == "auto":
-            boot = not any(
-                isinstance(model, (lmer, glmer)) for model in (model_m, model_y)
-            )
+            boot = not (model_m._is_mixed or model_y._is_mixed)
             if not boot:
                 model_y.r_console.append(QUASI_BAYES_NOTE)
 

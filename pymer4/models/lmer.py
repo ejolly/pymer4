@@ -17,11 +17,6 @@ from polars import DataFrame, Float64, col, concat, lit
 from rpy2.rinterface_lib.embedded import RRuntimeError
 from rpy2.robjects import NULL, NA_Real
 
-# conf_method values for each model type: broom.mixed's intervals, plus "boot",
-# which pymer4 implements itself using lme4::bootMer()
-LMM_CONF_METHODS = ("satterthwaite", "profile", "wald", "boot")
-GLMM_CONF_METHODS = ("wald", "profile", "boot")
-
 
 class lmer(model):
     """Linear mixed model, fit with `lme4::lmer() <https://www.rdocumentation.org/packages/lme4/topics/lmer>`_ and tested with ``lmerTest``'s Satterthwaite degrees of freedom.
@@ -38,6 +33,9 @@ class lmer(model):
     """
 
     _is_mixed = True
+
+    # broom.mixed's intervals, plus "boot", which pymer4 implements with lme4::bootMer()
+    _conf_methods = ("satterthwaite", "profile", "wald", "boot")
 
     # Dotted names: these travel through R's ``...``, where rpy2 does not translate ``_``
     _emmeans_options = {"lmer.df": "satterthwaite", "lmerTest.limit": float("inf")}
@@ -89,16 +87,32 @@ class lmer(model):
 
         lme4 accepts a plain list of control options for ``lmer()`` but not ``glmer()``, so build it with ``lmerControl()`` or ``glmerControl()`` for both.
         """
-        # Models saved before 0.9.3 have no _init_kwargs; super() raises for them
-        control = getattr(self, "_init_kwargs", {}).get("control")
+        # Raise for models saved before 0.10.0, some of which have no _init_kwargs
+        self._check_version()
+        control = self._init_kwargs.get("control")
         if isinstance(control, dict):
             make_control = lmer_control if self.family is None else glmer_control
             self._init_kwargs["control"] = make_control(**control)
         super()._initialize()
 
     def _handle_rfx(self):
-        """Sets `.ranef_var` using ``broom.mixed::tidy()`` and ``lme4::ranef()`` and ``lme4::coef()`` to get random effects and BLUPs."""
+        """Set ``.ranef_var`` (``_random_effect_spreads()``), ``.ranef`` from ``lme4::ranef()`` and ``.varying_params`` from ``coef()``; with several grouping factors the last two are dicts keyed by grouping factor."""
+        self.ranef_var = self._random_effect_spreads()
+        self.ranef = ranef(self.r_model)
+        self.varying_params = coef(self.r_model)
 
+        # Ensure multiple rfx are returned as a dict
+        if isinstance(self.varying_params, list):
+            _, random_names = get_param_names(self.r_model)
+            self.varying_params = dict(zip(random_names.keys(), self.varying_params))
+            self.ranef = dict(zip(random_names.keys(), self.ranef))
+
+    def _random_effect_spreads(self):
+        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy(effects = "ran_pars")``, with R's intervals where it gives them.
+
+        Returns:
+            DataFrame: one row per parameter, columns ``group``, ``term``, ``estimate``, and ``conf_low`` and ``conf_high`` unless R left them all empty
+        """
         # GLMMs that estimate a dispersion parameter (e.g. Gamma) need special
         # handling: lme4 >= 2.0 leaves their residual SD out of VarCorr(), which makes
         # broom.mixed <= 0.2.9.7 drop it, and error or duplicate rows when
@@ -109,7 +123,7 @@ class lmer(model):
         has_cis = not has_dispersion
         n_messages = len(self.r_console)
         try:
-            self.ranef_var = tidy(
+            spreads = tidy(
                 self.r_model,
                 effects="ran_pars",
                 conf_int=has_cis,
@@ -120,17 +134,17 @@ class lmer(model):
             # fewer parameters than rows in its table
             has_cis = False
             n_with_error = len(self.r_console)
-            self.ranef_var = tidy(self.r_model, effects="ran_pars")
+            spreads = tidy(self.r_model, effects="ran_pars")
             self.r_console[n_messages:n_with_error] = [
                 "pymer4: broom.mixed cannot calculate confidence intervals for these "
                 "random effects; only .fit(conf_method='boot') gives them\n"
             ]
-        self.ranef_var = self.ranef_var.drop("effect", strict=False)
+        spreads = spreads.drop("effect", strict=False)
         if not has_cis:
-            self.ranef_var = self.ranef_var.with_columns(
+            spreads = spreads.with_columns(
                 conf_low=lit(None, Float64), conf_high=lit(None, Float64)
             )
-        if has_dispersion and "Residual" not in self.ranef_var["group"].to_list():
+        if has_dispersion and "Residual" not in spreads["group"].to_list():
             residual = DataFrame(
                 {
                     "group": ["Residual"],
@@ -139,21 +153,14 @@ class lmer(model):
                     "conf_low": [None],
                     "conf_high": [None],
                 },
-                schema=self.ranef_var.schema,
+                schema=spreads.schema,
             )
-            self.ranef_var = concat([self.ranef_var, residual])
+            spreads = concat([spreads, residual])
         # Leave out interval columns R left empty, as after a default fit
         intervals = ["conf_low", "conf_high"]
-        if all(self.ranef_var[name].is_null().all() for name in intervals):
-            self.ranef_var = self.ranef_var.drop(intervals)
-        self.ranef = ranef(self.r_model)
-        self.varying_params = coef(self.r_model)
-
-        # Ensure multiple rfx are returned as a dict
-        if isinstance(self.varying_params, list):
-            fixed_names, random_names = get_param_names(self.r_model)
-            self.varying_params = dict(zip(random_names.keys(), self.varying_params))
-            self.ranef = dict(zip(random_names.keys(), self.ranef))
+        if all(spreads[name].is_null().all() for name in intervals):
+            spreads = spreads.drop(intervals)
+        return spreads
 
     def _bootstrap(
         self,
@@ -188,20 +195,17 @@ class lmer(model):
         )
         self.result_boots_summary = cis
 
-        # Fixed CIs
-        fixed_names = self.params["term"].to_list()
-        fixed_lower = (
-            cis.filter(col("term").is_in(fixed_names)).select("conf_low").to_series()
-        )
-        fixed_upper = (
-            cis.filter(col("term").is_in(fixed_names)).select("conf_high").to_series()
+        # Fixed effects: match bootstrap rows to .result_fit by term
+        fixed_names = self.result_fit["term"].to_list()
+        fixed_cis = self.result_fit.select("term").join(
+            cis, on="term", how="left", maintain_order="left"
         )
         self.result_fit = self.result_fit.with_columns(
-            conf_low=fixed_lower,
-            conf_high=fixed_upper,
+            conf_low=fixed_cis["conf_low"], conf_high=fixed_cis["conf_high"]
         )
 
-        # Drop fixed-effect rows and split out term col to term and group cols
+        # Random effects: bootMer() names them "term___group", e.g.
+        # "sd__(Intercept)___Subject"; match them to .ranef_var by both
         ranef_cis = (
             cis.filter(~col("term").is_in(fixed_names))
             .with_columns(
@@ -214,7 +218,7 @@ class lmer(model):
         )
         self.ranef_var = self.ranef_var.drop(
             "conf_low", "conf_high", strict=False
-        ).join(ranef_cis, on=["term", "group"])
+        ).join(ranef_cis, on=["term", "group"], maintain_order="left")
 
         if save_boots:
             self.result_boots = boots
@@ -235,7 +239,7 @@ class lmer(model):
         verbose=True,
         **kwargs,
     ):
-        """Fit a linear mixed effects model using ``lmer()`` in R with Satterthwaite degrees of freedom and p-values calculated using ``lmerTest``.
+        """Fit a linear mixed effects model using R's `lme4::lmer() <https://www.rdocumentation.org/packages/lme4/topics/lmer>`_, with Satterthwaite degrees of freedom and p-values calculated using ``lmerTest``.
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False
@@ -262,7 +266,7 @@ class lmer(model):
 
         Raises:
             TypeError: if ``control`` or another unknown argument is passed; set ``control`` when creating the model
-            ValueError: if ``conf_method`` is not supported for this model type
+            ValueError: if ``conf_method`` is not supported for this model type, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
         """
 
         if "control" in kwargs:
@@ -274,30 +278,23 @@ class lmer(model):
                 f"fit() got an unexpected keyword argument {next(iter(kwargs))!r}"
             )
 
-        valid_conf_methods = (
-            LMM_CONF_METHODS if self.family is None else GLMM_CONF_METHODS
-        )
-        if conf_method not in valid_conf_methods:
+        if conf_method not in self._conf_methods:
             raise ValueError(
-                f"conf_method must be one of {valid_conf_methods} for {type(self).__name__} models, not {conf_method!r}"
+                f"conf_method must be one of {self._conf_methods} for {type(self).__name__} models, not {conf_method!r}"
             )
 
-        # Fixed effects from broom.mixed; a bootstrap fit replaces their intervals below
-        if conf_method == "boot":
-            if self.family is None:
-                default_conf_method = "satterthwaite"
-            else:
-                default_conf_method = "wald"
+        # Fixed effects from broom.mixed. With "boot" they get broom.mixed's
+        # default intervals (Satterthwaite for lmer, Wald for glmer), which the
+        # bootstrap below replaces
         super().fit(
-            conf_method=conf_method if conf_method != "boot" else default_conf_method,
+            conf_method=conf_method,
+            nboot=nboot,
+            save_boots=save_boots,
             conf_level=conf_level,
             verbose=verbose,
         )
         self.fitted = False  # until the steps below finish
 
-        # Store the conf_method in the fit_kwargs since we overwrite it in the super call
-        self._fit_kwargs["conf_method"] = conf_method
-        self._fit_kwargs["nboot"] = nboot
         bootMer_kwargs = bootMer_kwargs or {}
         self._fit_kwargs["boot_type"] = bootMer_kwargs.get("type", "parametric")
 
@@ -369,6 +366,9 @@ class lmer(model):
 
         Returns:
             ndarray | DataFrame: predicted values; with ``se_fit=True``, a table of R's ``as.data.frame()`` of the result, with columns ``fit`` and ``se_fit``
+
+        Raises:
+            ValueError: if the model is not fitted
         """
         kwargs.setdefault("re_form", NULL if use_rfx else NA_Real)
         return super().predict(data, **kwargs)
@@ -384,6 +384,9 @@ class lmer(model):
 
         Returns:
             DataFrame: one column per simulation and one row per row R fitted, or per row of ``newdata``
+
+        Raises:
+            ValueError: if the model is not fitted
         """
         kwargs.setdefault("re_form", NULL if use_rfx else NA_Real)
         return super().simulate(nsim, **kwargs)
@@ -400,7 +403,7 @@ class lmer(model):
             FacetGrid: the plot
 
         Raises:
-            ValueError: if ``which`` is not ``"offsets"`` or ``"params"``
+            ValueError: if ``which`` is not ``"offsets"`` or ``"params"``, or if the model is not fitted
         """
         if which not in ("offsets", "params"):
             raise ValueError(f"which must be 'offsets' or 'params', not {which!r}")

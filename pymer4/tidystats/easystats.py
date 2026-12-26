@@ -96,9 +96,6 @@ def bootstrap_params(
     return out
 
 
-# TODO:
-# 1) Join .result_fit_stats with performance.model_performance
-# 2) Rename: result_fit_stats to result_performance
 @ensure_py_output
 @ensure_r_input
 def check_collinearity(r_model, **kwargs):

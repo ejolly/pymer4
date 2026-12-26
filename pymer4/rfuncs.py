@@ -42,18 +42,21 @@ def make_rfunc(r_code):
 
     Example:
 
+        >>> from pymer4 import load_dataset
+        >>> from pymer4.models import lm
+        >>> from pymer4.rfuncs import make_rfunc
         >>> # Make a function that returns the coefficients of a model
-        >>> coef = make_rfunc(\"""
-        >>> function(model) {
-        >>> output <- coef(model)
-        >>> return(output)
-        >>> }
-        >>> \""")
-        >>>
+        >>> coefficients = make_rfunc('''
+        ... function(model) {
+        ...     coef(model)
+        ... }
+        ... ''')
         >>> # Use the function by passing in a model's .r_model attribute
-        >>> ols = lm(mpg ~ hp + wt, data=mtcars)
+        >>> ols = lm("mpg ~ hp + wt", data=load_dataset("mtcars"))
         >>> ols.fit()
-        >>> coefs = coef(ols.r_model)
+        pymer4.models.lm(fitted=True, formula=mpg ~ hp + wt)
+        >>> list(coefficients(ols.r_model).names)
+        ['(Intercept)', 'hp', 'wt']
     """
 
     func = ro.r(r_code)
