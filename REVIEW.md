@@ -380,6 +380,7 @@ Status (2026-12-25): fixed; `pixi run tests-all` passes with 423 tests, lint is 
 - Fixed (`6cc22e7`): `None` among numbers in a list reaches R as `NA`; `plot_explore()` rejects a keyword before R runs.
 - Fixed (decided): `explore()` formulas take columns and levels named after Python keywords (`class`), with `"mem"` and `"ame"`; `fit(conf_method="profile", profile_varying=True)` gives the random-effect standard deviations and correlations profile intervals, as `confint(method = "profile")` does, at R's cost (0.4 s to 9.2 s on the sleep model).
 - Fixed: `explore("factor(cyl)[4 - 6]")` raises an error that names the column to use, `cyl[4 - 6]`.
+- Fixed (decided): `fit(profile_varying=True)` raises unless `conf_method="profile"`.
 - `test_load_old_style_state` is written; `test_subset_numbers_raise` and `test_data_subset_length_raises` are not (Eshin).
 
 ## Checked and sound

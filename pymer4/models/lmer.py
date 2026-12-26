@@ -306,7 +306,7 @@ class lmer(model):
 
         Raises:
             TypeError: if ``control`` or another unknown argument is passed; set ``control`` when creating the model
-            ValueError: if ``conf_method`` is not supported for this model type, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
+            ValueError: if ``conf_method`` is not supported for this model type, if ``profile_varying=True`` is given without ``conf_method="profile"``, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
         """
 
         if "control" in kwargs:
@@ -321,6 +321,11 @@ class lmer(model):
         if conf_method not in self._conf_methods:
             raise ValueError(
                 f"conf_method must be one of {self._conf_methods} for {type(self).__name__} models, not {conf_method!r}"
+            )
+
+        if profile_varying and conf_method != "profile":
+            raise ValueError(
+                f'profile_varying=True needs conf_method="profile", not {conf_method!r}'
             )
 
         # Fixed effects from broom.mixed. With "boot" they get broom.mixed's

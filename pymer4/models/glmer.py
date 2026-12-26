@@ -87,7 +87,7 @@ class glmer(_ExponentiableMixin, lmer):
 
         Raises:
             TypeError: if ``control`` or another unknown argument is passed; set ``control`` when creating the model
-            ValueError: if ``conf_method`` is not one of the values above, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
+            ValueError: if ``conf_method`` is not one of the values above, if ``profile_varying=True`` is given without ``conf_method="profile"``, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
         """
         return super().fit(
             summary=summary,
