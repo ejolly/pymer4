@@ -46,13 +46,15 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 
 | Method | Draws |
 |---|---|
-| `.plot_fit()` | estimates and intervals; `exponentiate=True` for odds ratios on a log axis |
+| `.plot_fit()` | estimates and intervals; `exponentiate=True` for odds ratios on a log axis, with the axis named as R's `parameters` names them, e.g. "Odds Ratio" or "IRR" |
 | `.plot_resid()` | R's residual plots: `plot.lm()` for `lm` and `glm`, lme4's for `lmer` and `glmer` |
 | `.plot_explore()` | a `.explore()` formula, or the last `.explore()`, `.emmeans()` or `.emtrends()` table |
 | `.plot_varying()` | each group's offsets with intervals, or with `which="params"` its coefficients |
 | `.plot_vif()` | VIFs beside the correlations between design-matrix columns; correlations only for a one-term model |
 | `.plot_design()` | the design matrix, each column scaled by its largest absolute value, with term brackets, factor codings and `.data` row numbers |
 | `.plot_boots()` | histograms of the bootstrap draws, one panel per statistic |
+
+`.plot_explore()` passes `how`, `type`, `p_adjust` and `weights` to `.explore()` with a formula, and raises an error if they are set without one. Point styles go in `scatter_kws` (`ax.scatter`), line styles in `line_kws` (`ax.plot`), and other keyword arguments to `sns.FacetGrid`, e.g. `hue_order`, which orders the points.
 
 `seaborn` is a new required dependency (`seaborn-base` and `matplotlib-base` from conda-forge).
 
@@ -61,7 +63,7 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - formulas with matrix-valued terms such as `scale(x)`, `poly(x, 2)`, and `splines::ns(x, 2)` fit
 - `center()`, `standardize()`, `normalize()` and `rescale()` from R's [`datawizard`](https://easystats.github.io/datawizard/reference/index.html) work in formulas, e.g. `lmer("y ~ center(x) + (center(x) | g)", data=data)`. `.predict()` and the other methods take raw values, and R applies the training data's mean, SD or range
 - calls in a formula belong to R: `factor()`, `C()`, `relevel()`, `scale()` and any other call reach R as written and change only the term they are in. See the [factors & codings tutorial](../tutorials/06_factors_contrasts.ipynb)
-- `.design_matrix` is available before `.fit()`: R's `model.matrix()` of the formula and data, with the levels and codings set by `.set_factors()` and `.set_contrasts()`. `tidystats.design_matrix(formula, data)` does the same for any formula
+- `.design_matrix` is available before `.fit()`: R's `model.matrix()` of the formula and data, with the levels and codings set by `.set_factors()` and `.set_contrasts()`. `tidystats.design_matrix(formula, data)` does the same for any formula. Both keep only the rows `subset` selects, as `tidystats.design_rows()` and `factors_in_use()` do
 
 #### Results and tables
 
@@ -70,8 +72,11 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - new names for model results: `.diagnostics` (fit statistics), `.varying_params` (each group's coefficients), `.varying_offsets` (each group's random effects), `.varying_spread_corr` (random-effect SDs and correlations) and `.effects` (marginal estimates). The old names `.result_fit_stats`, `.ranef`, `.ranef_var` and `.result_emmeans` still work
 - `.fit(conf_level=0.9)` sets the level of every interval method, bootstrap included
 - `.predict(se_fit=True)` and `.predict(interval="confidence")` return a polars DataFrame with R's columns, e.g. `fit` and `se_fit`
-- `.summary(exponentiate=True)` on `glm` and `glmer` models shows estimates and intervals exponentiated by R's `broom::tidy(exponentiate = TRUE)`, e.g. odds ratios for logistic models. The SE column is left out, because R gives it on the link scale
+- `.summary(exponentiate=True)` on `glm` and `glmer` models shows estimates and intervals exponentiated by R's `broom::tidy(exponentiate = TRUE)`, e.g. odds ratios for logistic models, under the name R's `parameters` gives them: "Odds Ratio" for a logit link, "IRR" for a count model, "Risk Ratio" for a binomial log link, and "Coefficient" when R has no special name, e.g. for a probit link. The SE column is left out, because R gives it on the link scale. Exponentiated estimates and bounds below `10**-decimals` or from 1,000,000 up show in scientific notation
+- summary tables of every class have the columns Estimate, SE, CI-low, CI-high, the test statistic, df (t tests only) and p, and round to 3 decimals by default, `tidystats.summary_lm_table()` and the other `tidystats.tables` functions included
+- `.summary(pretty=False)` prints R's full `summary()` for every class, with the call as R would show it, e.g. `lm(formula = mpg ~ wt, data = data)`. `rfuncs.get_summary()` returns the same text
 - summary tables of mixed models show ICC and R² (marginal and conditional) when R gives them
+- `lmer` has a read-only `.REML`: the `REML` argument before `.fit()`, and lme4's `isREML()` after. The model's repr shows it. `glmer` fits by maximum likelihood and has no `.REML`
 
 #### Bootstrapping
 
@@ -103,6 +108,14 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 | `get_predicted()` | `insight::get_predicted()` |
 | `set_codings()` | `contrasts<-` |
 | `matrix_rank()` | `qr()$rank` |
+| `family()` | `stats` family functions, e.g. `binomial()`, with the link they use |
+| `contrast_codings()` | names of the `contr.*` functions `stats` exports |
+| `augmented_rows()` | row names of `fitted()`: the rows a model's fitted values describe |
+| `factor_columns()` | columns a fitted model uses as factors, from `terms()` and `model.frame()` |
+| `is_reml()` | `lme4::isREML()` |
+| `coefficient_name()` | the coefficient name `parameters::model_parameters()` gives, e.g. "Odds Ratio" |
+| `summary_text()` | `capture.output(summary())` |
+| `set_warn_immediate()` | `options(warn = 1)` |
 
 ### Other changes
 
@@ -119,6 +132,7 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - `compare()` takes `refit` for mixed models; see [Migrating](#migrating-0-10) for the new default. It also takes `verbose` and `decimals`, and fits only models that are not fitted, so a bootstrapped model keeps its intervals
 - `.formula` is read-only and holds the formula as written. Assigning `.data` marks the model as unfitted and clears its results, as `.set_factors()` does
 - `skmer` takes formulas with any number of random-effect terms and calls such as `center(x)`. `X` holds the variables of the formula's right-hand side, matched by name for a DataFrame and by position for an array. `model_class="auto"` picks the class at each `.fit()`, so `set_params()` and grid searches can change it. Fitted estimators have `intercept_`, `coef_` (without the intercept), `feature_names_` (R's coefficient names), `coef_varying_` (each group's coefficients) and `model_`, the fitted pymer4 model. `verbose=False` silences R's messages
+- `tidystats` modules match the R packages they wrap: `tidystats.lme4` (`glmer()`, `fixef()`, `ranef()`, `bootMer()`, `ngrps()`, `varcorr()`, ...), `tidystats.lmerTest` (`lmer()`) and `tidystats.boot_lib` (`boot_lm()`). The old paths, e.g. `tidystats.lmerTest.glmer` and `tidystats.stats.boot_lm`, still work
 - `pymer4.__version__` gives the installed version
 - `load_dataset()` adds lme4's `"cake"` dataset
 
@@ -133,6 +147,8 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - a data column named `_row` no longer breaks `.fit()`
 - `tidystats` functions convert pymer4 models passed as keyword arguments, and lists of booleans become R logical vectors
 - `tidystats.fixef()` and `ranef()` accept pymer4 models, and the functions in `tidystats.multimodel` raise a clear `TypeError` for unsupported inputs
+- fits with `na.action = na.exclude` keep the rows R dropped as nulls in `.fitted`, `.resid` and the other columns `.fit()` adds
+- an unfitted model's `.design_matrix`, `.show_factors()` and `.plot_design()` use only the rows `subset` selects, as the fit does
 
 #### Mixed models
 
@@ -154,7 +170,7 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 #### Summaries and tables
 
 - fit statistics (`.diagnostics`) always have the statistics from `performance::model_performance()`. Some `lm` and `glm` models, often weighted ones, lost `AICc`, `R2`, `RMSE` and `Sigma`, and models without an AIC, such as `quasipoisson`, failed at `.fit()`
-- `.summary()` of a gaussian-family `glm` or `glmer` model no longer fails; its table labels the t statistics it reports
+- `.summary()` of a gaussian-family `glm` or `glmer` model no longer fails; its table labels the t statistics it reports, with whole-number df
 - `.anova(summary=True, auto_ss_3=False)` no longer fails
 - `.summary()` works for an `lm` with as many parameters as rows, whose AIC is infinite, and shows missing standard errors as blanks instead of "None". A statistic of exactly 0 in a summary header shows as 0 instead of "null"
 - summary tables show a p-value of exactly 0 as `<.001` instead of leaving it blank
@@ -169,11 +185,16 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 
 - R messages go to the `r_console` of the model whose method is running, instead of the most recently created model; `anova(verbose=False)` no longer raises
 - `tidystats.simulate()` works for `glm` models
+- every class raises the same error for an unknown `conf_method`, naming the class and its methods
+- `.explore("factor(cyl)")` raises an error that names the column to use, `cyl`
+- `save_model()` names the `.rds` file after the `.joblib` file even when `.joblib` appears elsewhere in the path, and raises `IOError` if either file is not written
+- `simulation.simulate()` raises an error when a level's ID column would replace an existing column, or `nest_level` gets a list of sizes that does not match the parent rows
+- `.plot_explore(hue_order=...)` places side-by-side points in that order, as the legend already was
 - docstrings across the package list every argument and return value and correct several wrong defaults and types
 
 ### Development
 
-- declare `r-boot`, `r-datawizard` and `r-reformulas` as dependencies; `check_rlibs()` checks every R package pymer4 calls
+- declare `r-boot`, `r-datawizard` and `r-reformulas` as dependencies, and `r-tibble` instead of `r-tidyverse`; `check_rlibs()` checks every R package pymer4 calls
 - bootstrap and profile tests are marked `slow`: `pixi run tests` skips them and `pixi run tests-all` (CI) runs everything
 - `pixi run docs-execute` re-runs the docs notebooks in place
 
@@ -185,7 +206,7 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 
 All model classes gain the following new private attributes for convenience:  
 - `._init_kwargs` to track initialization arguments passed to `lm(), lmer()`, etc in R  
-- `._REML` to track whether REML or ML estimation was used (`lmer` models only)
+- `._REML` to track whether REML or ML estimation was used (`lmer` models only; 0.10: `.REML`)
 - `._report` the string printed by the `.report()` method (which returns `None`) 
 
 ### Fixes

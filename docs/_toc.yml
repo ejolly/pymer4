@@ -22,6 +22,7 @@ parts:
     - file: tutorials/06_factors_contrasts.ipynb
     - file: tutorials/07_plotting.ipynb
     - file: tutorials/08_mediation.ipynb
+    - file: tutorials/09_sklearn.ipynb
   
   - caption: API Reference
     maxdepth: 3

@@ -26,6 +26,16 @@ Wraps functionality from the [`base`](https://www.rdocumentation.org/packages/ba
   :member-order: alphabetical
 ```
 
+## `boot_lib`
+
+Wraps functionality from the [`boot`](https://www.rdocumentation.org/packages/boot) library
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.boot_lib
+  :members:
+  :member-order: alphabetical
+```
+
 ## `broom`
 
 Wraps functionality from the [`broom`](https://broom.tidymodels.org/) and [`broom.mixed`](https://cran.r-project.org/web/packages/broom.mixed/index.html) libraries
@@ -76,9 +86,19 @@ Wraps functionality from the [`marginaleffects`](https://marginaleffects.com) li
   :member-order: alphabetical
 ```
 
+## `lme4`
+
+Wraps functionality from the [`lme4`](https://cran.r-project.org/web/packages/lme4/index.html) library
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.lme4
+  :members:
+  :member-order: alphabetical
+```
+
 ## `lmerTest`
 
-Wraps functionality from the [`lme4`](https://cran.r-project.org/web/packages/lme4/index.html) and [`lmerTest`](https://rdrr.io/cran/lmerTest/man/lmerTest-package.html) libraries
+Wraps functionality from the [`lmerTest`](https://rdrr.io/cran/lmerTest/man/lmerTest-package.html) library: `lmer()`, whose models get Satterthwaite degrees of freedom
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.lmerTest

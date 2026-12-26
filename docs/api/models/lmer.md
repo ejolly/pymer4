@@ -43,7 +43,7 @@ For predictions on new data (`.predict()`, `.empredict()`, `.emmeans(at=...)`), 
 
 | | |
 |---|---|
-| Estimation | REML by default; `lmer(..., REML=False)` for maximum likelihood |
+| Estimation | REML by default; `lmer(..., REML=False)` for maximum likelihood; `.REML` says which |
 | Tests | t tests with Satterthwaite degrees of freedom, from `lmerTest`, at any sample size |
 | Intervals: `.fit(conf_method=...)` | `"satterthwaite"` (default): t intervals with Satterthwaite df; `"wald"`: normal intervals; `"profile"`: likelihood-profile intervals; `"boot"`: parametric bootstrap with [`lme4::bootMer()`](https://www.rdocumentation.org/packages/lme4/topics/bootMer). `conf_level` sets the level (default 0.95) |
 | Means, slopes and contrasts | `.emmeans()`, `.emtrends()` and `.explore()`, from `emmeans` with Satterthwaite df |

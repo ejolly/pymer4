@@ -39,6 +39,8 @@ These run as before but return different numbers or a different kind of result.
 | `.empredict(at, False)` | `apply_transforms=False` | `type=False` | drop the argument |
 | `.emmeans(apply_transforms=...)`, `.empredict(apply_transforms=...)` | applied transforms | silently ignored | pass raw values; R applies formula transforms |
 | `.link` | `"default"` | the link R uses, e.g. `"logit"` | none |
+| `.summary(pretty=False)`, `rfuncs.get_summary()` | R's `summary()` from the coefficients on | R's full `summary()`, starting with the call, e.g. `lm(formula = mpg ~ wt, data = data)` | none |
+| `tidystats.summary_lm_table()` and the other `tidystats.tables` functions | 2 decimals by default | 3, as `.summary()` | `decimals=2` |
 
 ### Code that now raises an error
 
@@ -63,6 +65,8 @@ These run as before but return different numbers or a different kind of result.
 | data with a column name starting with `.` | `ValueError` | rename the column; R's added columns start with `.` |
 | `save_model()` of an unfitted model | `ValueError` | `.fit()` first |
 | `.vif()` of a model with one term | `ValueError` | none |
+| `.plot_explore(..., color="purple")`, `s=` or another point or line style | `TypeError`: its keyword arguments go to `sns.FacetGrid` | `scatter_kws={"color": "purple"}` for points, `line_kws={...}` for lines |
+| `.plot_explore(how="mem")` or another `.explore()` argument without a formula | `ValueError` | pass the formula, e.g. `.plot_explore("x ~ group", how="mem")` |
 | `.fit()`, `.summary()`, `.predict()`, ... on a model saved by 0.9 | `ValueError`; the saved data and results load for reading | create the model again from the original data |
 
 ### Renamed or removed
@@ -89,6 +93,7 @@ These run as before but return different numbers or a different kind of result.
 | `compare()` returned a great_tables table | a polars DataFrame with `model` and `formula` first; `pretty=True` for the table |
 | `summary_glm_table(show_odds=)`, `summary_glmm_table(show_odds=)` | `exponentiate=` |
 | `tidystats.plutils.unmake_factors()` | removed |
+| `lmer._REML` (0.9.3) | `.REML`, read-only; after `.fit()`, lme4's `isREML()` of the fit. `glmer` has none |
 | `load_dataset("sleepmissing")`, `load_dataset("credit-mini")` | removed; they had no data file |
 
 New names that replace older ones, which still work:
