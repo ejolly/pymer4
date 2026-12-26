@@ -101,5 +101,5 @@ avg_slopes(model, variables = "fare")
 .. autoclass:: pymer4.models.glm.glm
    :members:
    :inherited-members:
-   :exclude-members: set_transforms, result_fit_stats, anova, summary_anova
+   :exclude-members: set_transforms, result_fit_stats, result_anova, result_emmeans, anova, summary_anova
 ```

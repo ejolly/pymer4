@@ -22,7 +22,7 @@ Some code runs as before but gives different results. Read [Migrating from 0.9 t
 - `compare()` moves to `pymer4` (`from pymer4 import compare`) and returns a polars DataFrame with broom's column names; for `glm` models R chooses the test, so binomial and poisson comparisons use likelihood-ratio tests instead of F tests
 - factors in tables from R are polars `Enum` columns with R's levels in R's order; cast them to `pl.String` to combine or relabel them
 - `skmer`'s `X` holds the variables of the formula's right-hand side, matched by name or position, instead of the predictors with the group column last
-- `skmer` with `family="binomial"` or `"quasibinomial"` is a scikit-learn classifier: `.predict()` returns class labels (0.9: probabilities, now `.predict_proba()[:, 1]`), `.score()` and default scoring are accuracy (0.9: R²), an integer `cv`, including the default, gives stratified folds (0.9: `KFold`), `.fit()` raises an error for a response without two classes, and `.predict()` raises an error for rows with a missing predictor
+- `skmer` with `family="binomial"` or `"quasibinomial"` is a scikit-learn classifier: `.predict()` returns class labels (0.9: probabilities, now the column of `.predict_proba()` for the class R models, `[:, 1]` for 0/1 responses), `.score()` and default scoring are accuracy (0.9: R²), an integer `cv`, including the default, gives stratified folds (0.9: `KFold`), `.fit()` raises an error for a response without two classes, and `.predict()` raises an error for rows with a missing predictor
 
 ### New
 
@@ -33,6 +33,7 @@ Some code runs as before but gives different results. Read [Migrating from 0.9 t
 - `.emmeans()`, `.emtrends()` and `.explore()` take `weights`, which sets how levels of the other factors are averaged: `"equal"` (the default), `"proportional"` to how common each level is, or `"cells"`, how common it is within each group. With `.explore()` it needs `how="mem"`
 - `.emmeans()` and `.emtrends()` take `infer`, which chooses whether to show intervals and tests, e.g. `infer=True` adds p-values to means and slopes
 - with `how="ame"`, `.explore(p_adjust=...)` takes any method of R's `p.adjust()`, or `"bonf"`
+- `.explore()` formulas name columns, e.g. `cyl` for a `factor(cyl)` term; `.explore("factor(cyl)")` raises an error that names the column to use
 - `.explore(how="ame")` raises an error when the formula uses a column name marginaleffects reserves or mistakes for its own, e.g. `group`, `type`, `df` or `rowid`. marginaleffects would refuse it or return wrong numbers
 - `marginaleffects` is a new required R package. `conda` and `pixi` install it; if you installed `pymer4` with `pip`, run `install.packages("marginaleffects")` in R
 
@@ -55,7 +56,9 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 | `.plot_design()` | the design matrix, each column scaled by its largest absolute value, with term brackets, factor codings and `.data` row numbers |
 | `.plot_boots()` | histograms of the bootstrap draws, one panel per statistic |
 
-`.plot_explore()` passes `how`, `type`, `p_adjust` and `weights` to `.explore()` with a formula, and raises an error if they are set without one. Point styles go in `scatter_kws` (`ax.scatter`), line styles in `line_kws` (`ax.plot`), and other keyword arguments to `sns.FacetGrid`, e.g. `hue_order`, which orders the points.
+`.plot_explore()` passes `how`, `type`, `p_adjust` and `weights` to `.explore()` with a formula, and raises an error if they are set without one; `verbose=False` stops it from printing `.explore()`'s R messages, which stay in `.r_console`.
+
+Every plot method and `pymer4.plots` function passes its keyword arguments to `sns.FacetGrid` only, e.g. `height`, or `hue_order`, which orders `.plot_explore()`'s points. Styles of what is drawn go in a dict named after the call that draws it: `scatter_kws` (`ax.scatter`) in `.plot_fit()`, `.plot_resid()`, `.plot_varying()` and `.plot_explore()`; `line_kws` (`ax.plot`) in `.plot_explore()`; `bar_kws` (`ax.barh`) and `heatmap_kws` in `.plot_vif()`; `heatmap_kws` (`sns.heatmap`) in `.plot_design()`; and `hist_kws` (`sns.histplot`) in `.plot_boots()`. `interval_kws` and `ref_kws` restyle intervals and reference lines. Any other keyword argument raises a `TypeError` that names the dict it belongs in, and so do `data=`, `hue_kws=` and grid arguments a plot sets itself: `col` in `.plot_boots()`, which makes one panel per statistic, and `col` and `col_order` in `.plot_resid()`, `.plot_varying()` and `.plot_vif()`.
 
 `seaborn` is a new required dependency (`seaborn-base` and `matplotlib-base` from conda-forge).
 
@@ -64,7 +67,7 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - formulas with matrix-valued terms such as `scale(x)`, `poly(x, 2)`, and `splines::ns(x, 2)` fit
 - `center()`, `standardize()`, `normalize()` and `rescale()` from R's [`datawizard`](https://easystats.github.io/datawizard/reference/index.html) work in formulas, e.g. `lmer("y ~ center(x) + (center(x) | g)", data=data)`. `.predict()` and the other methods take raw values, and R applies the training data's mean, SD or range
 - calls in a formula belong to R: `factor()`, `C()`, `relevel()`, `scale()` and any other call reach R as written and change only the term they are in. See the [factors & codings tutorial](../tutorials/06_factors_contrasts.ipynb)
-- `.design_matrix` is available before `.fit()`: R's `model.matrix()` of the formula and data, with the levels and codings set by `.set_factors()` and `.set_contrasts()`. `tidystats.design_matrix(formula, data)` does the same for any formula. Both keep only the rows `subset` selects, as `tidystats.design_rows()` and `factors_in_use()` do
+- `.design_matrix` is available before `.fit()`: R's `model.matrix()` of the formula and data, with the levels and codings set by `.set_factors()` and `.set_contrasts()`. `tidystats.design_matrix(formula, data)` does the same for any formula. Both keep only the rows `subset` selects, as `.show_factors()`, `.plot_design()`, `tidystats.design_rows()` and `factors_in_use()` do
 
 #### Results and tables
 
@@ -75,7 +78,7 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - `.predict(se_fit=True)` and `.predict(interval="confidence")` return a polars DataFrame with R's columns, e.g. `fit` and `se_fit`
 - `.summary(exponentiate=True)` on `glm` and `glmer` models shows estimates and intervals exponentiated by R's `broom::tidy(exponentiate = TRUE)`, e.g. odds ratios for logistic models, under the name R's `parameters` gives them: "Odds Ratio" for a logit link, "IRR" for a count model, "Risk Ratio" for a binomial log link, and "Coefficient" when R has no special name, e.g. for a probit link. The SE column is left out, because R gives it on the link scale. Exponentiated estimates and bounds below `10**-decimals` or from 1,000,000 up show in scientific notation
 - summary tables of every class have the columns Estimate, SE, CI-low, CI-high, the test statistic, df (t tests only) and p, and round to 3 decimals by default, `tidystats.summary_lm_table()` and the other `tidystats.tables` functions included
-- `.summary(pretty=False)` prints R's full `summary()` for every class, with the call as R would show it, e.g. `lm(formula = mpg ~ wt, data = data)`. `rfuncs.get_summary()` returns the same text
+- `.summary(pretty=False)` prints R's full `summary()` for every class, with the call as R would show it, e.g. `lm(formula = mpg ~ wt, data = data)`, and a formula with a dot as written, e.g. `mpg ~ . - hp`. R's warnings go to that model's log. `rfuncs.get_summary()` returns the same text
 - summary tables of mixed models show ICC and R² (marginal and conditional) when R gives them
 - `lmer` has a read-only `.REML`: the `REML` argument before `.fit()`, and lme4's `isREML()` after. The model's repr shows it. `glmer` fits by maximum likelihood and has no `.REML`
 
@@ -99,7 +102,7 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 | `fixed_effects()` | `broom::tidy()` or `broom.mixed::tidy(effects = "fixed")` with Wald, profile or Satterthwaite intervals: the table `.result_fit` holds |
 | `random_effects()` | `broom.mixed::tidy(effects = "ran_vals", conf.int = TRUE)`, or `effects="ran_coefs"` |
 | `tidy_anova()` | `broom::tidy()` of `anova()`, for one model or a comparison of several |
-| `formula_variables()` | `all.vars()` of a formula: its response, predictors and fixed-effect variables |
+| `formula_variables()` | `all.vars()` of a formula: its response, predictors, fixed-effect variables and grouping variables |
 | `residual_panels()` | the points and lines of R's residual plots |
 | `design_matrix()` | `model.matrix()` of a formula and data |
 | `boot()`, `boot_lm()`, `bootMer_ranef()` | `boot::boot()`, `lme4::bootMer()`; `bootMer_ranef()` bootstraps `lme4::ranef()` |
@@ -131,8 +134,11 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - `glmer` fits log lme4's warning "the hat matrix may not make sense for GLMMs" without printing it; it concerns the `.hat` column, which pymer4 does not use. `.show_logs()` shows it
 - pymer4 sets R's `warn` option to 1 when it is at R's default of 0, so R prints each warning as it occurs and the model whose call raised it logs it
 - `compare()` takes `refit` for mixed models; see [Migrating](#migrating-0-10) for the new default. It also takes `verbose` and `decimals`, and fits only models that are not fitted, so a bootstrapped model keeps its intervals
+- `subset` takes one True or False per row of the data, as a list, tuple, numpy array, or polars or pandas Series, e.g. `subset=data["cyl"] > 4`. A missing value (a null, or `None` in a list) leaves its row out, as `NA` does in R's `subset`. Any other value, e.g. a number, which R would read as its own 1-based row number, or text, raises a `ValueError`, and so does a mask with a different number of values than the data has rows, also when new data is assigned to `.data`
+- `family="inverse_gaussian"` fits R's `inverse.gaussian` family, which is accepted under that name too, and `.set_contrasts()` takes coding names written with an underscore, e.g. `"contr_sum"`, which it keeps under R's name, `contr.sum`
 - `.formula` is read-only and holds the formula as written. Assigning `.data` marks the model as unfitted and clears its results, as `.set_factors()` does
-- `skmer` takes formulas with any number of random-effect terms and calls such as `center(x)`. `X` holds the variables of the formula's right-hand side, matched by name for a DataFrame and by position for an array. `model_class="auto"` picks the class at each `.fit()`, so `set_params()` and grid searches can change it. Fitted estimators have `intercept_`, `coef_` (without the intercept), `feature_names_` (R's coefficient names), `coef_varying_` (each group's coefficients) and `model_`, the fitted pymer4 model. `verbose=False` silences R's messages. With `family="binomial"` or `"quasibinomial"` it is a scikit-learn classifier with `.predict_proba()` (R's probability of each class) and `classes_` (the response's two classes in the order R models them, e.g. the levels of `factor(y)`); `.predict()` returns labels and `.score()` accuracy, so scorers such as `"accuracy"`, `"f1"`, `"roc_auc"`, `"neg_log_loss"` and `"neg_brier_score"` work. scikit-learn's `OneVsRestClassifier` around a binomial `skmer` classifies three or more classes with one logistic regression per class; see the [scikit-learn tutorial](../tutorials/09_sklearn.ipynb)
+- results and model state (`.result_fit`, `.params`, `.r_model`, `.fitted`, `.family`, `.varying_params`, ...) are read-only, and assigning to them raises an `AttributeError`
+- `skmer` takes formulas with any number of random-effect terms and calls such as `center(x)`. `X` holds the variables of the formula's right-hand side, matched by name for a DataFrame and by position for an array. `model_class="auto"` picks the class at each `.fit()`, so `set_params()` and grid searches can change it. Fitted estimators have `intercept_`, `coef_` (without the intercept), `feature_names_` (R's coefficient names), `coef_varying_` (each group's coefficients) and `model_`, the fitted pymer4 model. `verbose=False` silences R's messages. With `family="binomial"` or `"quasibinomial"` it is a scikit-learn classifier with `.predict_proba()` (R's probability of each class) and `classes_` (`y`'s two values, with `y`'s type, sorted, with `.predict_proba()`'s columns in that order); `.predict()` returns labels and `.score()` accuracy, so scorers such as `"accuracy"`, `"f1"`, `"roc_auc"`, `"neg_log_loss"` and `"neg_brier_score"` work. scikit-learn's `OneVsRestClassifier` around a binomial `skmer` classifies three or more classes with one logistic regression per class; see the [scikit-learn tutorial](../tutorials/09_sklearn.ipynb)
 - `tidystats` modules match the R packages they wrap: `tidystats.lme4` (`glmer()`, `fixef()`, `ranef()`, `bootMer()`, `ngrps()`, `varcorr()`, ...), `tidystats.lmerTest` (`lmer()`) and `tidystats.boot_lib` (`boot_lm()`). The old paths, e.g. `tidystats.lmerTest.glmer` and `tidystats.stats.boot_lm`, still work
 - `pymer4.__version__` gives the installed version
 - `load_dataset()` adds lme4's `"cake"` dataset
@@ -146,10 +152,9 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - new data for `.predict()` can hold plain values for columns set as factors, e.g. the integer `4` for `cyl`; R previously rejected them
 - `.empredict()` and `.emmeans()` accept numpy integers, floats and booleans in `at`, alone or in a list, e.g. `{"x": np.mean(x)}`. So does `.simulate()` for the number of simulations
 - a data column named `_row` no longer breaks `.fit()`
-- `tidystats` functions convert pymer4 models passed as keyword arguments, and lists of booleans become R logical vectors
+- `tidystats` functions convert pymer4 models passed as keyword arguments, and lists of booleans become R logical vectors, with `None` as `NA`
 - `tidystats.fixef()` and `ranef()` accept pymer4 models, and the functions in `tidystats.multimodel` raise a clear `TypeError` for unsupported inputs
 - fits with `na.action = na.exclude` keep the rows R dropped as nulls in `.fitted`, `.resid` and the other columns `.fit()` adds
-- an unfitted model's `.design_matrix`, `.show_factors()` and `.plot_design()` use only the rows `subset` selects, as the fit does
 
 #### Mixed models
 
@@ -187,10 +192,10 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - R messages go to the `r_console` of the model whose method is running, instead of the most recently created model; `anova(verbose=False)` no longer raises
 - `tidystats.simulate()` works for `glm` models
 - every class raises the same error for an unknown `conf_method`, naming the class and its methods
-- `.explore("factor(cyl)")` raises an error that names the column to use, `cyl`
-- `save_model()` names the `.rds` file after the `.joblib` file even when `.joblib` appears elsewhere in the path, and raises `IOError` if either file is not written
+- `save_model()` names the `.rds` file after the `.joblib` file even when `.joblib` appears elsewhere in the path, and raises `IOError` if either file is not written. It writes the R model to both files; `load_model()` reads it from the `.rds` file when that file is there, and otherwise from the `.joblib` file
 - `simulation.simulate()` raises an error when a level's ID column would replace an existing column, or `nest_level` gets a list of sizes that does not match the parent rows
-- `.plot_explore(hue_order=...)` places side-by-side points in that order, as the legend already was
+- `skmer.fit()` takes `weights` as a column name of `X`, keeps the type of a polars or pandas `y`, so an Enum or categorical response is a factor with its own level order, and leaves the estimator as it was when it raises. A successful fit removes `classes_` and `coef_varying_` when the new model has none
+- a binomial `skmer` with a 1/2 or text `y` and no `factor()` raises a `ValueError` that says to wrap the response in `factor()`, instead of R's "y values must be 0 <= y <= 1"
 - docstrings across the package list every argument and return value and correct several wrong defaults and types
 
 ### Development

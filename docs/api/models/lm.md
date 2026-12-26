@@ -105,5 +105,5 @@ par(mfrow = c(2, 2)); plot(model)  # residual plots
 .. autoclass:: pymer4.models.lm.lm
    :members:
    :inherited-members:
-   :exclude-members: set_transforms, result_fit_stats, anova, summary_anova
+   :exclude-members: set_transforms, result_fit_stats, result_anova, result_emmeans, anova, summary_anova
 ```

@@ -7,7 +7,7 @@
 `X` holds the variables of the formula's right-hand side, grouping variables included; `y` holds the response. A polars or pandas DataFrame is matched by column name and can have other columns. A numpy array or list is matched by position: it must have exactly those columns, in the order they first appear in the formula. For `"y ~ x * z + (x | g)"` they are `x`, `z` and `g`.
 
 ```{note}
-For mixed models, `.predict()` uses the random effects when `X` has every column `.fit()` used. Without the grouping columns, and any slope that appears only in a random-effect term, it predicts from the fixed effects alone. Groups not seen during `.fit()` get fixed-effects-only predictions.
+For mixed models, `.predict()` uses the random effects when `X` has every column `.fit()` used, and predicts from the fixed effects alone when `X` has none of the columns of the random-effect terms: the grouping columns and the variables that appear only in those terms, such as a slope that is not also a fixed effect. Giving only some of them raises an error; for `"y ~ x + (z | g)"`, `X` has `x`, `z` and `g`, or only `x`. Groups not seen during `.fit()` get fixed-effects-only predictions.
 ```
 
 ### Linear Models
@@ -47,7 +47,7 @@ r2_score(y_test, preds)
 
 ### Logistic regression
 
-With `family="binomial"` (or `"quasibinomial"`) `skmer` is a scikit-learn classifier. The response must have two classes, `.classes_`, in the order R models them: 0 and 1, `False` and `True`, or the two levels of a factor such as `factor(y)`. `.predict_proba()` gives R's probability of each class, `.predict()` the label of the more probable class, and `.score()` the accuracy, so scorers such as `"accuracy"`, `"roc_auc"` and `"neg_log_loss"` work and an integer `cv` gives stratified folds. `.predict()` raises an error for rows with a missing predictor, which have no probability; `.predict_proba()` gives them `NaN`. For three or more classes, scikit-learn's `OneVsRestClassifier(skmer(..., family="binomial"))` fits one logistic regression per class against the rest; it is not a multinomial model.
+With `family="binomial"` (or `"quasibinomial"`) `skmer` is a scikit-learn classifier. `y` must hold two classes, and the response must be `y` itself or `factor(y)`: 0 and 1 or `False` and `True` work as they are, and a polars Enum or Categorical or a pandas categorical is already a factor, but text and other pairs of values, such as 1 and 2, need `factor(y)`. A response that changes `y`, such as `I(y > 1)`, makes `.fit()` raise an error, because its classes are not values of `y`. `.classes_` holds `y`'s two values, with `y`'s type, sorted as scikit-learn expects. R models the probability of one of them: 1, `True`, or the second level of a factor, e.g. `"no"` for an Enum with levels `["yes", "no"]`. `.coef_` and `.intercept_` are R's, on the log-odds of that class, while `.predict_proba()` has one column per class of `.classes_`, in that order, each holding R's probability of its class. `.predict()` gives the label of the more probable class and `.score()` the accuracy, so scorers such as `"accuracy"`, `"roc_auc"` and `"neg_log_loss"` and `CalibratedClassifierCV` work, and an integer `cv` gives stratified folds. `.predict()` raises an error for rows with a missing predictor, which have no probability; `.predict_proba()` gives them `NaN`. A grid search over `family` that includes a binomial family compares accuracy with R², because the default score depends on the family. For three or more classes, scikit-learn's `OneVsRestClassifier(skmer(..., family="binomial"))` fits one logistic regression per class against the rest; it is not a multinomial model.
 
 ```python
 from pymer4 import load_dataset
@@ -58,7 +58,7 @@ titanic = load_dataset("titanic_train").drop_nulls(["Survived", "Sex", "Age"])
 
 logit = skmer("Survived ~ Sex + Age", family="binomial")
 logit.fit(titanic, titanic["Survived"])
-logit.classes_                   # [0, 1]: R models the probability of 1
+logit.classes_                   # [0, 1], Survived's values, sorted: R models the probability of 1
 logit.predict_proba(titanic)     # column 1 is R's predict(type = "response")
 logit.predict(titanic)           # 1 where that probability is above 0.5
 

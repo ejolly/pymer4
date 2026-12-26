@@ -18,7 +18,7 @@ ts.tidy(model)
 
 ## `base`
 
-Wraps functionality from the [`base`](https://www.rdocumentation.org/packages/base/versions/3.6.2) R library
+Wraps functionality from the [`base`](https://www.rdocumentation.org/packages/base) R library
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.base
@@ -138,7 +138,7 @@ The points and lines of R's residual plots, which `.plot_resid()` draws
 
 ## `stats`
 
-Wraps functionality from the [`stats`](https://www.rdocumentation.org/packages/stats/versions/3.6.2) library
+Wraps functionality from the [`stats`](https://www.rdocumentation.org/packages/stats) library
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.stats

@@ -24,9 +24,10 @@ These run as before but return different numbers or a different kind of result.
 | `tidystats.model_params()` of an `lmer` fit | `parameters`' residual df | Satterthwaite df, as everywhere in pymer4 | `ci_method="residual"` for `parameters`' default |
 | `tidystats.model_matrix(m)` | distinct rows | one row per observation used in the fit; `unique=` raises `TypeError` | `.unique(maintain_order=True)` |
 | `.formula` | spaces removed | the formula as written | none |
+| `model(..., subset=[True, False, ...])`, a list of booleans | reached R as 1s and 0s, R's row numbers, so the fit used the first row once per True | the rows marked True | none |
 | `skmer.model_` | the pymer4 model, not fitted | the fitted pymer4 model, with all its results | none |
 | `skmer.feature_names_`, `n_features_in_` | the formula's predictors | design-matrix columns without the intercept, e.g. `speciesGentoo` | none |
-| `skmer(..., family="binomial").predict()` | predicted probabilities | class labels from `.classes_`: `classes_[1]` where the probability is above 0.5 | `.predict_proba(X)[:, 1]` for probabilities |
+| `skmer(..., family="binomial").predict()` | predicted probabilities | class labels from `.classes_`: the class R models where its probability is above 0.5 | the column of `.predict_proba(X)` for the class R models, `[:, 1]` for 0/1 responses |
 | `skmer(..., family="binomial").score()` and default scoring in `cross_val_score()`, `GridSearchCV` | R² | accuracy, on stratified folds when `cv` is an integer | `scoring=make_scorer(r2_score, response_method="predict_proba")` for 0.9's R² |
 | `.ranef`, `.ranef_var`, group coefficients after `.set_factors()` or `.set_contrasts()` | random effects in treatment coding | random effects in the requested coding; fixed effects unchanged | none |
 | `.vif()` with a factor | one row per level | one row per factor with its generalized VIF, as `car::vif()` reports | none |
@@ -52,6 +53,7 @@ These run as before but return different numbers or a different kind of result.
 | `.unset_transforms()`, `.show_transforms()` | `AttributeError` | none needed |
 | `lmer(..., contrasts=...)` and other models | `ValueError` | `.set_contrasts()`, or `C()` in the formula. `.emmeans(contrasts=...)` is unchanged |
 | `model(..., offset=array)` | `ValueError` | `offset(o)` in the formula, where `o` is a column of the data |
+| `model(..., subset=[1, 2, 5])`: numbers, which 0.9 passed to R as its 1-based row numbers | `ValueError` | one True or False per row, e.g. `subset=data["cyl"] > 4` |
 | `conf_method="kenward"`, `"kr"`, `"normal"`, `"residual"`, `"ml1"` or `"betwithin"` | `ValueError` | `lm`: `"wald"`, `"boot"`; `glm`: `"wald"`, `"profile"`, `"boot"`; `lmer`: `"satterthwaite"`, `"wald"`, `"profile"`, `"boot"`; `glmer`: `"wald"`, `"profile"`, `"boot"` |
 | `.fit()` with `model_parameters()` options | `TypeError` | `.fit(conf_level=0.9)` for the interval level; otherwise `tidystats.model_params(model.r_model, ...)`, which gives `lmer` fits Satterthwaite tests by default |
 | `glm.fit(type_predict=...)`, `glmer.fit(type_predict=...)` | `TypeError` | `.predict(data, type=...)` |
@@ -67,9 +69,9 @@ These run as before but return different numbers or a different kind of result.
 | data with a column name starting with `.` | `ValueError` | rename the column; R's added columns start with `.` |
 | `save_model()` of an unfitted model | `ValueError` | `.fit()` first |
 | `.vif()` of a model with one term | `ValueError` | none |
-| `.plot_explore(..., color="purple")`, `s=` or another point or line style | `TypeError`: its keyword arguments go to `sns.FacetGrid` | `scatter_kws={"color": "purple"}` for points, `line_kws={...}` for lines |
-| `.plot_explore(how="mem")` or another `.explore()` argument without a formula | `ValueError` | pass the formula, e.g. `.plot_explore("x ~ group", how="mem")` |
 | `skmer(..., family="binomial").fit()` with a response that is not two classes, e.g. proportions or a factor with three levels | `ValueError` | `glm` for proportions with weights; a two-level response |
+| `skmer(..., family="binomial").fit()` with a response that changes `y`, e.g. `I(y > 1)` | `ValueError` | pass `y` that holds the two classes, e.g. `y > 1`, as the response or in `factor()` |
+| `skmer.predict()` of a mixed model given only some of the columns of its random-effect terms (grouping columns and variables used only in those terms) | `ValueError` | give all of them, or none for fixed-effects-only predictions |
 | `skmer(..., family="binomial").predict()` on rows with a missing predictor | `ValueError` | drop or impute those rows, or `.predict_proba()`, which gives them `NaN` |
 | `.fit()`, `.summary()`, `.predict()`, ... on a model saved by 0.9 | `ValueError`; the saved data and results load for reading | create the model again from the original data |
 

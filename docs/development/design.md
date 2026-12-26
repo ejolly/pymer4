@@ -25,13 +25,15 @@ Calling `.fit()` on a model goes through the following sequence of steps with ma
 2. `._get_params()` to build `.result_fit` with `tidystats.fixed_effects()` (`broom::tidy()` or `broom.mixed::tidy()`), with Satterthwaite degrees of freedom for `lmer()` models
 3. `._get_fits_resids()` to add columns to `.data` using `broom/broom.mixed::augment()`, keeping only those R names with a leading dot (e.g. `'.resid'`); `'.fitted'` is on the link scale for `glm()` and `glmer()` models
 
-`.diagnostics` (`broom/broom.mixed::glance()` and `performance::model_performance()`) and `.design_matrix` are computed when first read, and cleared by `.fit()`.
+`.diagnostics` (`broom/broom.mixed::glance()` and `performance::model_performance()`) and `.design_matrix` are computed when first read, and cleared by `.fit()`, `.set_factors()`, `.unset_factors()`, `.set_contrasts()` and assigning `.data`.
+
+Everything a user reads on a model (`.result_fit`, `.params`, `.r_model`, `.fitted`, ...) is a read-only property with a docstring, backed by a private attribute of the same name with a leading underscore (`._result_fit`, ...) that methods assign. Only `.data` has a setter, and `.r_console`, the log R's output is appended to, stays a plain list. `model._SAVED_NAMES` lists the names earlier versions saved as plain attributes, which `__setstate__` moves to the private ones when a saved model loads.
 
 To create new model classes, it's preferable to inherit from one of the existing models and define a new `.fit()` method that calls `super().fit(*args, **kwargs)` plus extra code.
 
 ### How factors and contrasts reach R
 
-`.set_factors()` and `.set_contrasts()` only store what was declared, as plain Python values, and set `.fitted = False`. The functions in `pymer4.tidystats.declarations` pass it to R:
+`.set_factors()` and `.set_contrasts()` only store what was declared, as plain Python values, and mark the model as unfitted. The functions in `pymer4.tidystats.declarations` pass it to R:
 
 - `declare_columns()` converts `.data` to an R data frame and sets the levels with `factor()`, then the contrasts with `contrasts<-`. `.data` itself doesn't change, and every term that uses a column shares its levels and contrasts, including random effects
 - `check_declarations_kept()` raises an error if a call in the formula discards a declaration, e.g. `factor(g)` drops the contrasts set for `g`. R evaluates the call; `pymer4` doesn't parse or rewrite formulas

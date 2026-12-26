@@ -116,5 +116,5 @@ lattice::dotplot(ranef(model, condVar = TRUE))
 .. autoclass:: pymer4.models.lmer.lmer
    :members:
    :inherited-members:
-   :exclude-members: set_transforms, result_fit_stats, anova, summary_anova, fixef
+   :exclude-members: set_transforms, result_fit_stats, result_anova, result_emmeans, anova, summary_anova, fixef, ranef, ranef_var
 ```
