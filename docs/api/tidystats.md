@@ -176,11 +176,6 @@ Utility functions for working with `polars` dataframes
   :member-order: alphabetical
 ```
 
-```{eval-rst}
-.. autoclass:: pymer4.tidystats.plutils.RandomExpr
-  :members:
-
-```
 
 ## `tables`
 

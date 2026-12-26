@@ -41,6 +41,8 @@ sphinx:
     viewcode_follow_imported_members: true
     templates_path: templates
     suppress_warnings: ["etoc.toctree"]
+    # lets links name a heading of another page, e.g. design.md#development-tooling
+    myst_heading_anchors: 3
     # list members by kind: methods, then attributes
     autodoc_member_order: groupwise
     toc_object_entries_show_parents: hide
