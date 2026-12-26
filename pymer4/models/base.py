@@ -223,6 +223,11 @@ class model(RConsole):
         weights=None,
         **kwargs,
     ):
+        if isinstance(kwargs.get("subset"), str):
+            raise ValueError(
+                "subset= takes one True or False per row of the data, not an "
+                "expression as text, e.g. subset=(data['cyl'] > 4).to_list()"
+            )
         if "contrasts" in kwargs:
             raise ValueError(
                 "contrasts= is not an argument for creating a model; use "

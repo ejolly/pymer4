@@ -471,27 +471,34 @@ def test_fit_conf_level_matches_r(
 
 
 @pytest.mark.parametrize(
-    "model_class, small, big, kwargs, r_models",
+    "model_class, formulas, kwargs, r_models",
     [
-        (lm, "mpg ~ wt", "mpg ~ wt + hp", {}, "lm(mpg ~ wt, d), lm(mpg ~ wt + hp, d)"),
+        (
+            lm,
+            ["mpg ~ wt", "mpg ~ wt + hp"],
+            {},
+            "lm(mpg ~ wt, d), lm(mpg ~ wt + hp, d)",
+        ),
+        (
+            lm,
+            ["mpg ~ wt", "mpg ~ wt + hp", "mpg ~ wt + hp + qsec"],
+            {},
+            "lm(mpg ~ wt, d), lm(mpg ~ wt + hp, d), lm(mpg ~ wt + hp + qsec, d)",
+        ),
         (
             glm,
-            "am ~ wt",
-            "am ~ wt + hp",
+            ["am ~ wt", "am ~ wt + hp"],
             {"family": "binomial"},
             "glm(am ~ wt, binomial, d), glm(am ~ wt + hp, binomial, d)",
         ),
     ],
-    ids=["lm", "glm"],
+    ids=["lm", "lm-three-models", "glm"],
 )
 def test_compare_tidy_matches_r(
-    mtcars, r_table, model_class, small, big, kwargs, r_models
+    mtcars, r_table, model_class, formulas, kwargs, r_models
 ):
-    out = compare(
-        model_class(small, data=mtcars, **kwargs),
-        model_class(big, data=mtcars, **kwargs),
-        verbose=False,
-    )
+    models = [model_class(formula, data=mtcars, **kwargs) for formula in formulas]
+    out = compare(*models, verbose=False)
     expected = r_table(f"as.data.frame(broom::tidy(anova({r_models})))", d=mtcars)
     expected = expected.drop("term")
     assert_frame_equal(out.select(expected.columns), expected)

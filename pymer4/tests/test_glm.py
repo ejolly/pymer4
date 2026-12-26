@@ -69,18 +69,6 @@ def test_exponentiate_after_boot_exponentiates_boot_interval(titanic):
     np.testing.assert_allclose(odds["conf_high"], np.exp(model.result_fit["conf_high"]))
 
 
-def test_compare_glm_default_test_is_rs(mtcars, r_table):
-    # R's anova() picks the test from the family: likelihood-ratio for binomial
-    small = glm("am ~ wt", family="binomial", data=mtcars)
-    large = glm("am ~ wt + hp", family="binomial", data=mtcars)
-    out = compare(small, large)
-    expected = r_table(
-        "as.data.frame(broom::tidy(anova(glm(am ~ wt, binomial, d), glm(am ~ wt + hp, binomial, d))))",
-        d=mtcars,
-    )
-    assert out["p_value"][1] == pytest.approx(expected["p_value"][1])
-
-
 def test_glm_boot_warnings_print_once(mtcars, capsys):
     m = glm("am ~ wt + hp", data=mtcars, family="binomial")
     m.fit(conf_method="boot", nboot=30, parallel="no", seed=1)
