@@ -288,17 +288,6 @@ def test_skmer_predict_proba_binomial(titanic, r_vector):
     np.testing.assert_allclose(probabilities[:, 0], 1 - probabilities[:, 1])
 
 
-def test_skmer_classes_from_response(titanic, r_vector):
-    data = titanic.drop_nulls(["age"])
-    model = skmer("factor(alive) ~ age", family="binomial")
-    model.fit(data, data["alive"])
-    expected = r_vector(
-        "levels(model.response(model.frame(glm(factor(alive) ~ age, binomial, d))))",
-        d=data,
-    )
-    assert model.classes_.tolist() == expected
-
-
 def test_skmer_binomial_score_is_accuracy(titanic, r_vector):
     data = titanic.drop_nulls(["age"])
     model = skmer("survived ~ sex + age", family="binomial")
@@ -319,3 +308,66 @@ def test_skmer_binomial_fit_needs_two_classes(titanic, r_vector):
     model = skmer("factor(pclass) ~ age", family="binomial", verbose=False)
     with pytest.raises(ValueError, match=f"is a factor with {int(n_levels[0])} levels"):
         model.fit(data, data["pclass"])
+
+
+def test_skmer_classes_are_y_values(titanic, r_vector):
+    data = titanic.drop_nulls(["age"]).with_columns(y=pl.col("survived") + 1)
+    model = skmer("factor(y) ~ age + sex", family="binomial")
+    model.fit(data, data["y"])
+    assert model.classes_.tolist() == np.unique(data["y"]).tolist()
+
+    fit = "glm(factor(y) ~ age + sex, binomial, d)"
+    probability = r_vector(f"predict({fit}, type = 'response')", d=data)
+    levels = r_vector(f"levels(model.response(model.frame({fit})))", d=data)
+    r_probability = {levels[0]: 1 - probability, levels[1]: probability}
+    probabilities = model.predict_proba(data)
+    for column, label in enumerate(model.classes_):
+        np.testing.assert_allclose(probabilities[:, column], r_probability[str(label)])
+
+
+def test_skmer_enum_response(titanic, r_vector):
+    from sklearn.metrics import get_scorer, roc_auc_score
+
+    data = titanic.drop_nulls(["age"])
+    y = data["alive"].cast(pl.Enum(["yes", "no"]))
+    model = skmer("alive ~ age + sex", family="binomial").fit(data, y)
+
+    with_levels = "d$alive <- factor(d$alive, levels = c('yes', 'no'))"
+    expected = r_vector(
+        f"{with_levels}; coef(glm(alive ~ age + sex, binomial, d))", d=data
+    )
+    np.testing.assert_allclose([model.intercept_, *model.coef_], expected)
+    assert model.classes_.tolist() == ["no", "yes"]
+
+    # R models the probability of "no", its second level
+    probability_no = r_vector(
+        f"{with_levels}; predict(glm(alive ~ age + sex, binomial, d), type = 'response')",
+        d=data,
+    )
+    expected_auc = roc_auc_score(data["alive"] == "yes", 1 - probability_no)
+    np.testing.assert_allclose(get_scorer("roc_auc")(model, data, y), expected_auc)
+
+
+def test_skmer_weights_column(mtcars, r_vector):
+    model = skmer("carb ~ wt", family="poisson")
+    model.fit(mtcars.select("wt", "gear"), mtcars["carb"], weights="gear")
+    expected = r_vector("coef(glm(carb ~ wt, poisson, d, weights = gear))", d=mtcars)
+    np.testing.assert_allclose([model.intercept_, *model.coef_], expected)
+
+
+def test_skmer_partial_grouping_columns(sleep_g, r_vector):
+    formula = "Reaction ~ Days + (1 | Subject) + (1 | g)"
+    model = skmer(formula).fit(sleep_g, sleep_g["Reaction"])
+    fit = f"lme4::lmer({formula}, d)"
+
+    with_rfx = r_vector(f"predict({fit}, d, re.form = NULL)", d=sleep_g)
+    np.testing.assert_allclose(model.predict(sleep_g), with_rfx)
+    fixed_only = r_vector(f"predict({fit}, d, re.form = NA)", d=sleep_g)
+    np.testing.assert_allclose(model.predict(sleep_g.select("Days")), fixed_only)
+    with pytest.raises(ValueError, match="random-effect columns"):
+        model.predict(sleep_g.select("Days", "Subject"))
+
+    # A slope used only in a random-effect term is one of those columns
+    slope = skmer("Reaction ~ 1 + (Days | Subject)").fit(sleep_g, sleep_g["Reaction"])
+    with pytest.raises(ValueError, match=r"but not \['Days'\]"):
+        slope.predict(sleep_g.select("Subject"))

@@ -103,3 +103,10 @@ def test_fixed_effects_unknown_conf_method(mtcars):
     m = glm("am ~ wt", data=mtcars, family="binomial").fit()
     with pytest.raises(ValueError, match="profile"):
         fixed_effects(m, conf_method="Wald")
+
+
+@pytest.mark.parametrize("family", ["inverse_gaussian", "inverse.gaussian"])
+def test_family_inverse_gaussian_spellings(mtcars, r_vector, family):
+    m = glm("mpg ~ wt", data=mtcars, family=family).fit()
+    expected = r_vector("coef(glm(mpg ~ wt, inverse.gaussian, d))", d=mtcars)
+    np.testing.assert_allclose(m.params["estimate"], expected)

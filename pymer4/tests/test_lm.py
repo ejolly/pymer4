@@ -826,3 +826,44 @@ def test_compare_keeps_fitted_models(mtcars):
     boots = m1.result_boots
     compare(m1, lm("mpg ~ wt + hp", data=mtcars), verbose=False)
     assert m1.result_boots is boots
+
+
+def test_subset_polars_series(mtcars, r_vector):
+    keep = mtcars["cyl"] > 4
+    m = lm("mpg ~ wt", data=mtcars, subset=keep).fit()
+    expected = r_vector("coef(lm(mpg ~ wt, d, subset = cyl > 4))", d=mtcars)
+    np.testing.assert_allclose(m.params["estimate"], expected)
+
+    # A null in the mask reaches R as NA, which leaves the row out
+    with_null = keep.scatter(0, None)
+    m = lm("mpg ~ wt", data=mtcars, subset=with_null).fit()
+    expected = r_vector(
+        "coef(lm(mpg ~ wt, d, subset = replace(cyl > 4, 1, NA)))", d=mtcars
+    )
+    np.testing.assert_allclose(m.params["estimate"], expected)
+
+
+def test_set_contrasts_underscore_name(mtcars, r_vector):
+    data = mtcars.with_columns(g=col("cyl").cast(String))
+    m = lm("mpg ~ g", data=data)
+    m.set_contrasts({"g": "contr_sum"})
+    m.fit()
+    expected = r_vector(
+        "d$g <- factor(d$g); contrasts(d$g) <- contr.sum(3); coef(lm(mpg ~ g, d))",
+        d=data,
+    )
+    np.testing.assert_allclose(m.params["estimate"], expected)
+
+
+def test_summary_text_keeps_dot_formula(mtcars, r_vector, capsys):
+    # the R data is named "data", as pymer4 names it in the call
+    data = mtcars.select("mpg", "wt", "hp", "qsec")
+    lm("mpg ~ . - hp", data=data).fit().summary(pretty=False)
+    lines = capsys.readouterr().out.splitlines()
+    call = lines[lines.index("Call:") + 1]
+    expected = r_vector(
+        "out <- capture.output(summary(lm(mpg ~ . - hp, data = data)))"
+        "; out[which(out == 'Call:') + 1]",
+        data=data,
+    )
+    assert call == expected[0]

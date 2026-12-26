@@ -200,11 +200,9 @@ def test_plot_kwargs_customize(mtcars):
         .plot_fit(
             height=2,
             aspect=2,
-            color="red",
+            scatter_kws={"color": "red", "label": "estimates", "zorder": 5},
             interval_kws={"color": "blue"},
             ref_kws={"color": "black"},
-            label="estimates",
-            zorder=5,
         )
     )
     assert tuple(grid.figure.get_size_inches()) == pytest.approx((4, 2))
@@ -486,3 +484,19 @@ def test_plot_design_after_lme4_drops_columns(mtcars, r_table):
 def test_plot_vif_intercept_only_raises(mtcars):
     with pytest.raises(ValueError, match="at least two terms"):
         lm("mpg ~ 1", data=mtcars).fit().plot_vif()
+
+
+def test_plot_design_labels_after_dropped_level(mtcars, r_vector):
+    # g loses level "8" in the rows subset= keeps, so R drops its declared coding
+    data = mtcars.with_columns(g=col("cyl").cast(pl.String))
+    model = lm("mpg ~ g + wt", data=data, subset=data["cyl"] < 8)
+    model.set_contrasts({"g": "contr.sum"})
+    grid = model.plot_design()
+    expected = r_vector(
+        """d$g <- factor(d$g); contrasts(d$g) <- contr.sum(3)
+        colnames(model.matrix(lm(mpg ~ g + wt, d, subset = cyl < 8)))""",
+        d=data,
+    )
+    shown = [label.get_text() for label in grid.ax.get_xticklabels()]
+    assert shown == expected
+    assert _bracket_labels(grid.ax) == ["g: contr.treatment"]
