@@ -108,7 +108,7 @@ class lmer(model):
 
     @property
     def varying_spread_corr(self):
-        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``. Interval columns appear only when R gives intervals, e.g. after ``.fit(conf_method="boot")``; ``None`` until ``.fit()``"""
+        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``. Interval columns appear only when R gives intervals, after ``.fit(conf_method="profile")`` or ``"boot"``; ``None`` until ``.fit()``"""
         return self.ranef_var
 
     def _initialize(self):
@@ -150,6 +150,11 @@ class lmer(model):
         # residual SD from sigma() if it's missing.
         has_dispersion = self.family not in (None, *FAMILIES_WITHOUT_DISPERSION)
         has_cis = not has_dispersion
+        # broom.mixed's default, Wald, has no intervals for these parameters; a
+        # profile fit asks for lme4's profile intervals, as for the fixed effects
+        method = {}
+        if self._fit_kwargs["conf_method"] == "profile":
+            method = {"conf_method": "profile"}
         n_messages = len(self.r_console)
         try:
             spreads = tidy(
@@ -157,6 +162,7 @@ class lmer(model):
                 effects="ran_pars",
                 conf_int=has_cis,
                 conf_level=self._fit_kwargs["conf_level"],
+                **method,
             )
         except RRuntimeError:
             # broom.mixed fails on CIs for structures such as diag(x | g), which have
@@ -166,7 +172,7 @@ class lmer(model):
             spreads = tidy(self.r_model, effects="ran_pars")
             self.r_console[n_messages:n_with_error] = [
                 "pymer4: broom.mixed cannot calculate confidence intervals for these "
-                "random effects; only .fit(conf_method='boot') gives them\n"
+                "random effects; .fit(conf_method='boot') gives them\n"
             ]
         spreads = spreads.drop("effect", strict=False)
         if not has_cis:
@@ -276,7 +282,7 @@ class lmer(model):
 
                 - ``"satterthwaite"``: Satterthwaite t intervals (``lmerTest``), from `broom.mixed::tidy(conf.int = TRUE) <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_
                 - ``"wald"``: lme4's Wald intervals from the normal distribution (`confint.merMod(method = "Wald") <https://www.rdocumentation.org/packages/lme4/topics/confint.merMod>`_)
-                - ``"profile"``: lme4's profile-likelihood intervals (``confint.merMod(method = "profile")``)
+                - ``"profile"``: lme4's profile-likelihood intervals (``confint.merMod(method = "profile")``), also for the random-effect standard deviations and correlations, which takes much longer than the fixed effects alone
                 - ``"boot"``: bootstrapped intervals using `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, which performs a *parametric* bootstrap by default
 
                 Degrees of freedom and p-values are always Satterthwaite.
@@ -285,7 +291,7 @@ class lmer(model):
             parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
-            conf_level (float, optional): confidence level of the intervals, Satterthwaite, Wald, profile and bootstrap alike. Random-effect standard deviations and correlations get intervals only from the bootstrap. Defaults to 0.95
+            conf_level (float, optional): confidence level of the intervals, Satterthwaite, Wald, profile and bootstrap alike. Random-effect standard deviations and correlations get intervals from the profile and the bootstrap, not from the other methods. Defaults to 0.95
             bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"type": "semiparametric", "use_u": True}`` for a semiparametric bootstrap that resamples residuals. Defaults to None
             seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
             verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True

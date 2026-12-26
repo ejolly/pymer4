@@ -75,7 +75,7 @@ class glmer(_ExponentiableMixin, lmer):
             parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
-            conf_level (float, optional): confidence level of the intervals, Wald, profile and bootstrap alike. Random-effect standard deviations and correlations get intervals only from the bootstrap. Defaults to 0.95
+            conf_level (float, optional): confidence level of the intervals, Wald, profile and bootstrap alike. Random-effect standard deviations and correlations get intervals from the profile and the bootstrap, not from the other methods. Defaults to 0.95
             bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"use_u": True}`` to keep random effects fixed at their estimates and only resample responses. Defaults to None
             seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
             verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True

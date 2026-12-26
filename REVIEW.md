@@ -377,12 +377,10 @@ Status (2026-12-25): fixed, uncommitted; `pixi run tests-all` passes with 423 te
 
 ### Open
 
-- A column named after a Python keyword (`class`) cannot be used in `explore()`, and the error does not say why.
-- Random-effect intervals are blank in the summary of an `lmer` fit with profile intervals.
-- The bridge fails on a list of numbers that holds `None`.
-- `plot_explore(formula, s=10)` runs `explore()` in R before the keyword is rejected.
+- Fixed (`6cc22e7`): `None` among numbers in a list reaches R as `NA`; `plot_explore()` rejects a keyword before R runs.
+- Fixed (decided): `explore()` formulas take columns and levels named after Python keywords (`class`), with `"mem"` and `"ame"`; `fit(conf_method="profile")` gives the random-effect standard deviations and correlations profile intervals, as `confint(method = "profile")` does, at R's cost (0.4 s to 9.2 s on the sleep model).
 - `explore("factor(cyl)[4 - 6]")` gets the generic error.
-- Tests proposed and not yet approved: `test_subset_numbers_raise`, `test_data_subset_length_raises`, `test_load_old_style_state`.
+- `test_load_old_style_state` is written; `test_subset_numbers_raise` and `test_data_subset_length_raises` are not (Eshin).
 
 ## Checked and sound
 

@@ -6,6 +6,8 @@ does the parsing.
 
 import ast
 import copy
+import keyword
+import re
 from dataclasses import dataclass
 from itertools import product
 
@@ -413,15 +415,31 @@ def _mean_name(model, type, has_link):
     return "emmean" if name == "prediction" else name
 
 
+# Python's reserved words, which can be column or level names, e.g. class
+PYTHON_KEYWORDS = "|".join(sorted(set(keyword.kwlist) - {"True", "False", "None"}))
+PLACEHOLDER = "_reserved_word_"
+
+
 def _parse(side: str, formula: str) -> ast.expr:
-    """One side of the formula as a Python expression"""
+    """One side of the formula as a Python expression.
+
+    Python cannot parse its reserved words as names, so each one outside quotes gets a
+    prefix before parsing, which is taken off the names afterwards.
+    """
+    pieces = re.split(r"""("[^"]*"|'[^']*')""", side.strip())
+    for i in range(0, len(pieces), 2):  # the pieces outside quotes
+        pieces[i] = re.sub(rf"\b({PYTHON_KEYWORDS})\b", rf"{PLACEHOLDER}\1", pieces[i])
     try:
-        return ast.parse(side.strip(), mode="eval").body
+        expression = ast.parse("".join(pieces), mode="eval").body
     except SyntaxError:
         raise ValueError(
             f"Cannot read {formula!r}. Check its brackets, and put quotes around level "
             'names that are not a single word, e.g. g["Level 1" - B]'
         ) from None
+    for node in ast.walk(expression):
+        if isinstance(node, ast.Name):
+            node.id = node.id.removeprefix(PLACEHOLDER)
+    return expression
 
 
 def _split_sum(node: ast.expr) -> list[ast.expr]:

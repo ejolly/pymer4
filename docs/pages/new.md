@@ -129,7 +129,8 @@ Every plot method and `pymer4.plots` function passes its keyword arguments to `s
 - `.show_factors()` and `.show_contrasts()` work before fitting and list every factor in the fixed effects or on the left of a random-effect bar, including string columns and formula calls such as `factor(cyl)`, with the levels and coding R gives them by default
 - `at={"cyl": [4, 6]}` gives the right levels when the formula has `factor(cyl)`, in `.emmeans()` and `.empredict()`; R's `emmeans` can round or drop those levels
 - `glmer` summary tables leave out the residual error for `binomial` and `poisson` models, where lme4 always reports 1, and `glm` and `glmer` tables leave out the `df` column when every test is a z test
-- `.ranef_var` leaves out `conf_low` and `conf_high` when R gives no intervals, as after a default fit
+- `.ranef_var` leaves out `conf_low` and `conf_high` when R gives no intervals, as after a default fit. `.fit(conf_method="profile")` gives the random-effect standard deviations and correlations lme4's profile intervals, in `.ranef_var` and the summary table; profiling them takes much longer than the fixed effects alone (9 seconds for `Reaction ~ Days + (Days | Subject)` on the sleep data)
+- `.explore()` formulas can name columns and levels that are Python keywords, e.g. `class` or `in`
 - a message R repeats within one method call appears once in `r_console`, such as lme4's convergence warning, which lmerTest's Satterthwaite refit emits a second time
 - `glmer` fits log lme4's warning "the hat matrix may not make sense for GLMMs" without printing it; it concerns the `.hat` column, which pymer4 does not use. `.show_logs()` shows it
 - pymer4 sets R's `warn` option to 1 when it is at R's default of 0, so R prints each warning as it occurs and the model whose call raised it logs it
