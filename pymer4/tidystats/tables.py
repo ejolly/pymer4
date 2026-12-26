@@ -39,11 +39,11 @@ def _sig_stars(val):
 
 
 def _format_p_values(column, decimals):
-    """Expression that formats a p-value column as text: "<.001" for small values, blank for missing ones."""
+    """Expression that formats a p-value column as text: "<.001" for small values, blank for missing ones, R's ``NA`` and ``NaN``."""
     return (
         pl.when(col(column).lt(0.001))
         .then(pl.lit("<.001"))
-        .otherwise(col(column).round_sig_figs(decimals + 1).cast(str))
+        .otherwise(col(column).fill_nan(None).round_sig_figs(decimals + 1).cast(str))
         .fill_null("")
         .alias(column)
     )

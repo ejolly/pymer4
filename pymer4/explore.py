@@ -13,7 +13,7 @@ from itertools import product
 
 import numpy as np
 from polars import DataFrame, lit
-from .tidystats.bridge import importr
+from .tidystats.bridge import importr, _python_column_name
 
 from .tidystats.emmeans_lib import (
     _r_contrast_method,
@@ -343,7 +343,7 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
             options["link_intervals"] = True
         estimates = average()
         estimates = estimates[_emmeans_row_order(estimates, values)]
-        labels, n_groups = estimates.select(list(values)), 1
+        labels, n_groups = estimates.select(_table_columns(values)), 1
     else:
         # The weights have to follow marginaleffects' row order, so get the rows first
         rows = average(vcov=False)
@@ -357,14 +357,16 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
         estimates = average(hypothesis=hypothesis)
         labels = DataFrame({"contrast": list(contrasts) * n_groups})
         if by:
-            groups = rows[order][::n_combinations].select(term.name for term in by)
+            groups = rows[order][::n_combinations].select(
+                _table_columns(term.name for term in by)
+            )
             repeats = np.repeat(np.arange(n_groups), n_contrasts)
             labels = labels.hstack(groups[repeats])
 
     if contrasts is not None:
         estimate_name = "estimate"
     elif slope:
-        estimate_name = f"{target.name}_trend"
+        estimate_name = f"{_python_column_name(target.name)}_trend"
     else:
         estimate_name = _mean_name(model, type, has_link)
     if "df" not in estimates.columns:
@@ -390,13 +392,18 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
     return labels.hstack(estimates)
 
 
+def _table_columns(names):
+    """The columns of a table from R for the predictors ``names``: the bridge writes ``a.b`` as ``a_b``"""
+    return [_python_column_name(name) for name in names]
+
+
 def _emmeans_row_order(rows, values):
     """Positions of ``rows`` in the order emmeans lists them: values as requested, first variable fastest"""
     if not values:
         return [0]
     position = {
         tuple(_level_text(value) for value in row): i
-        for i, row in enumerate(rows.select(list(values)).iter_rows())
+        for i, row in enumerate(rows.select(_table_columns(values)).iter_rows())
     }
     # product() varies the last variable fastest, so reverse on the way in and out
     combinations = product(*reversed(values.values()))
@@ -439,7 +446,17 @@ def _parse(side: str, formula: str) -> ast.expr:
     for node in ast.walk(expression):
         if isinstance(node, ast.Name):
             node.id = node.id.removeprefix(PLACEHOLDER)
-    return expression
+    return _JoinDottedNames().visit(expression)
+
+
+class _JoinDottedNames(ast.NodeTransformer):
+    """Make ``a.b``, which Python reads as attribute ``b`` of ``a``, the one name ``a.b``, as in R"""
+
+    def visit_Attribute(self, node):
+        self.generic_visit(node)
+        if isinstance(node.value, ast.Name):
+            return ast.Name(f"{node.value.id}.{node.attr.removeprefix(PLACEHOLDER)}")
+        return node
 
 
 def _split_sum(node: ast.expr) -> list[ast.expr]:

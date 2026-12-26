@@ -200,6 +200,12 @@ def test_R2polars_keeps_missing_values():
     assert out["lgl"].to_list() == [None, True]
 
 
+def test_R2polars_keeps_nan():
+    # R's NaN stays NaN; NA is null
+    out = ts.R2polars(ro.r("data.frame(x = c(1, NaN, NA))"))
+    assert out["x"].is_nan().to_list() == [False, True, None]
+
+
 def test_R2polars_types_without_values():
     # A column with no rows or only NA keeps the type it has in R
     all_na = ts.R2polars(ro.r("data.frame(text = c(NA_character_, NA_character_))"))

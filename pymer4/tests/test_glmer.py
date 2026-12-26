@@ -252,7 +252,7 @@ def test_augment_response_columns_match_r(sleep, r_vector):
     data = sleep.with_columns(slow=(pl.col("Reaction") > 300).cast(pl.Int64))
     model = glmer("slow ~ Days + (Days | Subject)", data=data, family="binomial")
     model.fit(verbose=False)
-    assert model.data[".std_resid"].null_count() > 0
+    assert model.data[".std_resid"].is_nan().any()
     np.testing.assert_allclose(
         model.data[".mu"], r_vector("fitted(m)", m=model.r_model)
     )

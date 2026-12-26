@@ -354,6 +354,26 @@ def _r_column_types(rdf, names):
     return types
 
 
+def _restore_nan(rdf, pl_df):
+    """Make R's ``NaN`` a polars ``NaN``: pandas holds ``NaN`` and ``NA`` alike, and polars reads both as null.
+
+    Uses `base::is.nan() <https://www.rdocumentation.org/packages/base/topics/is.finite>`_, which is False for ``NA``.
+    """
+    for position, column in enumerate(rdf):
+        if not isinstance(column, ro.vectors.FloatVector) or "Date" in column.rclass:
+            continue
+        is_nan = np.asarray(lib_base.is_nan(column), dtype=bool)
+        if is_nan.any():
+            name = pl_df.columns[position]
+            pl_df = pl_df.with_columns(
+                pl.when(pl.Series(is_nan))
+                .then(float("nan"))
+                .otherwise(pl.col(name))
+                .alias(name)
+            )
+    return pl_df
+
+
 def R2polars(rdf):
     """Local conversion of R dataframe to polars as recommended by rpy2
 
@@ -363,7 +383,7 @@ def R2polars(rdf):
         rdf (R data.frame): R data.frame or tibble
 
     Returns:
-        DataFrame: polars DataFrame with ``.`` in column names replaced by ``_`` (a leading ``.`` is kept) and any ``.rownames`` column dropped; character, logical and integer columns are ``String``, ``Boolean`` and ``Int64`` columns, also when they have no rows or only ``NA``; factors, ordered or not, become ``pl.Enum`` columns with R's levels in R's order, unused levels included, and ``NA`` as null; ``rdf`` unchanged if already a polars DataFrame
+        DataFrame: polars DataFrame with ``.`` in column names replaced by ``_`` (a leading ``.`` is kept) and any ``.rownames`` column dropped; character, logical and integer columns are ``String``, ``Boolean`` and ``Int64`` columns, also when they have no rows or only ``NA``; factors, ordered or not, become ``pl.Enum`` columns with R's levels in R's order, unused levels included, and ``NA`` as null; in number columns ``NA`` is null and ``NaN`` stays ``NaN``; ``rdf`` unchanged if already a polars DataFrame
     """
     if not isinstance(rdf, pl.DataFrame):
         if any(lib_base.is_matrix(column)[0] for column in rdf):
@@ -391,6 +411,7 @@ def R2polars(rdf):
             if isinstance(column, ro.vectors.FactorVector)
         }
         pl_df = pl.from_pandas(pandas_df).cast(_r_column_types(rdf, pandas_df.columns))
+        pl_df = _restore_nan(rdf, pl_df)
         if dates:
             # rpy2 hands R's Date columns over as days since 1970-01-01
             pl_df = pl_df.with_columns(pl.col(dates).cast(pl.Int32).cast(pl.Date))
@@ -438,12 +459,21 @@ def R2numpy(rarr):
     return rarr
 
 
+def _python_column_name(name):
+    """The polars name of R's column ``name``: '.' becomes '_', except a leading '.' (R's ``.std.resid`` is ``.std_resid``), so R's added columns never clash with data columns"""
+    prefix = "." if name.startswith(".") else ""
+    return prefix + name.removeprefix(".").replace(".", "_")
+
+
 def _Rdot_to_Pyunder(df):
-    """Replace '.' in column names with '_', keeping a leading '.' (e.g. R's ``.std.resid`` becomes ``.std_resid``) so R's added columns never clash with data columns"""
-    new_cols = []
-    for c in df.columns:
-        prefix = "." if c.startswith(".") else ""
-        new_cols.append(prefix + c.removeprefix(".").replace(".", "_"))
+    """Rename the columns of ``df`` with ``_python_column_name()``; raises if two columns would get the same name"""
+    new_cols = [_python_column_name(c) for c in df.columns]
+    for old_name, new_name in zip(df.columns, new_cols):
+        if new_cols.count(new_name) > 1 and old_name != new_name:
+            raise ValueError(
+                f"R's columns {old_name!r} and {new_name!r} would both be named "
+                f"{new_name!r}, because '.' in a column name becomes '_'. Rename one of them in the data"
+            )
     df.columns = new_cols
     return df
 

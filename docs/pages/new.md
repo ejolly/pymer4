@@ -132,7 +132,7 @@ Every plot method and `pymer4.plots` function passes its keyword arguments to `s
 - `at={"cyl": [4, 6]}` gives the right levels when the formula has `factor(cyl)`, in `.emmeans()` and `.empredict()`; R's `emmeans` can round or drop those levels
 - `glmer` summary tables leave out the residual error for `binomial` and `poisson` models, where lme4 always reports 1, and `glm` and `glmer` tables leave out the `df` column when every test is a z test
 - `.ranef_var` leaves out `conf_low` and `conf_high` when R gives no intervals, as after a default fit. `.fit(conf_method="profile", profile_varying=True)` gives the random-effect standard deviations and correlations lme4's profile intervals, in `.ranef_var` and the summary table; profiling them takes much longer than the fixed effects alone (9 seconds for `Reaction ~ Days + (Days | Subject)` on the sleep data, against 0.4), so it is off by default
-- `.explore()` formulas can name columns and levels that are Python keywords, e.g. `class` or `in`
+- `.explore()` formulas can name columns and levels that are Python keywords, e.g. `class` or `in`, and columns with a dot in their name, e.g. `Sepal.Length`
 - a message R repeats within one method call appears once in `r_console`, such as lme4's convergence warning, which lmerTest's Satterthwaite refit emits a second time
 - `glmer` fits log lme4's warning "the hat matrix may not make sense for GLMMs" without printing it; it concerns the `.hat` column, which pymer4 does not use. `.show_logs()` shows it
 - pymer4 sets R's `warn` option to 1 when it is at R's default of 0, so R prints each warning as it occurs and the model whose call raised it logs it
@@ -155,6 +155,9 @@ Every plot method and `pymer4.plots` function passes its keyword arguments to `s
 - new data for `.predict()` can hold plain values for columns set as factors, e.g. the integer `4` for `cyl`; R previously rejected them
 - `.empredict()` and `.emmeans()` accept numpy integers, floats and booleans in `at`, alone or in a list, e.g. `{"x": np.mean(x)}`. So does `.simulate()` for the number of simulations
 - a data column named `_row` no longer breaks `.fit()`
+- a model whose formula uses two columns that differ only by `.` and `_`, e.g. `a.b` and `a_b`, raises a `ValueError` that names them; both would be named `a_b` in tables from R
+- a positional dict passed to a `tidystats` function becomes an R list, as a keyword dict does
+- text, logical and integer columns of tables from R keep their type when they have no rows or only missing values; they were `Float64`
 - `tidystats` functions convert pymer4 models passed as keyword arguments, and lists of booleans become R logical vectors, with `None` as `NA`
 - `tidystats.fixef()` and `ranef()` accept pymer4 models, and the functions in `tidystats.multimodel` raise a clear `TypeError` for unsupported inputs
 - fits with `na.action = na.exclude` keep the rows R dropped as nulls in `.fitted`, `.resid` and the other columns `.fit()` adds

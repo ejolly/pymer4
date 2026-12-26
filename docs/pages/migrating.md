@@ -24,6 +24,7 @@ These run as before but return different numbers or a different kind of result.
 | `tidystats.model_params()` of an `lmer` fit | `parameters`' residual df | Satterthwaite df, as everywhere in pymer4 | `ci_method="residual"` for `parameters`' default |
 | `tidystats.model_matrix(m)` | distinct rows | one row per observation used in the fit; `unique=` raises `TypeError` | `.unique(maintain_order=True)` |
 | `.formula` | spaces removed | the formula as written | none |
+| numbers R returns as `NaN`, e.g. `.data[".std_resid"]` where the leverage is 1, or the standard errors of a model with no residual df | null | `NaN`; R's `NA` is still null. Aggregations such as `.mean()` return `NaN` and `.drop_nulls()` keeps the rows | `.fill_nan(None)` |
 | `model(..., subset=[True, False, ...])`, a list of booleans | reached R as 1s and 0s, R's row numbers, so the fit used the first row once per True | the rows marked True | none |
 | `skmer.model_` | the pymer4 model, not fitted | the fitted pymer4 model, with all its results | none |
 | `skmer.feature_names_`, `n_features_in_` | the formula's predictors | design-matrix columns without the intercept, e.g. `speciesGentoo` | none |
