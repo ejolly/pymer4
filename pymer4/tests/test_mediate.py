@@ -137,9 +137,16 @@ def test_mediate_factor_treatment_matches_r(mtcars):
     model_y = lm("mpg ~ wt + cyl", mtcars)
     model_m.set_factors("cyl")
     model_y.set_factors("cyl")
-    contrast = {"control.value": "4", "treat.value": "8"}
     ro.r("set.seed(1)")
-    out = mediate(model_m, model_y, treat="cyl", mediator="wt", nboot=50, **contrast)
+    out = mediate(
+        model_m,
+        model_y,
+        treat="cyl",
+        mediator="wt",
+        nboot=50,
+        control_value="4",
+        treat_value="8",
+    )
     expected = r_rows(
         model_m,
         model_y,
@@ -148,7 +155,7 @@ def test_mediate_factor_treatment_matches_r(mtcars):
         mediator="wt",
         boot=True,
         sims=50,
-        **contrast,
+        **{"control.value": "4", "treat.value": "8"},
     )
     assert_frame_equal(out.select(NUMERIC), expected.select(NUMERIC))
 

@@ -22,6 +22,8 @@ def mediate(
     nboot=1000,
     conf_level=0.95,
     conf_method="perc",
+    control_value=0,
+    treat_value=1,
     **kwargs,
 ):
     """Test whether the effect of a treatment on an outcome goes through a mediator. Uses `mediation::mediate() <https://www.rdocumentation.org/packages/mediation/topics/mediate>`_ and returns the table R prints for `summary.mediate() <https://www.rdocumentation.org/packages/mediation/topics/summary.mediate>`_.
@@ -35,7 +37,7 @@ def mediate(
 
     R returns these four rows when the outcome model is linear and has no treatment-by-mediator interaction. Otherwise, e.g. for a binomial outcome, the effects depend on the treatment level and R returns ten rows: the ACME, ADE and proportion mediated under control, under treatment and averaged over the two, and the total effect.
 
-    Effects compare two values of the treatment, R's ``control.value = 0`` and ``treat.value = 1`` by default, so for a continuous treatment they are the effects of going from 0 to 1. Pass other values with ``**{"control.value": ..., "treat.value": ...}``. For a factor treatment the values are level names; pass them, because R otherwise compares the first two levels.
+    Effects compare two values of the treatment, ``control_value`` and ``treat_value``. R's defaults are 0 and 1, so for a continuous treatment they are the effects of going from 0 to 1. For a factor treatment the values are level names; pass them, because R otherwise compares the first two levels.
 
     Models can be ``lm``, ``glm``, ``lmer`` or ``glmer``. For mixed models R supports one grouping factor per model and quasi-Bayesian intervals only. The table gives the effects averaged over groups; the effects for each group are in the R object that :func:`pymer4.tidystats.mediate` returns.
 
@@ -50,7 +52,9 @@ def mediate(
         nboot (int, optional): Number of bootstrap samples or simulations, R's ``sims``. Defaults to 1000.
         conf_level (float, optional): Confidence level. Defaults to 0.95.
         conf_method (str, optional): Bootstrap interval type, R's ``boot.ci.type``: "perc" or "bca". Defaults to "perc".
-        **kwargs: passed to ``mediation::mediate()`` with R's names, e.g. ``covariates``, ``robustSE`` or ``**{"control.value": 0, "treat.value": 1}``. R's ``sims``, ``conf.level`` and ``boot.ci.type`` are set by ``nboot``, ``conf_level`` and ``conf_method``
+        control_value (float | str, optional): the treatment value effects are compared from, R's ``control.value``: a number, or a level name for a factor treatment. Defaults to 0.
+        treat_value (float | str, optional): the treatment value effects are compared to, R's ``treat.value``. Defaults to 1.
+        **kwargs: passed to ``mediation::mediate()`` with R's names, e.g. ``covariates`` or ``robustSE``. R's ``sims``, ``conf.level`` and ``boot.ci.type`` are set by ``nboot``, ``conf_level`` and ``conf_method``
 
     Returns:
         polars.DataFrame: one row per effect, with R's labels, in ``effect``, ``estimate``, ``conf_low``, ``conf_high`` and ``p_value``
@@ -81,7 +85,12 @@ def mediate(
         mediator,
         boot=boot,
         sims=nboot,
-        **{"conf.level": conf_level, "boot.ci.type": conf_method},
+        **{
+            "conf.level": conf_level,
+            "boot.ci.type": conf_method,
+            "control.value": control_value,
+            "treat.value": treat_value,
+        },
         **kwargs,
     )
     return ts_mediation.mediate_summary(result)
