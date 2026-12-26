@@ -3,7 +3,7 @@
 Every function takes a polars table and returns a seaborn ``FacetGrid``. They share one look and one way to customize it:
 
 - keyword arguments that ``sns.FacetGrid`` accepts (``height``, ``aspect``, ``col_wrap``, ``palette``, ``sharex``, ...) go to the grid;
-- other keyword arguments go to the call that draws the points, lines or bars (``color``, ``marker``, ``s``, ``alpha``, ...);
+- other keyword arguments go to the call that draws the points, lines or bars (``color``, ``marker``, ``s``, ``alpha``, ...), except in ``explore()``, which draws points or a line depending on the table: there they go in ``scatter_kws`` (points, ``ax.scatter``) or ``line_kws`` (lines, ``ax.plot``), and other keyword arguments must be ``sns.FacetGrid``'s;
 - ``interval_kws`` restyles intervals and ``ref_kws`` restyles reference and guide lines.
 
 No function sets a seaborn theme, so ``sns.set_theme()`` applies to every plot.
@@ -329,6 +329,8 @@ def explore(
     hue=None,
     col=None,
     factors=None,
+    scatter_kws=None,
+    line_kws=None,
     interval_kws=None,
     ref_kws=None,
     **kwargs,
@@ -343,16 +345,25 @@ def explore(
         hue (str, optional): column drawn in colours
         col (str, optional): column drawn in panels
         factors (set, optional): numeric columns to treat as categories, e.g. ``cyl`` of ``factor(cyl)``
+        scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``s``, ``marker``, ``color``, ...); ignored when ``x`` is drawn as a line. A ``color`` here colours the points and their error bars in every panel and hue
+        line_kws (dict, optional): style of the line (`ax.plot() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.plot.html>`_: ``linewidth``, ``marker``, ``markersize``, ``color``, ...); ignored when the rows are drawn as points. A ``color`` here colours the line and its band in every panel and hue
         interval_kws (dict, optional): style of the bands (``ax.fill_between``) or error bars (``ax.vlines``)
         ref_kws (dict, optional): style of the reference line
-        **kwargs: ``sns.FacetGrid`` arguments, or line styles (``ax.plot``) when ``x`` is drawn as a line and point styles (``ax.scatter``) otherwise
+        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ``col_wrap``, ``sharey``, ``palette``, ``hue_order``, ...)
 
     Returns:
         FacetGrid: the plot
 
     Raises:
+        TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``s=``; point and line styles go in ``scatter_kws`` and ``line_kws``
         ValueError: if more than three columns vary, or a varying column is not one of ``x``, ``hue`` or ``col``
     """
+    not_grid = sorted(set(kwargs) - _GRID_PARAMS)
+    if not_grid:
+        raise TypeError(
+            f"Keyword arguments go to sns.FacetGrid, which does not take {not_grid}; "
+            "pass point styles in scatter_kws={...} (ax.scatter) and line styles in line_kws={...} (ax.plot)"
+        )
     estimate, interval, chosen, title = _explore_layout(table, x, hue, col)
     x, hue, col = chosen["x"], chosen["hue"], chosen["col"]
     if (
@@ -396,11 +407,14 @@ def explore(
         # Only the levels with rows get a panel; a factor column can carry more
         "col_order": table[col].unique(maintain_order=True).to_list() if col else None,
     }
-    grid, draw_kws, interval_kws, ref_kws = _grid(
+    grid, _, interval_kws, ref_kws = _grid(
         table, interval_kws, ref_kws, **{**layout, **kwargs}
     )
+    draw_kws = (line_kws if is_line else scatter_kws) or {}
 
-    def draw(data, color=COLOR, **kws):
+    def draw(data, color=COLOR, label=None):
+        # a color in scatter_kws or line_kws also colours the intervals
+        color = draw_kws.get("color", color)
         ax = plt.gca()
         if is_line:
             data = data.sort_values(x)
@@ -411,7 +425,9 @@ def explore(
                     data[interval[1]],
                     **{"color": color, **BAND_KWS, **interval_kws},
                 )
-            ax.plot(data[x], data[estimate], color=color, **kws)
+            ax.plot(
+                data[x], data[estimate], **{"label": label, **draw_kws, "color": color}
+            )
             return
         # categories at 0, 1, ...; hues side by side within each
         width = 0.4 if len(hue_order) > 1 else 0
@@ -428,7 +444,11 @@ def explore(
                 data[interval[1]],
                 **{"color": color, **INTERVAL_KWS, **interval_kws},
             )
-        ax.scatter(position, data[estimate], **{"color": color, "zorder": 3, **kws})
+        ax.scatter(
+            position,
+            data[estimate],
+            **{"label": label, "zorder": 3, **draw_kws, "color": color},
+        )
         names = [str(v) for v in x_order]
         # long names such as contrasts would overlap
         long_names = max(len(n) for n in names) > 10
@@ -439,7 +459,7 @@ def explore(
             ha="right" if long_names else "center",
         )
 
-    grid.map_dataframe(draw, **draw_kws)
+    grid.map_dataframe(draw)
     if hue:
         grid.add_legend()
     # emmeans' ratios of means, e.g. odds ratios, are drawn on a log axis

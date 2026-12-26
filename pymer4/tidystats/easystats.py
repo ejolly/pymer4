@@ -1,3 +1,5 @@
+import rpy2.robjects as ro
+
 from .bridge import importr
 
 from .bridge import R2numpy, ensure_py_output, ensure_r_input, to_dict
@@ -12,6 +14,7 @@ __all__ = [
     "get_fixed_params",
     "get_param_names",
     "model_params",
+    "coefficient_name",
     "is_mixed_model",
     "is_converged",
     "check_collinearity",
@@ -210,6 +213,25 @@ def model_params(r_model, **kwargs):
     out = params.model_parameters(r_model, **kwargs)
     out = insight.standardize_names(out, style="broom")
     return out
+
+
+@ensure_r_input
+def coefficient_name(r_model, exponentiate=False):
+    """The name R's `parameters::model_parameters() <https://easystats.github.io/parameters/reference/model_parameters.html>`_ gives a model's coefficients (its ``coefficient_name`` attribute), e.g. "Odds Ratio" for an exponentiated logistic model, "IRR" for an exponentiated poisson model, "Log-Odds" for a logistic model, and "Coefficient" when R has no special name, e.g. for ``lm`` or a probit model.
+
+    Calls ``model_parameters(effects = "fixed", ci = NULL)``, which skips intervals and random effects: the name does not depend on them.
+
+    Args:
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        exponentiate (bool, optional): the name of exponentiated coefficients. Defaults to False
+
+    Returns:
+        str: the coefficients' name
+    """
+    out = params.model_parameters(
+        r_model, exponentiate=exponentiate, effects="fixed", ci=ro.NULL
+    )
+    return lib_base.attr(out, "coefficient_name")[0]
 
 
 @ensure_py_output

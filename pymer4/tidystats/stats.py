@@ -4,14 +4,15 @@ import rpy2.robjects as ro
 from .bridge import importr
 
 from .bridge import (
-    R2numpy,
-    R2polars,
     convert_argkwarg_model,
     ensure_py_output,
     ensure_r_input,
     numpy2R,
 )
 from .tibble import as_tibble
+
+# boot_lm is kept importable from here
+from .boot_lib import boot_lm  # noqa: F401
 
 __all__ = [
     "lm",
@@ -26,18 +27,17 @@ __all__ = [
     "used_rows",
     "augmented_rows",
     "sigma",
-    "boot_lm",
     "set_codings",
+    "contrast_codings",
+    "family",
     "matrix_rank",
     "p_adjust",
 ]
 
 lib_stats = importr("stats")
-lib_boot = importr("boot")
-lib_insight = importr("insight")
 lib_base = importr("base")
 lib_lme4 = importr("lme4")
-lib_broom = importr("broom")
+stats_namespace = lib_base.asNamespace("stats")
 
 
 @ensure_r_input
@@ -149,8 +149,12 @@ def _r_design_matrix(formula, data, weights=None, subset=None):
         for name, value in row_arguments.items()
         if value is not None and value is not ro.NULL
     }
+    # As lm() and lme4 call it: a factor level with no rows left has no column
     frame = lib_stats.model_frame(
-        lib_lme4.subbars(r_formula), data=data, **row_arguments
+        lib_lme4.subbars(r_formula),
+        data=data,
+        **{"drop.unused.levels": True},
+        **row_arguments,
     )
     fixed = lib_lme4.nobars(r_formula)
     matrix = lib_stats.model_matrix(fixed, data=frame)
@@ -259,107 +263,6 @@ def sigma(r_model):
     return lib_stats.sigma(r_model)[0]
 
 
-@ensure_r_input
-def boot_lm(
-    r_model,
-    nboot=1000,
-    parallel="multicore",
-    ncpus=4,
-    conf_level=0.95,
-    conf_type="perc",
-):
-    """Case-resampling bootstrap of an `lm` or `glm` model with `boot::boot <https://www.rdocumentation.org/packages/boot/topics/boot>`_, summarized with `boot::boot.ci <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_ and `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_. Resamples the rows R used in the fit, recovered with `insight::get_data <https://easystats.github.io/insight/reference/get_data.html>`_. Each resample is refit with the model's `terms() <https://www.rdocumentation.org/packages/stats/topics/terms>`_, so formula transforms that depend on the data, such as ``scale(x)`` and ``poly(x, 2)``, keep the values they took on the original data, as in ``predict()``. Use R's ``set.seed()`` for reproducible results.
-
-    Args:
-        r_model (R model | pymer4 model): `lm` or `glm` model
-        nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
-        parallel (str, optional): Parallelization method: "no", "multicore", or "snow". Defaults to "multicore".
-        ncpus (int, optional): Number of cores to use. Defaults to 4.
-        conf_level (float, optional): Confidence level. Defaults to 0.95.
-        conf_type (str, optional): Interval type: "perc", "basic", "norm", or "bca". Defaults to "perc".
-
-    Returns:
-        tuple: (cis, boots): ``term``, ``statistic`` (the estimate), ``bias``, ``std_error``, ``conf_low`` and ``conf_high`` per coefficient, the first four from `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_ of the bootstrap, and the bootstrap samples with one column per coefficient and one row per successful replicate
-
-    Raises:
-        ValueError: if ``conf_type`` is not one of the supported interval types
-    """
-
-    # Statistic for boot::boot(): given a fitted lm or glm, returns function(d, i) that
-    # refits the model to rows i of d with update() and returns the coefficients. The
-    # refit's formula is terms(model), whose predvars hold the values data-dependent
-    # transforms took on the original data (scale(x), poly(x, 2)),
-    # as predict() uses them; the formula itself would recompute them on each
-    # resample. The model's weights (one per fitted row)
-    # are resampled with their rows. d holds only the rows the model used, so the
-    # refit drops the model's subset, which indexes the rows of the original data.
-    # A refit that fails, or that cannot estimate the
-    # same coefficients as the original (e.g. a factor level missing from the
-    # resample), gives NA for every coefficient. Written in R because boot::boot()
-    # may run it on forked workers, which cannot call back into Python.
-    refit_coefficients = ro.r(
-        """
-        function(model) {
-            original <- stats::coef(model)
-            weights <- stats::model.weights(stats::model.frame(model))
-            function(d, i) {
-                refit <- stats::update(model, data = d[i, , drop = FALSE], evaluate = FALSE)
-                refit$formula <- stats::terms(model)
-                refit$weights <- weights[i]
-                refit$subset <- NULL
-                coefs <- tryCatch(stats::coef(eval(refit)), error = function(e) NULL)
-                if (length(coefs) != length(original) ||
-                    !identical(unname(is.na(coefs)), unname(is.na(original)))) {
-                    return(rep(NA_real_, length(original)))
-                }
-                coefs
-            }
-        }
-        """
-    )
-
-    # Component of a boot::boot.ci() result that holds each interval type
-    BOOT_CI_COMPONENTS = {
-        "perc": "percent",
-        "basic": "basic",
-        "norm": "normal",
-        "bca": "bca",
-    }
-
-    if conf_type not in BOOT_CI_COMPONENTS:
-        raise ValueError(
-            f"conf_type must be one of {list(BOOT_CI_COMPONENTS)}, not {conf_type!r}"
-        )
-
-    # The rows and variables R fitted, without rows dropped for missing values
-    data = lib_insight.get_data(r_model)
-    out = lib_boot.boot(
-        data, refit_coefficients(r_model), R=nboot, parallel=parallel, ncpus=ncpus
-    )
-    terms = list(out.rx2("t0").names)
-    estimated = ~np.isnan(R2numpy(out.rx2("t0")))
-    replicates = R2numpy(out.rx2("t"))
-    succeeded = np.isfinite(replicates[:, estimated]).all(axis=1)
-
-    # boot.ci() leaves out failed (NA) replicates itself
-    component = BOOT_CI_COMPONENTS[conf_type]
-    limits = np.full((len(terms), 2), np.nan)
-    for k in np.flatnonzero(estimated):
-        ci = lib_boot.boot_ci(out, conf=conf_level, type=conf_type, index=int(k) + 1)
-        limits[k] = R2numpy(ci.rx2(component))[0, -2:]
-    cis = pl.DataFrame(
-        {"term": terms, "conf_low": limits[:, 0], "conf_high": limits[:, 1]}
-    )
-    # broom::tidy() also leaves out failed (NA) replicates, and drops the rows of
-    # coefficients that are NA in every replicate (aliased), which get null
-    summary = R2polars(lib_broom.tidy_boot(out))
-    cis = cis.join(summary, on="term", how="left", maintain_order="left").select(
-        "term", "statistic", "bias", "std_error", "conf_low", "conf_high"
-    )
-    boots = pl.DataFrame(replicates[succeeded], schema=terms, orient="row")
-    return cis, boots
-
-
 def set_codings(r_data, codings):
     """Set contrast codings on columns of an R data.frame, as ``contrasts(d$g) <- contr.sum(levels(d$g))``.
 
@@ -372,9 +275,8 @@ def set_codings(r_data, codings):
     Args:
         r_data (R data.frame): the data
         codings (dict): column name to either the name of an R ``stats`` coding
-            function (``"contr.treatment"``, ``"contr.sum"``, ``"contr.helmert"``
-            or ``"contr.poly"``) or a coding matrix (ndarray, one row per level),
-            set as it is
+            function, one of :func:`contrast_codings`, e.g. ``"contr.sum"``, or a
+            coding matrix (ndarray, one row per level), set as it is
 
     Returns:
         R data.frame: the data with the coded columns
@@ -389,11 +291,36 @@ def set_codings(r_data, codings):
         if isinstance(coding, np.ndarray):
             matrix = numpy2R(coding)
         else:
-            coding_function = getattr(lib_stats, coding.replace(".", "_"))
+            coding_function = lib_base.get(coding, envir=stats_namespace)
             matrix = coding_function(levels)
         values = set_contrasts(values, value=matrix)
         r_data = set_column(r_data, column, value=values)
     return r_data
+
+
+def contrast_codings():
+    """Names of R's contrast-coding functions: the functions ``stats`` exports whose names start with ``contr.``, from `base::getNamespaceExports() <https://www.rdocumentation.org/packages/base/topics/ns-reflect>`_. Each makes a coding matrix, e.g. `stats::contr.sum() <https://www.rdocumentation.org/packages/stats/topics/contrast>`_.
+
+    Returns:
+        list[str]: the names in alphabetical order, e.g. ``["contr.SAS", "contr.helmert", "contr.poly", "contr.sum", "contr.treatment"]``
+    """
+    exports = lib_base.getNamespaceExports("stats")
+    return sorted(name for name in exports if name.startswith("contr."))
+
+
+def family(name, link="default"):
+    """An R family object from `stats::family() <https://www.rdocumentation.org/packages/stats/topics/family>`_ functions, e.g. ``stats::binomial()``, and the name of the link it uses.
+
+    Args:
+        name (str): name of the family function, e.g. "binomial", "poisson" or "Gamma"
+        link (str, optional): name of the link, passed as ``link``; "default" calls the family function without it, which gives the family's canonical link. Defaults to "default"
+
+    Returns:
+        tuple: (r_family, link_name): the R family object, to pass as ``family`` to ``glm()`` or ``glmer()``, and its ``$link``, e.g. "logit" for ``binomial()``
+    """
+    family_function = getattr(lib_stats, name)
+    r_family = family_function() if link == "default" else family_function(link=link)
+    return r_family, r_family.rx2("link")[0]
 
 
 @ensure_r_input

@@ -1,7 +1,7 @@
 from .base import enable_logging, model
 from ..tidystats.stats import lm as lm_
 from ..tidystats.tables import summary_lm_table
-from ..tidystats.stats import boot_lm
+from ..tidystats.boot_lib import boot_lm
 from ..tidystats.base import set_seed
 
 
@@ -42,7 +42,7 @@ class lm(model):
         conf_type="perc",
         conf_level=0.95,
     ):
-        """Bootstrap confidence intervals of the coefficients by resampling the rows used in the fit, with ``pymer4.tidystats.stats.boot_lm()``.
+        """Bootstrap confidence intervals of the coefficients by resampling the rows used in the fit, with ``pymer4.tidystats.boot_lib.boot_lm()``.
 
         Args:
             nboot (int): Number of bootstrap samples

@@ -12,7 +12,14 @@ import polars.selectors as cs
 import rpy2.robjects as ro
 from .bridge import importr
 
-from .bridge import R2numpy, _r_number_type, con2R, convert_argkwarg_dict, polars2R
+from .bridge import (
+    R2numpy,
+    _r_number_type,
+    con2R,
+    convert_argkwarg_dict,
+    convert_argkwarg_model,
+    polars2R,
+)
 from .stats import set_codings
 
 __all__ = [
@@ -21,6 +28,7 @@ __all__ = [
     "check_declarations_kept",
     "prepare_new_data",
     "factors_in_use",
+    "factor_columns",
 ]
 
 lib_base = importr("base")
@@ -381,3 +389,33 @@ def factors_in_use(formula, r_data, contrasts, is_mixed, weights=None, subset=No
         else:
             codings[name] = R2numpy(lib_stats.contrasts(values))
     return levels, codings
+
+
+def factor_columns(r_model, declared=None):
+    """The data columns a fitted model uses as factors in its fixed effects: string and boolean predictors, and the columns inside a factor term, e.g. ``cyl`` in ``factor(cyl)``.
+
+    Reads the predictors from `terms(model, fixed.only = TRUE) <https://www.rdocumentation.org/packages/stats/topics/terms>`_ and their values from `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_; a variable that is a factor or character there contributes the columns that `all.vars() <https://www.rdocumentation.org/packages/base/topics/all.names>`_ finds in it. A logical variable counts as a factor only when it is a column itself, so, as in emmeans, ``wt`` stays continuous in ``I(wt > 3)``.
+
+    Args:
+        r_model (R model | pymer4 model): fitted `lm`, `glm`, `lmer`, or `glmer` model
+        declared (dict | list, optional): columns set as factors with ``.set_factors()``, which stay factors in a numeric term such as ``as.integer(cyl)``; a dict's keys are the column names. Defaults to None
+
+    Returns:
+        set: column names
+    """
+    r_model = convert_argkwarg_model(r_model)
+    fixed_terms = lib_stats.terms(r_model, **{"fixed.only": True})
+    response, *predictors = _formula_variables(fixed_terms)
+    # The data R fitted: one column per variable in the formula
+    frame = lib_stats.model_frame(r_model)
+    variables = _formula_variables(lib_stats.terms(frame))
+
+    columns = set(declared or {})
+    for variable, name, values in zip(variables, frame.names, frame):
+        if variable not in predictors:
+            continue
+        if lib_base.is_factor(values)[0] or lib_base.is_character(values)[0]:
+            columns.update(lib_base.all_vars(lib_base.parse(text=variable)))
+        elif lib_base.is_logical(values)[0]:
+            columns.add(name)
+    return columns

@@ -82,7 +82,7 @@ class glm(_ExponentiableMixin, lm):
         Args:
             pretty (bool): return a ``great_tables`` table; otherwise print R's `summary.glm() <https://www.rdocumentation.org/packages/stats/topics/summary.glm>`_. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 3
-            exponentiate (bool): show fixed effects exponentiated by `broom::tidy(exponentiate = TRUE) <https://broom.tidymodels.org/reference/tidy.glm.html>`_, e.g. odds ratios for logistic models, without the SE column, which R leaves on the link scale. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.fixed_effects(model, exponentiate=True)``
+            exponentiate (bool): show fixed effects exponentiated by `broom::tidy(exponentiate = TRUE) <https://broom.tidymodels.org/reference/tidy.glm.html>`_, e.g. odds ratios for logistic models, without the SE column, which R leaves on the link scale. The estimate column is headed with the name R's ``parameters`` package gives them (``tidystats.coefficient_name()``), e.g. "Odds Ratio" or "IRR". A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.fixed_effects(model, exponentiate=True)``
 
         Returns:
             GT | None: summary table if ``pretty=True``

@@ -3,7 +3,7 @@ import pandas as pd
 import polars as pl
 from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.utils.validation import check_array, check_is_fitted
-from ..tidystats.lmerTest import findbars, formula_variables
+from ..tidystats.lme4 import findbars, formula_variables
 from ..tidystats.multimodel import coef
 from .lm import lm
 from .glm import glm

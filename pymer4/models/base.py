@@ -7,6 +7,8 @@ from ..tidystats.stats import (
     model_matrix,
     used_rows,
     augmented_rows,
+    contrast_codings,
+    family as r_family,
 )
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import (
@@ -18,19 +20,20 @@ from ..tidystats.emmeans_lib import (
     ref_grid,
 )
 from ..tidystats.easystats import (
+    coefficient_name,
     report as report_,
     model_performance,
     check_collinearity,
 )
 from ..tidystats.plutils import join_on_common_cols
-from ..tidystats.lmerTest import ngrps
+from ..tidystats.lme4 import ngrps
 from ..tidystats.residuals import residual_panels
 from ..tidystats.tables import anova_table
 from ..tidystats.declarations import (
-    _formula_variables,
     _level_labels,
     check_declarations_kept,
     declare_columns,
+    factor_columns,
     factor_levels,
     factors_in_use,
     prepare_new_data,
@@ -42,13 +45,9 @@ import polars as pl
 from polars import DataFrame, Series, col
 from .rconsole import RConsole, print_r_messages
 from .. import plots
-from ..tidystats.bridge import importr
 import inspect
 import numpy as np
 from functools import wraps
-
-lib_base = importr("base")
-lib_stats = importr("stats")
 
 
 def _check_column_names(data):
@@ -336,12 +335,8 @@ class model(RConsole):
         """Configure the R family and link function objects for the model."""
 
         if self.family is not None:
-            family = getattr(lib_stats, self.family)
-            self._r_family_link = (
-                family() if self.link == "default" else family(link=self.link)
-            )
             # The link R uses, e.g. "logit" for binomial() when none is named
-            self.link = self._r_family_link.rx2("link")[0]
+            self._r_family_link, self.link = r_family(self.family, self.link)
 
     def _handle_weights(self, weights):
         """Set ``.weights`` from a column name, list or array. A None in a list is missing, like a null in a column."""
@@ -459,10 +454,11 @@ class model(RConsole):
 
     def _get_fit_stats(self):
         """Fit statistics for `.result_fit_stats` (also available as `.diagnostics`): broom's `glance` and performance's `model_performance` side by side. Where both give a statistic, `performance`'s name is kept (`R2`, `R2_adjusted`, `Sigma`); for AIC and BIC, `glance`'s value."""
-        # performance takes "REML" or "ML"; it reads any other value as "ML"
+        # performance takes "REML" or "ML"; it reads any other value as "ML". Only
+        # lmer has REML; performance ignores the estimator for the other classes
         performance = model_performance(
             self.r_model,
-            estimator="REML" if self._init_kwargs.get("REML", True) else "ML",
+            estimator="REML" if getattr(self, "REML", False) else "ML",
         )
         # glance's names for statistics performance also gives
         duplicates = {
@@ -625,24 +621,8 @@ class model(RConsole):
         )
 
     def _factor_columns(self):
-        """Columns set with ``.set_factors()``, plus those the fitted model uses as factors in its fixed effects: string and boolean predictors, and columns inside a factor term, e.g. ``cyl`` in ``factor(cyl)``"""
-        fixed_terms = lib_stats.terms(self.r_model, **{"fixed.only": True})
-        response, *predictors = _formula_variables(fixed_terms)
-        # The data R fitted: one column per variable in the formula
-        frame = lib_stats.model_frame(self.r_model)
-        variables = _formula_variables(lib_stats.terms(frame))
-
-        # Declared factors stay factors in a numeric term such as as.integer(cyl)
-        columns = set(self._factors or {})
-        for variable, name, values in zip(variables, frame.names, frame):
-            if variable not in predictors:
-                continue
-            if lib_base.is_factor(values)[0] or lib_base.is_character(values)[0]:
-                columns.update(lib_base.all_vars(lib_base.parse(text=variable)))
-            # Like emmeans, leave wt continuous in a logical term such as I(wt > 3)
-            elif lib_base.is_logical(values)[0]:
-                columns.add(name)
-        return columns
+        """Columns set with ``.set_factors()``, plus those the fitted model uses as factors in its fixed effects, from ``factor_columns()``"""
+        return factor_columns(self.r_model, declared=self._factors)
 
     def show_factors(self):
         """Print the factors the model uses and the `levels() <https://www.rdocumentation.org/packages/base/topics/levels>`_ R uses for them, in order. Works before fitting. It lists every factor in the fixed effects or on the left of a random-effect bar, whether or not it was set with ``.set_factors()``, e.g. string columns and ``factor(cyl)`` in the formula. Variables used only for grouping, e.g. ``Subject`` in ``(1 | Subject)``, are not listed because lme4 gives them no coding. The response is not listed, and neither are levels that are not in the rows R fits. A factor removed with ``-``, as in ``y ~ . - a``, is still listed, as in the ``xlevels`` of R's ``lm``. The order of factor levels determines what parameter estimates represent and how post-hoc contrasts are specified.
@@ -684,10 +664,8 @@ class model(RConsole):
                     "setting its contrasts"
                 )
             if isinstance(coding, str):
-                # R's coding functions, which importr names contr_sum etc.
-                names = [name for name in dir(lib_stats) if name.startswith("contr_")]
-                if coding.replace(".", "_") not in names:
-                    names = [name.replace("_", ".") for name in names]
+                names = contrast_codings()
+                if coding not in names:
                     raise ValueError(
                         f"'{coding}' for '{column}' is not one of R's codings: {names}"
                     )
@@ -1157,7 +1135,7 @@ class model(RConsole):
         """A formatted summary table of ``.result_fit`` and the model's fit statistics, made with the ``great_tables`` package, which can be `exported in a variety of formats <https://posit-dev.github.io/great-tables/reference/#export>`_
 
         Args:
-            pretty (bool): if True return a ``great_tables`` table; if False print the coefficients and what follows them in R's `summary() <https://www.rdocumentation.org/packages/base/topics/summary>`_ output instead. Defaults to True
+            pretty (bool): if True return a ``great_tables`` table; if False print what R prints for `summary() <https://www.rdocumentation.org/packages/base/topics/summary>`_ instead. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 3
 
         Returns:
@@ -1243,28 +1221,70 @@ class model(RConsole):
         self._route_r_output()
         return plots.resid(residual_panels(self), **kwargs)
 
-    def plot_explore(self, formula=None, x=None, hue=None, col=None, **kwargs):
+    def plot_explore(
+        self,
+        formula=None,
+        how="auto",
+        type="response",
+        p_adjust="auto",
+        weights="auto",
+        x=None,
+        hue=None,
+        col=None,
+        scatter_kws=None,
+        line_kws=None,
+        interval_kws=None,
+        ref_kws=None,
+        **kwargs,
+    ):
         """Plot a ``.explore()`` table (``plots.explore()``): each row's estimate and interval, numeric ``x`` as a line with a band, categories and contrasts as points with error bars.
 
-        With a ``formula``, runs ``.explore(formula)`` first, which stores its table as usual; without one, plots the table of the last ``.explore()``, ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` call. Columns whose values vary become ``x``, ``hue`` and ``col`` in the table's order (the explore formula's order), unless set by name; constant ones go in the title. Columns the model uses as factors (``factor(cyl)``, ``.set_factors()``) are drawn as categories.
+        With a ``formula``, runs ``.explore(formula, how, type, p_adjust, weights)`` first, which stores its table as usual; without one, plots the table of the last ``.explore()``, ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` call as it is. Columns whose values vary become ``x``, ``hue`` and ``col`` in the table's order (the explore formula's order), unless set by name; constant ones go in the title. Columns the model uses as factors (``factor(cyl)``, ``.set_factors()``) are drawn as categories.
 
         Args:
             formula (str, optional): a ``.explore()`` formula, e.g. ``"x ~ group"``
+            how (str): ``.explore()``'s ``how``, used with ``formula``. Default 'auto'
+            type (str): ``.explore()``'s ``type``, used with ``formula``. Default 'response'
+            p_adjust (str): ``.explore()``'s ``p_adjust``, used with ``formula``. Default 'auto'
+            weights (str): ``.explore()``'s ``weights``, used with ``formula``. Default 'auto'
             x (str, optional): column on the x axis
             hue (str, optional): column drawn in colours
             col (str, optional): column drawn in panels
-            **kwargs: ``.explore()``'s ``how``, ``type``, ``p_adjust`` and ``weights``; otherwise ``sns.FacetGrid`` arguments (``height``, ``aspect``, ``palette``, ...), point and line styles, ``interval_kws`` and ``ref_kws``
+            scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``s``, ``marker``, ``color``, ...); ignored when ``x`` is drawn as a line. A ``color`` here colours the points and their error bars
+            line_kws (dict, optional): style of the line (`ax.plot() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.plot.html>`_: ``linewidth``, ``marker``, ``markersize``, ``color``, ...); ignored when the rows are drawn as points. A ``color`` here colours the line and its band
+            interval_kws (dict, optional): style of the bands (``ax.fill_between``) or error bars (``ax.vlines``)
+            ref_kws (dict, optional): style of the reference line
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ``col_wrap``, ``sharey``, ``palette``, ``hue_order``, ...)
 
         Returns:
             FacetGrid: the plot
 
         Raises:
-            ValueError: if there is no formula and no earlier ``.explore()`` result, if more than three columns vary, or if a varying column is not one of ``x``, ``hue`` or ``col``
+            TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``s=``; point and line styles go in ``scatter_kws`` and ``line_kws``
+            ValueError: if there is no formula and no earlier ``.explore()`` result, if ``how``, ``type``, ``p_adjust`` or ``weights`` is set without a formula, if more than three columns vary, or if a varying column is not one of ``x``, ``hue`` or ``col``
         """
+        explore_kws = {
+            "how": how,
+            "type": type,
+            "p_adjust": p_adjust,
+            "weights": weights,
+        }
         if formula is not None:
-            explore_args = ("how", "type", "p_adjust", "weights")
-            explore_kws = {k: kwargs.pop(k) for k in explore_args if k in kwargs}
             self.explore(formula, **explore_kws)
+        else:
+            explore_defaults = {
+                "how": "auto",
+                "type": "response",
+                "p_adjust": "auto",
+                "weights": "auto",
+            }
+            changed = [k for k, v in explore_kws.items() if v != explore_defaults[k]]
+            if changed:
+                raise ValueError(
+                    f"plot_explore() passes {', '.join(changed)} to .explore(formula); "
+                    "without a formula it plots the last result as it is. Pass a formula, "
+                    "e.g. .plot_explore('x ~ group', how='mem')"
+                )
         if self.result_emmeans is None:
             raise ValueError(
                 "Pass a formula, e.g. .plot_explore('x ~ group'), or call .explore() first"
@@ -1276,6 +1296,10 @@ class model(RConsole):
             hue=hue,
             col=col,
             factors=self._factor_columns(),
+            scatter_kws=scatter_kws,
+            line_kws=line_kws,
+            interval_kws=interval_kws,
+            ref_kws=ref_kws,
             **kwargs,
         )
 
@@ -1395,6 +1419,7 @@ class _ExponentiableMixin:
                 "exponentiate applies to the summary table; use pretty=True"
             )
         if pretty:
+            self._route_r_output()
             return self._summary_func(
                 self, exponentiate=exponentiate, decimals=decimals
             )
@@ -1405,7 +1430,7 @@ class _ExponentiableMixin:
         """Forest plot of ``.result_fit``: each term's estimate and confidence interval, with a line at 0 (``plots.fit()``).
 
         Args:
-            exponentiate (bool): plot the estimates and intervals ``.summary(exponentiate=True)`` shows, e.g. odds ratios for logistic models, on a log axis with a line at 1. Defaults to False
+            exponentiate (bool): plot the estimates and intervals ``.summary(exponentiate=True)`` shows, e.g. odds ratios for logistic models, on a log axis with a line at 1, with the x axis named as R's ``parameters`` package names them (``tidystats.coefficient_name()``), e.g. "Odds Ratio" or "IRR". Defaults to False
             **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
 
         Returns:
@@ -1417,4 +1442,6 @@ class _ExponentiableMixin:
         if not exponentiate:
             return plots.fit(self.result_fit, **kwargs)
         self._route_r_output()
-        return plots.fit(self._result_fit_odds(), null=1, log_scale=True, **kwargs)
+        grid = plots.fit(self._result_fit_odds(), null=1, log_scale=True, **kwargs)
+        grid.set_axis_labels(coefficient_name(self, exponentiate=True), "")
+        return grid

@@ -15,6 +15,7 @@ from .multimodel import *
 # Base R functionality
 from .base import *
 from .stats import *
+from .boot_lib import *
 
 # Levels and codings declared on model data
 from .declarations import *
@@ -23,6 +24,7 @@ from .declarations import *
 from .tibble import *
 
 # Additional modeling libs
+from .lme4 import *
 from .lmerTest import *
 
 # Additional tidyverse compatible libs

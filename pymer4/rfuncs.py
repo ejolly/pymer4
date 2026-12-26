@@ -1,34 +1,20 @@
 import rpy2.robjects as ro
+from .tidystats.base import summary_text
 from .tidystats.bridge import ensure_r_input
 
 __all__ = ["get_summary", "make_rfunc"]
 
 
 def get_summary(r_model):
-    """Get an R-style summary print out from a model as a multi-line string
+    """What R prints for a model's `summary() <https://www.rdocumentation.org/packages/base/topics/summary>`_, as a multi-line string, from ``tidystats.summary_text()``
 
     Args:
-        r_model (R model): R model object
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
-        str: the R summary output, starting at the coefficients (or convergence criterion) line
+        str: R's printed summary, in full
     """
-    make_summary = make_rfunc("""
-    function(model) {
-    output <- capture.output(summary(model))
-    return(output)
-    }
-    """)
-    out = make_summary(r_model)
-    cleaned = []
-    skip_lines = True
-    for line in out:
-        line_str = str(line)
-        if line_str.startswith("Coef") or "criterion at convergence" in line_str:
-            skip_lines = False
-        if not skip_lines:
-            cleaned.append(line_str)
-    return "\n".join(cleaned)
+    return summary_text(r_model)
 
 
 def make_rfunc(r_code):

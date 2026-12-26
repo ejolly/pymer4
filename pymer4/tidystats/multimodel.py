@@ -1,8 +1,8 @@
 from .bridge import importr
 from .bridge import ensure_py_output, ensure_r_input
 from .tibble import as_tibble
-from .lmerTest import bootMer
-from .stats import boot_lm
+from .lme4 import bootMer
+from .boot_lib import boot_lm
 from rpy2.robjects import RS4, ListVector
 import polars as pl
 

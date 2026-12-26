@@ -1,6 +1,6 @@
 from .lmer import lmer
-from .base import _ExponentiableMixin, enable_logging, requires_fit
-from ..tidystats.lmerTest import glmer as glmer_
+from .base import _ExponentiableMixin, enable_logging, model, requires_fit
+from ..tidystats.lme4 import glmer as glmer_
 from ..tidystats.tables import summary_glmm_table
 from polars import DataFrame
 
@@ -23,6 +23,16 @@ class glmer(_ExponentiableMixin, lmer):
 
     # broom.mixed's intervals, plus "boot", which pymer4 implements with lme4::bootMer()
     _conf_methods = ("wald", "profile", "boot")
+
+    # glmer fits by maximum likelihood, so it has neither lmer's REML attribute
+    # nor the REML in lmer's repr
+    __repr__ = model.__repr__
+
+    @property
+    def REML(self):
+        raise AttributeError(
+            "'glmer' models are fit by maximum likelihood and have no REML"
+        )
 
     def __init__(self, formula, data, family, link="default", **kwargs):
         if family is None:
@@ -99,7 +109,7 @@ class glmer(_ExponentiableMixin, lmer):
         Args:
             pretty (bool): return a ``great_tables`` table; otherwise print R's `summary.merMod() <https://www.rdocumentation.org/packages/lme4/topics/summary>`_. Defaults to True
             decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 3
-            exponentiate (bool): show fixed effects exponentiated by `broom.mixed::tidy(exponentiate = TRUE) <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_, e.g. odds ratios for logistic models, without the SE column, which R leaves on the link scale. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.fixed_effects(model, exponentiate=True)``
+            exponentiate (bool): show fixed effects exponentiated by `broom.mixed::tidy(exponentiate = TRUE) <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_, e.g. odds ratios for logistic models, without the SE column, which R leaves on the link scale. The estimate column is headed with the name R's ``parameters`` package gives them (``tidystats.coefficient_name()``), e.g. "Odds Ratio" or "IRR". A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.fixed_effects(model, exponentiate=True)``
 
         Returns:
             GT | None: summary table if ``pretty=True``

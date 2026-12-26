@@ -3,6 +3,7 @@ from great_tables import GT, md, loc, style
 import polars.selectors as cs
 from polars import col
 import polars as pl
+from .easystats import coefficient_name
 
 __all__ = [
     "summary_lm_table",
@@ -187,11 +188,11 @@ def _with_random_effects(model, fixed_effects):
     return table.rename({"group": "rfx", "term": "param"})
 
 
-def _estimate_labels(table, result_fit):
-    """Labels for the coefficient columns. ``statistic`` is "T-stat" when R tests the coefficients with t, as ``summary()`` does for ``lm``, ``lmer`` and gaussian, Gamma and quasi ``glm`` families, and "Z-stat" otherwise, e.g. for binomial and poisson families and every ``glmer``; ``tidystats.fixed_effects()`` gives a ``df`` column only for t tests. An exponentiated table has no ``std_error`` column"""
+def _estimate_labels(table, result_fit, estimate="Estimate"):
+    """Labels for the coefficient columns: ``estimate`` heads the estimates, e.g. R's name for exponentiated ones from ``_estimate_name()``. ``statistic`` is "T-stat" when R tests the coefficients with t, as ``summary()`` does for ``lm``, ``lmer`` and gaussian, Gamma and quasi ``glm`` families, and "Z-stat" otherwise, e.g. for binomial and poisson families and every ``glmer``; ``tidystats.fixed_effects()`` gives a ``df`` column only for t tests. An exponentiated table has no ``std_error`` column"""
     labels = {
         "stars": "",
-        "estimate": "Estimate",
+        "estimate": estimate,
         "conf_low": "CI-low",
         "conf_high": "CI-high",
         "statistic": "T-stat" if "df" in result_fit.columns else "Z-stat",
@@ -200,6 +201,13 @@ def _estimate_labels(table, result_fit):
     if "std_error" in table.columns:
         labels["std_error"] = "SE"
     return labels
+
+
+def _estimate_name(model, exponentiate):
+    """Header of the estimate column: R's name for exponentiated estimates (``tidystats.coefficient_name()``), e.g. "Odds Ratio" or "IRR", and "Estimate" otherwise"""
+    if exponentiate:
+        return coefficient_name(model, exponentiate=True)
+    return "Estimate"
 
 
 def _is_extreme(value, decimals):
@@ -319,7 +327,7 @@ def summary_glm_table(model, exponentiate=False, decimals=3):
 
     Args:
         model (glm): fitted ``glm`` model
-        exponentiate (bool, optional): show fixed effects exponentiated by R (``model._result_fit_odds()``), e.g. odds ratios for logistic models, without the SE column. Estimates and interval bounds that are nonzero and smaller than ``10**-decimals``, or 1,000,000 or larger, are shown in scientific notation with ``decimals + 1`` significant figures. Defaults to False.
+        exponentiate (bool, optional): show fixed effects exponentiated by R (``model._result_fit_odds()``), e.g. odds ratios for logistic models, without the SE column, under the name R's ``parameters`` package gives them (``tidystats.coefficient_name()``), e.g. "Odds Ratio" or "IRR". Estimates and interval bounds that are nonzero and smaller than ``10**-decimals``, or 1,000,000 or larger, are shown in scientific notation with ``decimals + 1`` significant figures. Defaults to False.
         decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 3.
 
     Returns:
@@ -346,7 +354,9 @@ def summary_glm_table(model, exponentiate=False, decimals=3):
         title=f"Formula: glm({model.formula})",
         subtitle=subtitle,
         decimals=decimals,
-        labels=_estimate_labels(table, model.result_fit),
+        labels=_estimate_labels(
+            table, model.result_fit, _estimate_name(model, exponentiate)
+        ),
         is_mixed=False,
     )
     if exponentiate:
@@ -394,7 +404,7 @@ def summary_glmm_table(model, exponentiate=False, decimals=3):
 
     Args:
         model (glmer): fitted ``glmer`` model
-        exponentiate (bool, optional): show fixed effects exponentiated by R (``model._result_fit_odds()``), e.g. odds ratios for logistic models, without the SE column; random effects are not exponentiated. Fixed-effect estimates and interval bounds that are nonzero and smaller than ``10**-decimals``, or 1,000,000 or larger, are shown in scientific notation with ``decimals + 1`` significant figures. Defaults to False.
+        exponentiate (bool, optional): show fixed effects exponentiated by R (``model._result_fit_odds()``), e.g. odds ratios for logistic models, without the SE column, under the name R's ``parameters`` package gives them (``tidystats.coefficient_name()``), e.g. "Odds Ratio" or "IRR"; random effects are not exponentiated. Fixed-effect estimates and interval bounds that are nonzero and smaller than ``10**-decimals``, or 1,000,000 or larger, are shown in scientific notation with ``decimals + 1`` significant figures. Defaults to False.
         decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 3.
 
     Returns:
@@ -416,7 +426,9 @@ def summary_glmm_table(model, exponentiate=False, decimals=3):
         title=f"Formula: glmer({model.formula})",
         subtitle=subtitle,
         decimals=decimals,
-        labels=_estimate_labels(table, model.result_fit),
+        labels=_estimate_labels(
+            table, model.result_fit, _estimate_name(model, exponentiate)
+        ),
         is_mixed=True,
     )
     if exponentiate:

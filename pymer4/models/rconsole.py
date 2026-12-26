@@ -2,14 +2,15 @@
 
 from contextlib import contextmanager
 
-import rpy2.robjects as ro
 from rpy2.rinterface_lib import callbacks
+
+from ..tidystats.base import set_warn_immediate
 
 # R holds a warning back until its top-level call ends, which from Python is
 # the start of the next R call, so the warning would reach whichever model
-# calls R next. warn = 1 prints each warning as it occurs, during the call
-# that raised it. A warn setting the user changed from R's default is kept.
-ro.r("if (getOption('warn') == 0) options(warn = 1)")
+# calls R next. Printing each warning during the call that raised it keeps it
+# with the model that made the call.
+set_warn_immediate()
 
 # R messages that stay in r_console but are not printed: lme4 warns on every glmer
 # fit about the .hat column broom.mixed::augment() adds, which pymer4 does not use,

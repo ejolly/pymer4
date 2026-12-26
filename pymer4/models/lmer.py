@@ -1,13 +1,8 @@
 from .base import enable_logging, requires_fit, model
 from ..tidystats.broom import random_effects, tidy
 from .. import plots
-from ..tidystats.lmerTest import (
-    ranef,
-    lmer as lmer_,
-    bootMer,
-    lmer_control,
-    glmer_control,
-)
+from ..tidystats.lmerTest import lmer as lmer_
+from ..tidystats.lme4 import ranef, bootMer, lmer_control, glmer_control, is_reml
 from ..tidystats.multimodel import coef
 from ..tidystats.stats import sigma
 from ..tidystats.base import set_seed
@@ -57,7 +52,23 @@ class lmer(model):
         self.ranef_var = None
         #: lme4's message about convergence and singular fits from the last ``.fit()``
         self.convergence_status = None
-        self._REML = self._init_kwargs.get("REML", True)
+
+    def __repr__(self):
+        """Return a string representation of the model.
+
+        Returns:
+            str: class name, fitted status, formula and ``REML``
+        """
+        return "{}(fitted={}, formula={}, REML={})".format(
+            self.__class__.__module__, self.fitted, self.formula, self.REML
+        )
+
+    @property
+    def REML(self):
+        """Whether the model is fit by REML; read-only. Before ``.fit()``, the ``REML`` argument the model was created with (True unless ``REML=False``); after it, what `lme4::isREML() <https://www.rdocumentation.org/packages/lme4/topics/isREML>`_ reports for the fitted model"""
+        if self.fitted:
+            return is_reml(self.r_model)
+        return self._init_kwargs.get("REML", True)
 
     def _clear_results(self):
         """Clear the results of the last fit, as ``model._clear_results()`` does, and also the random effects, their variances and the convergence message"""

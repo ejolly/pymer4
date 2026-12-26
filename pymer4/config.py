@@ -30,7 +30,7 @@ def check_rlibs():
         "reformulas",
         "emmeans",
         "marginaleffects",
-        "tidyverse",
+        "tibble",
         "broom",
         "broom.mixed",
         "parameters",

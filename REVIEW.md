@@ -10,7 +10,9 @@ No statistic from `explore()`, `mediate()` or `compare()` disagreed with the dir
 
 1. Bugs fixed without an API change (section 1).
 2. Decisions on departures from R and on naming (section 2).
-3. Cleanup, docs and test repairs (sections 3 to 5). New tests are listed for approval before they are written.
+3. Cleanup, docs and test repairs (sections 3 to 6). New tests are listed for approval before they are written.
+
+Commits: section 1 `650bd2f`, its tests `6e2b0bb`; section 2 `070db4e`, tests `1f9f1c5`, docs `1f16087`; three bugs found while fixing `708dc77`; cleanup for sections 3 to 5 `771424a`. Work after `771424a` is in the working tree, uncommitted: it is marked "uncommitted" in the status of each section below.
 
 ## 1. Bugs fixed without an API change
 
@@ -56,7 +58,6 @@ Status (2026-12-25): all of 1.1 to 1.15 are fixed and committed (`650bd2f`), and
 - **Fixed**: a model fitted with `na.action = na.exclude` crashed `fit()`: `broom::augment()` needs the rows R dropped passed as `data=` to return them. `_get_fits_resids` passes them, found with `tidystats.augmented_rows()` (the row names of R's `fitted()`); `.fitted` equals R's for all four classes, with and without `subset`.
 - **Fixed**: an unfitted model's `.design_matrix`, `plot_design()` rows and `show_factors()` levels ignored `subset`. `tidystats.design_matrix()`, `design_rows()` and `declarations.factors_in_use()` take `subset` and pass it to `model.frame()`.
 - **Fixed**: `compare()` of `lm` and `glm` models read each model's `.diagnostics` inside its logging block, which pointed R's output at the last model; they are read before the block.
-- **Open**: in `compare()`'s non-mixed branch, reading each model's `.diagnostics` routes R output to that model, unprinted, not to the first model.
 - **Decided (Eshin, 2026-12-25)**: `mediate()` and `compare()` get `verbose=True`; `verbose=False` prints neither R's messages nor pymer4's notes, which stay in the log.
 
 ### Tests for the fixes (approved by Eshin, 2026-12-25)
@@ -95,7 +96,7 @@ Decided during implementation (Eshin, 2026-12-25):
 - `skmer`: `intercept_` is separate from `coef_`; `feature_names_` names the design-matrix columns and `n_features_in_` counts them; `coef_varying_` holds each group's coefficients, with `coef_rfx_` as its alias; `verbose` is a constructor parameter.
 - `formulae` is no longer a dependency.
 
-Open: whether `explore.py`'s `_as_factors`, which makes the label columns of `how="ame"` results `Enum`s, is finished or removed; and what the columns of `skmer`'s `X` are (now the formula's right-hand-side variables).
+Also decided (Eshin, 2026-12-25): `explore.py`'s `_as_factors` is removed; `skmer`'s `X` holds the formula's right-hand-side variables; `tidystats.report()` accepts a pymer4 model like the other wrappers.
 
 ### Decided (Eshin, 2026-12-25)
 
@@ -154,6 +155,16 @@ For 2.8 to 2.14 the decision is the recommendation made in this review.
   - `skmer` (section 3.1).
 
 ## 3. Structure
+
+Status (2026-12-25), by subsection. "Kept" means Eshin decided to leave it.
+
+- **3.1 `skmer`**: done with section 2 (`070db4e`). `docs/tutorials/09_sklearn.ipynb` is its tutorial (uncommitted). Found while writing it: scikit-learn's classification scorers (`"roc_auc"`, `"neg_log_loss"`, `"neg_brier_score"`) need `predict_proba` or `decision_function`, which `skmer` lacks as a regressor, and score `nan` inside `cross_val_score`; the tutorial builds scorers from `.predict()` with `make_scorer`. Open: document that on the API page, or add `predict_proba()`.
+- **3.2**: kept. `ts.summary_*_table` take a pymer4 model and read its private fit settings (Eshin, 2026-12-25). The builders use `model._is_mixed`.
+- **3.3**: done except `explore.py` (uncommitted). Six wrappers replace the R calls in `models/base.py`, `compare.py` and `models/rconsole.py`: `stats.family()`, `stats.contrast_codings()`, `declarations.factor_columns()`, `base.summary_text()`, `lme4.is_reml()`, `base.set_warn_immediate()`. `get_summary` returns `summary_text()`: R's full summary for all four classes, of a copy of the model whose call names the function and its arguments (`lm(formula = mpg ~ wt, data = data)`), as `tidystats.mediate()` does for mixed models. `broom.py` no longer computes `np.exp()`; `_r_dropped_rows` is gone. Open: `compare.py` still reads `logLik` attributes itself; `explore.py` still assembles its emmeans and marginaleffects calls at package root.
+- **3.4**: done (uncommitted). `tidystats/lme4.py` holds the lme4 and reformulas functions, `lmerTest.py` only `lmer`, `boot_lib.py` `boot_lm` (named like `emmeans_lib.py`, because `tidystats.boot` is a function). Every earlier import path still works.
+- **3.5**: done (`771424a`), except the mixed-model check inside `tidystats` (`isinstance(model, RS4)` in `lme4.py`, `broom.py`, `multimodel.py`), which is open. `glm` and `glmer` share `summary` and `plot_fit` through `_ExponentiableMixin`; every class has a `_conf_methods` attribute and one error message; the four summary builders share their header, stars, random-effects and table code; `emmeans()` and `emtrends()` share `_contrast_table`.
+- **3.6**: dead private code is removed (`771424a`): the `rconsole` handlers, `keep_log`, unused table variables, the dead `compare.py` branch, commented-out code and stale TODOs. Kept (Eshin, 2026-12-25): the public functions with no callers, the functions used only by their tests, and the bundled CSVs. `lmer.REML` is a public read-only property shown in the repr (uncommitted); Open: `lmer.fixed_names`; unused `lib_boot` in `multimodel.py`; `prep-conda-forge` in `pyproject.toml`; `plutils.RandomExpr` registering a global polars namespace.
+- **3.7**: done (`771424a`): `to_dict` docstring, `_align_rows` as a join, `lmer._bootstrap` joins with `maintain_order`, `check_rlibs` reads package names, the `{{ }}` R string, the summary tables' column order (Estimate, SE, CI in every table). Open: `ensure_r_input`/`ensure_py_output` argument paths, the `R2polars` edge cases (all-NA and zero-row character columns as `Float64`, `a.b`/`a_b` collision, `NaN` as null), and the length of `explore_ame`.
 
 ### 3.1 `skmer` (`models/skmer.py`)
 
@@ -223,6 +234,16 @@ For 2.8 to 2.14 the decision is the recommendation made in this review.
 
 ## 4. Smaller bugs and messages
 
+Status (2026-12-25): fixed and committed (`771424a`, or `070db4e` for `logit2prob`, the grouping-only coding check, the mediation message and AME labels), except as listed.
+
+- `prepare_new_data`: unchanged, because R does the same (`predict()` on a double group column with integer training IDs fails with "new levels detected"); the docstring says so.
+- `io.py`: paths and checks are fixed. Open: the `.rds` is redundant, since joblib pickles `r_model`, but `load_model` requires it.
+- Exponentiated estimates that are nonzero and below `10^-decimals`, or at least 1e6, show in scientific notation.
+- `plots.explore` (uncommitted; Eshin, 2026-12-25): `scatter_kws` go to `ax.scatter`, `line_kws` to `ax.plot`, and `**kwargs` to `sns.FacetGrid` only; any other keyword raises `TypeError`. `plot_explore()` lists `.explore()`'s `how`, `type`, `p_adjust` and `weights` in its signature, after `formula`; passing one without a formula raises `ValueError`. A user `hue_order` moves the points.
+- Exponentiated estimates carry R's name (uncommitted; Eshin, 2026-12-25): `tidystats.coefficient_name()` reads `attributes(parameters::model_parameters(m, exponentiate = TRUE))$coefficient_name` ("Odds Ratio", "IRR", "Prevalence Ratio", or "Coefficient" when R has no special name), used for the summary table's estimate header and the x axis of `plot_fit(exponentiate=True)`. Unexponentiated output reads "Estimate". `plots.fit()` is unchanged; its grid can be relabelled.
+- `explore("factor(cyl)")` raises an error that names the column to use.
+- Summary tables (`771424a`): `df` header and whole-number `glm` df; default `decimals=3` in `ts.summary_*_table`; the family line has no nested italics.
+
 - `expressions.logit2prob` (`:89`) returns NaN for large logits. Fix: `1 / (1 + (-x).exp())`.
 - `declarations.check_declarations_kept` (`:222`) raises for a grouping-only `(1 | factor(g))` with a declared coding, which lme4 never uses.
 - `declarations.prepare_new_data` (`:257-288`): float IDs in new data do not match integer training IDs for grouping columns (R labels 100000.0 as `1e+05`).
@@ -235,6 +256,8 @@ For 2.8 to 2.14 the decision is the recommendation made in this review.
 - AME label columns are `str` where emmeans' are `cat`.
 
 ## 5. Docs
+
+Status (2026-12-25): docstrings and pages were edited with sections 1 and 2 (`650bd2f`, `070db4e`, `1f16087`) and the cleanup (`771424a`), but the items below have not each been rechecked against the code. Rechecked today and fixed: `design.md` no longer names the removed steps; `docs/api/tidystats.md` has the residuals section; R reference links are unversioned (218 links, each distinct URL returning 200; base R, lme4, lmerTest, broom.mixed and mediation on rdocumentation.org, broom, emmeans, easystats and marginaleffects on their own sites); `make_rfunc`'s example runs as a doctest; `tidyverse` is replaced by `tibble` in `pyproject.toml` and `check_rlibs`, and the `r-reformulas` comment names the five functions used (uncommitted). In progress (uncommitted): changelog, migration guide, API pages and tutorials for the changes after `771424a`, and a re-run of the notebooks.
 
 - `docs/development/design.md:24-28` describes `_get_design()` (gone), `_get_params()` through `parameters::model_parameters()` (now `broom::tidy`), and `_get_fit_stats()` as a fit step (now on first read).
 - `docs/api/tidystats.md` has no section for `tidystats.residuals`.
@@ -256,6 +279,15 @@ For 2.8 to 2.14 the decision is the recommendation made in this review.
 
 ## 6. Tests
 
+Status (2026-12-25): done, uncommitted; `pixi run tests-all` passes with 409 tests (400 before: 20 deleted, 11 added by splitting tests into parametrized cases, 18 new). Eshin approved every category below, the tests in "Proposed tests", and `test_na_exclude_fitted_matches_r` and `test_unfitted_design_matrix_uses_subset`. Each new or repaired test was shown to fail with its expectation changed. No tests are added for the explore-plot keywords or the coefficient names (Eshin, 2026-12-25).
+
+- **Cannot fail as named**: each test compares with the R call, or is deleted where another R-backed test covers it. `test_load_model_restores_r_model` writes a different R model to the `.rds` after saving, so it fails if the `.rds` is not read.
+- **Against the test rules**: hand calculations and pymer4-against-pymer4 references are replaced with R calls; tests of R's own behaviour and duplicates are deleted.
+- **Proposed tests**: written, except `test_lmer_boot_matches_bootmer` (`test_lmer_boot_conf_level_matches_bootmer` covers it) and `test_compare_lm_matches_r` (`test_compare_tidy_matches_r[lm]` covers it).
+- **Housekeeping**: tests that span classes live in `test_models.py`; R is called through the `r_table` and `r_vector` fixtures (`test_mediate.py` keeps its own helpers, which pass R functions between calls); `slow` marks the tests over about 2 s; `pixi run tests` runs 403 tests in 49 s (375 in 45 s before).
+- **Found by the tests and fixed** (uncommitted): an unfitted model's `.design_matrix` kept factor levels that `subset` or missing values remove (`factor(cyl)6` with `subset = cyl != 6`), unlike the fitted one; `_r_design_matrix` passes `drop.unused.levels = TRUE` to `model.frame()`, as `lm()` and lme4 do.
+- **Open**: no test compares three models in one `compare()` call; `glm` bootstrap intervals are not compared with `boot::boot`; `test_compare_glm_default_test_is_rs` compares one p-value at the default tolerance.
+
 ### Cannot fail as named
 
 - `test_lm.py:359` `test_unbalanced_anova`: `assert not typ3.equals(typ1)` compares tables with different columns.
@@ -276,7 +308,7 @@ For 2.8 to 2.14 the decision is the recommendation made in this review.
 
 AME link-scale intervals and z tests (only `glm`); `residual_panels` reference lines, Cook's contours and the added 0 line; the mediation namespace call; `tidystats.mediate()` keeping `boot = FALSE`; `.wtres` in the `augment` row fix.
 
-### Proposed tests (need approval)
+### Proposed tests (approved by Eshin, 2026-12-25)
 
 | Test | R call it compares with |
 |---|---|

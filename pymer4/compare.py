@@ -4,14 +4,12 @@ Comparing models with R's ``anova()``.
 
 from polars import Float64, Series, col
 from polars import selectors as cs
-from .tidystats.bridge import importr
 
 from .models.rconsole import print_r_output
 from .tidystats.broom import tidy_anova
+from .tidystats.lme4 import is_reml
 from .tidystats.stats import model_matrix
 from .tidystats.tables import compare_anova_table
-
-lib_lme4 = importr("lme4")
 
 REML_NOTE = (
     "pymer4: compared the REML fits (anova(refit = FALSE)): every model is a "
@@ -26,7 +24,7 @@ def _reml_fits_of_same_fixed_effects(models):
     design matrix (``model.matrix()``: same columns, coding and rows)"""
     if not all(m._is_mixed for m in models):
         return False
-    if not all(lib_lme4.isREML(m.r_model)[0] for m in models):
+    if not all(is_reml(m.r_model) for m in models):
         return False
     first = model_matrix(models[0].r_model)
     return all(model_matrix(m.r_model).equals(first) for m in models[1:])
