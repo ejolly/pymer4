@@ -480,6 +480,17 @@ def _read_term(node, formula, levels, factors) -> Term:
                 f"Name a predictor by its column in {formula!r}, e.g. {name} for "
                 f"{ast.unparse(inner)} in the model's formula: {method}({name})"
             )
+        case ast.Subscript(
+            value=ast.Call(args=[ast.Name(id=name), *_]) as inner, slice=inside
+        ):
+            # ast writes x[4, 6] as x[(4, 6)]
+            brackets = ast.unparse(inside)
+            if isinstance(inside, ast.Tuple):
+                brackets = brackets[1:-1]
+            raise ValueError(
+                f"Name a predictor by its column in {formula!r}, e.g. {name} for "
+                f"{ast.unparse(inner)} in the model's formula: {name}[{brackets}]"
+            )
         case ast.Subscript(value=ast.Name(id=name), slice=inside):
             _check_predictor(name, levels)
             if isinstance(inside, ast.BinOp):
