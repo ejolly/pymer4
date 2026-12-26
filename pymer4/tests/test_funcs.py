@@ -140,7 +140,7 @@ def test_predict_simulate(sleep):
 def test_bootMer(sleep):
     formula = "Reaction ~ Days + (1 | Subject)"
     model = ts.lmer(formula, data=sleep)
-    cis, boots = ts.bootMer(model, nsim=500, ncpus=1)
+    cis, boots = ts.bootMer(model, nboot=500, ncpus=1)
     assert cis.height == 4
     assert boots.shape == (500, 4)
 
@@ -218,7 +218,7 @@ def test_model_objects_convert_as_keyword_arguments(sleep):
 
     model = lm("Reaction ~ Days", data=sleep)
     model.fit()
-    np.testing.assert_allclose(ts.predict(model=model), ts.predict(model.r_model))
+    np.testing.assert_allclose(ts.predict(r_model=model), ts.predict(model.r_model))
 
 
 def test_simulate_glm_matches_r(titanic):
@@ -263,7 +263,7 @@ def test_boot_dispatches_on_model_type(sleep, kind):
         model = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
         model.fit()
         r("set.seed(1)")
-        expected, _ = ts.bootMer(model, nsim=20, parallel="no")
+        expected, _ = ts.bootMer(model, nboot=20, parallel="no")
     r("set.seed(1)")
     cis, _ = ts.boot(model, nboot=20, parallel="no")
     assert cis.equals(expected)
@@ -312,7 +312,7 @@ def test_get_predicted_matches_r(r_table, sleep):
 def test_bootMer_ranef_matches_r(r_table, sleep):
     model = ts.lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
     ts.set_seed(1)
-    out = ts.bootMer_ranef(model, nsim=20, parallel="no")
+    out = ts.bootMer_ranef(model, nboot=20, parallel="no")
     expected = r_table(
         """
         m <- lme4::lmer(Reaction ~ Days + (Days | Subject), d)
@@ -526,8 +526,8 @@ def test_predict_se_fit_lm_glm(mtcars, r_table, fit_func, formula, kwargs, r_mod
         f'as.data.frame(predict({r_model}, d, se.fit = TRUE)[c("fit", "se.fit")])',
         d=mtcars,
     )
-    np.testing.assert_allclose(np.asarray(result.rx2("fit")), expected["fit"])
-    np.testing.assert_allclose(np.asarray(result.rx2("se.fit")), expected["se_fit"])
+    np.testing.assert_allclose(result["fit"], expected["fit"])
+    np.testing.assert_allclose(result["se_fit"], expected["se_fit"])
 
 
 def test_predict_glm_with_custom_method(mtcars):
@@ -563,3 +563,88 @@ def test_sig_stars_at_cutpoints():
             symbols = c("***", "**", "*", ".", " ")))"""
     )
     assert [_sig_stars(p) for p in [0.001, 0.01, 0.05, 0.1]] == list(expected)
+
+
+def test_predict_interval_matches_r(mtcars, r_table):
+    model = ts.lm("mpg ~ wt", data=mtcars)
+    out = ts.predict(model, newdata=mtcars, interval="confidence")
+    expected = r_table(
+        'as.data.frame(predict(lm(mpg ~ wt, d), d, interval = "confidence"))',
+        d=mtcars,
+    )
+    assert_frame_equal(out, expected)
+
+
+def test_model_matrix_matches_r(mtcars, r_table):
+    out = ts.model_matrix(ts.lm("mpg ~ wt", data=mtcars))
+    expected = r_table("as.data.frame(model.matrix(lm(mpg ~ wt, d)))", d=mtcars)
+    assert out.height == 32
+    assert_frame_equal(out, expected)
+
+
+def test_model_params_lmer_satterthwaite(sleep, r_table):
+    model = ts.lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
+    out = ts.model_params(model).filter(pl.col("effect") == "fixed")
+    expected = r_table(
+        """s <- coef(summary(lmerTest::lmer(Reaction ~ Days + (1 | Subject), d)))
+        data.frame(df = s[, "df"], p = s[, "Pr(>|t|)"])""",
+        d=sleep,
+    )
+    np.testing.assert_allclose(out["df_error"], expected["df"])
+    np.testing.assert_allclose(out["p_value"], expected["p"])
+
+
+def test_confint_term_matches_rownames(sleep, r_table):
+    model = ts.lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
+    out = ts.confint(model, method="Wald", as_df=True)
+    expected = ro.r(
+        """function(d) rownames(confint(
+            lme4::lmer(Reaction ~ Days + (1 | Subject), d), method = "Wald"))"""
+    )(ts.polars2R(sleep))
+    assert out["term"].to_list() == list(expected)
+
+
+@pytest.mark.slow
+def test_bootMer_exponentiate_fixed_only(mtcars):
+    model = ts.glmer("am ~ wt + (1 | cyl)", data=mtcars, family="binomial")
+    ts.set_seed(1)
+    exponentiated, _ = ts.bootMer(model, nboot=30, exponentiate=True)
+    ts.set_seed(1)
+    raw, _ = ts.bootMer(model, nboot=30, exponentiate=False)
+    is_fixed = pl.col("term").is_in(["(Intercept)", "wt"])
+    r_exp = ro.r("exp")
+    for column in ["statistic", "conf_low", "conf_high"]:
+        values = ro.FloatVector(raw.filter(is_fixed)[column].to_list())
+        np.testing.assert_allclose(
+            exponentiated.filter(is_fixed)[column], np.asarray(r_exp(values))
+        )
+    assert_frame_equal(exponentiated.filter(~is_fixed), raw.filter(~is_fixed))
+
+
+def test_r_factors_return_as_enum():
+    factor_frame = ro.r(
+        'data.frame(f = factor(c("b", "a", NA), levels = c("c", "b", "a")))'
+    )
+    out = ts.R2polars(factor_frame)
+    levels = list(ro.r("function(d) levels(d$f)")(factor_frame))
+    assert out["f"].dtype == pl.Enum(levels)
+    assert out["f"].to_list() == ["b", "a", None]
+
+    # addNA() makes NA a level of its own
+    out = ts.R2polars(ro.r('data.frame(f = addNA(factor(c("a", NA, "b"))))'))
+    assert out["f"].to_list() == ["a", None, "b"]
+
+
+def test_make_factors_matches_r_factor():
+    data = pl.DataFrame({"x": [10, 2, 9], "s": ["B", "a", "b"]})
+    _, levels = ts.make_factors(data, ["x", "s"], return_factor_dict=True)
+    assert levels["x"] == list(ro.r("levels(factor(c(10, 2, 9)))"))
+    assert levels["s"] == list(ro.r('levels(factor(c("B", "a", "b")))'))
+
+
+def test_logit2prob_matches_plogis():
+    from pymer4.expressions import logit2prob
+
+    logits = [-1000.0, 0.3, 0.0, 1000.0]
+    out = pl.DataFrame({"x": logits}).select(logit2prob("x"))["x"]
+    np.testing.assert_allclose(out, np.asarray(ro.r("plogis")(ro.FloatVector(logits))))

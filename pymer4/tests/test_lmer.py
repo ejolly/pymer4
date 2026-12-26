@@ -133,6 +133,7 @@ def test_lmm_logging(sleep, capsys):
 def test_categorical_lmm(penguins):
     m = lmer("bill_length_mm ~ sex + island + (1 | species)", data=penguins)
     m.set_factors(["sex", "island"])
+    m.fit()
     m.anova()
     assert isinstance(m.summary_anova(), GT)
     assert m.result_anova.shape == (2, 5)
@@ -270,16 +271,17 @@ def test_model_comparison(sleep):
     out4 = compare(intercept_only, slope_only, both)
     assert out4.shape == (3, 10)
 
-    # Compare to OLS via LRT
+    # Compare to OLS via lme4's LRT, which reports -2*log(L)
     ols = lm("Reaction ~ Days", data=sleep)
-    assert "F" not in compare(both, ols).columns
-    # We can' use LRT with any non lmm models
-    assert "F" not in compare(both, ols, test="F").columns
+    assert "minus2logL" in compare(both, ols).columns
+    # We can only use LRT with lmm models
+    assert "minus2logL" in compare(both, ols, test="F").columns
 
-    # But we can when comparing lm/glm models
+    # But other tests when comparing lm/glm models: R's F test has a statistic,
+    # its chi-square test none
     ols2 = lm("Reaction ~ 1", data=sleep)
-    assert "F" in compare(ols, ols2).columns
-    assert "F" not in compare(ols, ols2, test="LRT").columns
+    assert "statistic" in compare(ols, ols2).columns
+    assert "statistic" not in compare(ols, ols2, test="LRT").columns
 
 
 def test_predict_simulate(sleep):
@@ -296,10 +298,10 @@ def test_predict_simulate(sleep):
 
     assert pearsonr(fits, preds).statistic > pearsonr(fits, preds_without_rfx).statistic
 
-    # By default we incorporate rfx just like predict method
+    # We can incorporate rfx just like predict method
     # And respect random seeds
-    sims = model.simulate(1, seed=1)
-    sims2 = model.simulate(1, seed=1)
+    sims = model.simulate(1, seed=1, use_rfx=True)
+    sims2 = model.simulate(1, seed=1, use_rfx=True)
     assert sims.equals(sims2)
 
     # But we can ignore them
@@ -425,7 +427,7 @@ def test_anova_accepts_verbose(sleep, capsys):
 
 
 def test_compare_reports_r_fit_statistics(sleep):
-    from pymer4.tidystats.stats import anova
+    from pymer4.tidystats import tidy_anova
 
     intercept_only = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
     both = lmer("Reaction ~ Days + (Days | Subject)", data=sleep)
@@ -433,9 +435,9 @@ def test_compare_reports_r_fit_statistics(sleep):
     both.fit()
 
     # lme4 refits REML models with ML; AIC, BIC and logLik come from those refits
-    expected = anova(intercept_only.r_model, both.r_model)
+    expected = tidy_anova(intercept_only.r_model, both.r_model)
     out = compare(intercept_only, both, refit=True)
-    for name in ["AIC", "BIC", "logLik", "npar", "Chisq"]:
+    for name in ["AIC", "BIC", "logLik", "npar", "statistic"]:
         assert np.allclose(
             out[name].to_numpy(), expected[name].to_numpy(), equal_nan=True
         )
@@ -588,7 +590,7 @@ def test_compare_refit_matches_r(r_table, sleep, small, big, refit, r_refit):
         f"""
         m1 <- lmerTest::lmer({small}, d)
         m2 <- lmerTest::lmer({big}, d)
-        as.data.frame(anova(m1, m2, refit = {r_refit}))
+        as.data.frame(broom::tidy(anova(m1, m2, refit = {r_refit})))
         """,
         d=sleep,
     )
@@ -818,3 +820,58 @@ def test_compare_prints_r_messages_once(sleep, capsys):
         compare(a, b)
         assert capsys.readouterr().out.count("refitting model(s) with ML") == 1
     assert sum("refitting model(s) with ML" in line for line in a.r_console) == 1
+
+
+def test_lmer_simulate_matches_r_default(sleep, r_table):
+    m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit(verbose=False)
+    expected = r_table(
+        """m <- lmerTest::lmer(Reaction ~ Days + (Days | Subject), d)
+        as.data.frame(simulate(m, nsim = 3, seed = 42))""",
+        d=sleep,
+    )
+    assert_frame_equal(m.simulate(3, seed=42), expected)
+
+
+def test_lmer_predict_re_form_wins(sleep, r_table):
+    from rpy2.robjects import NA_Logical
+
+    m = lmer("Reaction ~ Days + (Days | Subject)", data=sleep).fit(verbose=False)
+    expected = r_table(
+        """m <- lmerTest::lmer(Reaction ~ Days + (Days | Subject), d)
+        predict(m, d, re.form = NA)""",
+        d=sleep,
+    )
+    np.testing.assert_allclose(m.predict(sleep, re_form=NA_Logical), expected["value"])
+
+
+@pytest.mark.slow
+def test_lmer_boot_conf_level_matches_bootmer(sleep, r_table):
+    m = lmer("Reaction ~ Days + (1 | Subject)", data=sleep)
+    m.fit(conf_method="boot", nboot=50, seed=1, conf_level=0.9, verbose=False)
+    # bootMer() simulates every replicate's data before refitting, in parallel
+    # or not, so set.seed() alone reproduces it
+    expected = r_table(
+        """m <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), d)
+        set.seed(1)
+        b <- lme4::bootMer(m, lme4::fixef, nsim = 50)
+        as.data.frame(broom::tidy(b, conf.int = TRUE, conf.level = 0.9))""",
+        d=sleep,
+    )
+    np.testing.assert_allclose(
+        m.result_fit.select("conf_low", "conf_high").to_numpy(),
+        expected.select("conf_low", "conf_high").to_numpy(),
+    )
+
+
+def test_grouping_only_call_keeps_coding(sleep_g, r_table):
+    # factor(g) in a grouping term does not discard g's coding in the fixed effects
+    formula = "Reaction ~ Days + g + (1 | Subject) + (1 | Subject:factor(g))"
+    m = lmer(formula, data=sleep_g).set_contrasts({"g": "contr.sum"}).fit(verbose=False)
+    expected = r_table(
+        f"""d$g <- factor(d$g)
+        contrasts(d$g) <- contr.sum(nlevels(d$g))
+        as.data.frame(broom.mixed::tidy(lmerTest::lmer({formula}, d), effects = "fixed"))""",
+        d=sleep_g,
+    )
+    assert m.result_fit["term"].to_list() == expected["term"].to_list()
+    np.testing.assert_allclose(m.result_fit["estimate"], expected["estimate"])

@@ -41,7 +41,7 @@ def test_glmer_basics(titanic):
     assert 0 <= preds.min() <= 1
 
     # Link scale, i.e. log-odds, as R's augment() gives .fitted
-    preds = model.predict(model.data, type_predict="link")
+    preds = model.predict(model.data, type="link")
     assert preds.min() < 0 and preds.max() > 1
     assert np.allclose(preds, model.data[".fitted"].to_numpy().squeeze())
 
@@ -372,8 +372,15 @@ def test_glmer_result_fit_matches_broom_mixed(
         """,
         d=mtcars,
     )
-    assert "z_stat" in m.result_fit.columns and "df" not in m.result_fit.columns
-    for column in ["estimate", "std_error", "p_value", "conf_low", "conf_high"]:
+    assert "df" not in m.result_fit.columns
+    for column in [
+        "estimate",
+        "std_error",
+        "statistic",
+        "p_value",
+        "conf_low",
+        "conf_high",
+    ]:
         np.testing.assert_allclose(m.result_fit[column], expected[column], rtol=1e-5)
 
 

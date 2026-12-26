@@ -35,7 +35,8 @@ def test_skmer_lm(penguins):
     # Test fit
     ols.fit(X_train, y_train)
     assert hasattr(ols, "coef_")
-    assert ols.coef_.shape[0] == 4  # intercept + 3 features
+    assert ols.coef_.shape[0] == 3  # 3 features; the intercept is intercept_
+    assert hasattr(ols, "intercept_")
     assert hasattr(ols, "n_features_in_")
     assert ols.n_features_in_ == 3
 
@@ -56,7 +57,7 @@ def test_skmer_lm(penguins):
         params["formula"]
         == "flipper_length_mm ~ bill_length_mm + bill_depth_mm + body_mass_g"
     )
-    assert params["model_class"] == "lm"
+    assert params["model_class"] == "auto"
 
     # Test set_params
     ols.set_params(formula="flipper_length_mm ~ bill_length_mm + bill_depth_mm")
@@ -97,7 +98,7 @@ def test_skmer_lmer(sleep):
     X_with_group = np.column_stack([X, group])
 
     lmm.fit(X_with_group, y)
-    assert len(lmm.coef_) == 2
+    assert len(lmm.coef_) == 1
 
     # RFX coef_
     assert isinstance(lmm.coef_rfx_, pl.DataFrame)
@@ -245,3 +246,40 @@ def test_skmer_cross_val_pandas(mtcars):
     predicted = cross_val_predict(skmer("mpg ~ wt + hp"), X.to_pandas(), y, cv=folds)
     expected = cross_val_predict(skmer("mpg ~ wt + hp"), X.to_numpy(), y, cv=folds)
     assert np.allclose(predicted, expected)
+
+
+def _r_coefs(code, data):
+    """R's coefficient vector of ``code`` run on ``d``"""
+    import rpy2.robjects as ro
+    from pymer4.tidystats.bridge import polars2R
+
+    return np.asarray(ro.r(f"function(d) {code}")(polars2R(data)))
+
+
+def test_skmer_coef_matches_r(sleep):
+    X, y = sleep[["Days"]].to_numpy(), sleep["Reaction"].to_numpy()
+    ols = skmer("Reaction ~ Days").fit(X, y)
+    expected = _r_coefs("coef(lm(Reaction ~ Days, d))", sleep)
+    np.testing.assert_allclose([ols.intercept_, *ols.coef_], expected)
+
+    X_with_group = np.column_stack([X, sleep["Subject"].to_numpy()])
+    lmm = skmer("Reaction ~ Days + (Days | Subject)").fit(X_with_group, y)
+    expected = _r_coefs(
+        "lme4::fixef(lme4::lmer(Reaction ~ Days + (Days | Subject), d))", sleep
+    )
+    np.testing.assert_allclose([lmm.intercept_, *lmm.coef_], expected)
+
+
+def test_skmer_set_params_repicks_class(sleep):
+    from pymer4.models import lmer
+
+    X = np.column_stack([sleep["Days"].to_numpy(), sleep["Subject"].to_numpy()])
+    model = skmer("Reaction ~ Days").set_params(
+        formula="Reaction ~ Days + (1 | Subject)"
+    )
+    model.fit(X, sleep["Reaction"].to_numpy())
+    assert isinstance(model.model_, lmer)
+    expected = _r_coefs(
+        "lme4::fixef(lme4::lmer(Reaction ~ Days + (1 | Subject), d))", sleep
+    )
+    np.testing.assert_allclose([model.intercept_, *model.coef_], expected)

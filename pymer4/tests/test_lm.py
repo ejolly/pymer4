@@ -298,7 +298,7 @@ def test_factor_levels_and_planned_contrasts(poker, capsys):
 def test_anova_summary_matches_r(r_table, sleep, model_class, formula, family, r_model):
     data = sleep.with_columns(slow=(pl.col("Reaction") > 300).cast(pl.Int64))
     family = {} if family is None else {"family": family}
-    m = model_class(formula, data=data, **family)
+    m = model_class(formula, data=data, **family).fit()
 
     summary = m.jointtest(summary=True, auto_ss_3=False)
 
@@ -375,6 +375,7 @@ def test_unbalanced_anova(poker):
     # And the order of terms will matter for type I SS
     m_flip = lm("balance ~ skill+hand", data=df_unbalanced)
     m_flip.set_factors(["skill", "hand"])
+    m_flip.fit()
     m_flip.anova()
     typ3_flip = m_flip.result_anova
     m_flip.anova(auto_ss_3=False)
@@ -642,7 +643,7 @@ def test_wls(credit):
     ols.set_factors("Student")
     ols.fit()
 
-    assert np.allclose(results.statistic[0], wls.result_fit[-1, "t_stat"])
+    assert np.allclose(results.statistic[0], wls.result_fit[-1, "statistic"])
     assert not ols.params.equals(wls.params)
 
 
@@ -1295,10 +1296,10 @@ def test_result_fit_matches_broom(
     )
     for column in ["estimate", "std_error", "p_value", "conf_low", "conf_high"]:
         np.testing.assert_allclose(m.result_fit[column], expected[column])
+    np.testing.assert_allclose(m.result_fit["statistic"], expected["statistic"])
     if kwargs.get("family") == "binomial":
-        assert "z_stat" in m.result_fit.columns and "df" not in m.result_fit.columns
+        assert "df" not in m.result_fit.columns
     else:
-        assert "t_stat" in m.result_fit.columns
         np.testing.assert_allclose(m.result_fit["df"], expected["df"])
 
 
@@ -1395,7 +1396,7 @@ def test_refit_clears_boots_and_emmeans(mtcars):
 
 
 def test_jointtest_columns(poker, r_table):
-    out = lm("balance ~ hand * skill", data=poker).jointtest()
+    out = lm("balance ~ hand * skill", data=poker).fit().jointtest()
     expected = r_table(
         """m <- lm(balance ~ hand * skill, d)
         data.frame(term = emmeans::joint_tests(m)[["model term"]])""",
@@ -1462,14 +1463,15 @@ def test_compare_pretty_matches_anova_print(mtcars, sleep, r_table):
         pretty=True,
     )
     expected = r_table(
-        "as.data.frame(anova(lm(mpg ~ wt + hp, d), lm(mpg ~ wt + qsec, d)))", d=mtcars
+        "as.data.frame(broom::tidy(anova(lm(mpg ~ wt + hp, d), lm(mpg ~ wt + qsec, d))))",
+        d=mtcars,
     )
     cells = _compare_row_cells(table, 2)
-    assert cells["Res_Df"] == str(int(expected["Res_Df"][1]))
-    assert cells["Df"] == str(int(expected["Df"][1])) == "0"
+    assert cells["df_residual"] == str(int(expected["df_residual"][1]))
+    assert cells["df"] == str(int(expected["df"][1])) == "0"
     # R gives no F test between models with the same residual df
-    assert expected.select("F", "Pr(>F)").row(1) == (None, None)
-    assert cells["F"] == cells["Pr-F"] == ""
+    assert expected.select("statistic", "p_value").row(1) == (None, None)
+    assert cells["statistic"] == cells["p_value"] == ""
 
     small = lmer("Reaction ~ 1 + (1 | Subject)", data=sleep).fit(verbose=False)
     big = lmer("Reaction ~ Days + (1 | Subject)", data=sleep).fit(verbose=False)
@@ -1477,11 +1479,11 @@ def test_compare_pretty_matches_anova_print(mtcars, sleep, r_table):
     expected = r_table(
         """a <- lmerTest::lmer(Reaction ~ 1 + (1 | Subject), d)
         b <- lmerTest::lmer(Reaction ~ Days + (1 | Subject), d)
-        as.data.frame(anova(a, b))""",
+        as.data.frame(broom::tidy(anova(a, b)))""",
         d=sleep,
     )
-    for row, deviance in enumerate(expected["-2*log(L)"], start=1):
-        assert _compare_row_cells(table, row)["2-log-L"] == f"{deviance:.2f}"
+    for row, deviance in enumerate(expected["minus2logL"], start=1):
+        assert _compare_row_cells(table, row)["minus2logL"] == f"{deviance:.3f}"
 
 
 def test_lm_header_p_value_below_001(r_table):
@@ -1493,3 +1495,101 @@ def test_lm_header_p_value_below_001(r_table):
     assert 0.00095 <= p < 0.001
     html = lm("y ~ x", data=data).fit().summary().as_raw_html()
     assert "p = &lt;.001" in html
+
+
+@pytest.mark.parametrize(
+    "model_class, formula, data, kwargs, conf_method, r_limits",
+    [
+        (lm, "mpg ~ wt", "mtcars", {}, "wald", "confint(lm(mpg ~ wt, d), level = 0.9)"),
+        (
+            glm,
+            "am ~ wt",
+            "mtcars",
+            {"family": "binomial"},
+            "wald",
+            "confint.default(glm(am ~ wt, binomial, d), level = 0.9)",
+        ),
+        (
+            glm,
+            "am ~ wt",
+            "mtcars",
+            {"family": "binomial"},
+            "profile",
+            "confint(glm(am ~ wt, binomial, d), level = 0.9)",
+        ),
+        (
+            lmer,
+            "Reaction ~ Days + (Days | Subject)",
+            "sleep",
+            {},
+            "satterthwaite",
+            """broom.mixed::tidy(lmerTest::lmer(Reaction ~ Days + (Days | Subject), d),
+                effects = "fixed", conf.int = TRUE, conf.level = 0.9
+            )[c("conf.low", "conf.high")]""",
+        ),
+        (
+            glmer,
+            "am ~ wt + (1 | cyl)",
+            "mtcars",
+            {"family": "binomial"},
+            "wald",
+            """confint(lme4::glmer(am ~ wt + (1 | cyl), d, binomial),
+                parm = "beta_", method = "Wald", level = 0.9)""",
+        ),
+    ],
+    ids=["lm", "glm-wald", "glm-profile", "lmer", "glmer-wald"],
+)
+def test_fit_conf_level_matches_r(
+    request, r_table, model_class, formula, data, kwargs, conf_method, r_limits
+):
+    d = request.getfixturevalue(data)
+    m = model_class(formula, data=d, **kwargs).fit(
+        conf_method=conf_method, conf_level=0.9, verbose=False
+    )
+    expected = r_table(f"as.data.frame({r_limits})", d=d)
+    np.testing.assert_allclose(
+        m.result_fit.select("conf_low", "conf_high").to_numpy(), expected.to_numpy()
+    )
+
+
+@pytest.mark.parametrize(
+    "model_class, small, big, kwargs, r_models",
+    [
+        (lm, "mpg ~ wt", "mpg ~ wt + hp", {}, "lm(mpg ~ wt, d), lm(mpg ~ wt + hp, d)"),
+        (
+            glm,
+            "am ~ wt",
+            "am ~ wt + hp",
+            {"family": "binomial"},
+            "glm(am ~ wt, binomial, d), glm(am ~ wt + hp, binomial, d)",
+        ),
+    ],
+    ids=["lm", "glm"],
+)
+def test_compare_tidy_matches_r(
+    mtcars, r_table, model_class, small, big, kwargs, r_models
+):
+    out = compare(
+        model_class(small, data=mtcars, **kwargs),
+        model_class(big, data=mtcars, **kwargs),
+        verbose=False,
+    )
+    expected = r_table(f"as.data.frame(broom::tidy(anova({r_models})))", d=mtcars)
+    expected = expected.drop("term")
+    assert_frame_equal(out.select(expected.columns), expected)
+
+
+def test_data_setter_keeps_state_on_missing_weights(mtcars):
+    data = mtcars.with_columns(w=col("qsec"))
+    m = lm("mpg ~ wt", data=data, weights="w")
+    with pytest.raises(ValueError, match="'w'"):
+        m.data = mtcars
+    assert m.data.equals(data)
+
+
+@pytest.mark.slow
+def test_compare_keeps_fitted_models(mtcars):
+    m1 = lm("mpg ~ wt", data=mtcars).fit(conf_method="boot", nboot=20, parallel="no")
+    boots = m1.result_boots
+    compare(m1, lm("mpg ~ wt + hp", data=mtcars), verbose=False)
+    assert m1.result_boots is boots

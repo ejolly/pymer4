@@ -13,8 +13,8 @@ from pymer4.tidystats.bridge import R2polars, polars2R
 # f has f.ci and f.p
 r_mediate_rows = ro.r(
     r"""
-    function(model_m, model_y, fields, ...) {
-        set.seed(1)
+    function(model_m, model_y, fields, seed = 1, ...) {
+        set.seed(seed)
         out <- mediation::mediate(model_m, model_y, ...)
         stem <- sub("\\.coef$", "", fields)
         data.frame(
@@ -210,3 +210,64 @@ def test_mediate_prints_r_warning_once(mtcars, capsys):
         mediate(model_m, model_y, treat="cyl", mediator="wt", nboot=50)
         assert capsys.readouterr().out.count("do not match factor levels") == 1
     assert sum("do not match factor levels" in line for line in model_y.r_console) == 1
+
+
+def test_mediate_seed_matches_r(mtcars):
+    model_m = lm("wt ~ hp", mtcars)
+    model_y = lm("mpg ~ wt + hp", mtcars)
+    out = mediate(
+        model_m, model_y, treat="hp", mediator="wt", seed=7, conf_type="bca", nboot=50
+    )
+    expected = r_rows(
+        model_m,
+        model_y,
+        ["d1", "z0", "tau.coef", "n0"],
+        seed=7,
+        treat="hp",
+        mediator="wt",
+        boot=True,
+        sims=50,
+        **{"boot.ci.type": "bca"},
+    )
+    assert_frame_equal(out.select(NUMERIC), expected.select(NUMERIC))
+
+
+def test_mediate_lm_mediator_one_row_per_group(sleep):
+    # A treatment and a mediator for each subject: their mean reaction time on
+    # the first two days
+    subjects = sleep.group_by("Subject", maintain_order=True).agg(
+        m=pl.col("Reaction").filter(pl.col("Days") < 2).mean(),
+        treat=pl.col("Subject").first() % 2,
+    )
+    data = sleep.join(subjects, on="Subject")
+    model_m = lm("m ~ treat", subjects)
+    model_y = lmer("Reaction ~ m + treat + (1 | Subject)", data)
+    out = mediate(model_m, model_y, treat="treat", mediator="m", nboot=50, seed=1)
+
+    r_fit_and_mediate = ro.r(
+        """
+        function(subjects, data, rows) {
+            model_m <- lm(m ~ treat, subjects)
+            model_y <- lme4::lmer(Reaction ~ m + treat + (1 | Subject), data)
+            rows(model_m, model_y, c("d1", "z0", "tau.coef", "n0"),
+                 treat = "treat", mediator = "m", sims = 50)
+        }
+        """
+    )
+    expected = R2polars(
+        r_fit_and_mediate(polars2R(subjects), polars2R(data), r_mediate_rows)
+    )
+    assert_frame_equal(out.select(NUMERIC), expected.select(NUMERIC), rel_tol=1e-6)
+
+
+def test_compare_mediate_verbose_false_prints_nothing(sample_data, capsys):
+    from pymer4 import compare
+
+    small = lmer("DV ~ IV1 + (1 | Group)", sample_data)
+    big = lmer("DV ~ IV2 + IV1 + (1 | Group)", sample_data)
+    # lme4 refits both with ML and says so
+    compare(small, big, verbose=False)
+    model_m = lmer("IV2 ~ IV1 + (1 | Group)", sample_data)
+    # quasi-Bayesian intervals, with pymer4's note
+    mediate(model_m, big, treat="IV1", mediator="IV2", nboot=10, verbose=False)
+    assert capsys.readouterr().out == ""

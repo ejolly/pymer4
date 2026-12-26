@@ -511,7 +511,20 @@ def test_explore_ame_unused_reserved_name(survival, r_table):
     np.testing.assert_allclose(m.explore("sex").select("prob", "SE"), expected)
 
 
-@pytest.mark.parametrize("name", ["group", "type", "contrast_level"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "group",
+        "type",
+        "contrast_level",
+        "df",
+        "rowid",
+        "predicted",
+        "tmp_idx",
+        "newdata",
+        "marginaleffects_internal",
+    ],
+)
 def test_explore_ame_reserved_name_in_formula(survival, name):
     # marginaleffects refuses group; type and contrast_level give wrong slopes
     data = survival.rename({"sex": name})
@@ -545,6 +558,31 @@ def test_explore_ame_p_adjust(titanic, r_table):
         d=data,
     )
     np.testing.assert_allclose(table["p_value"], expected["value"])
+
+
+@pytest.mark.parametrize(
+    "method, r_method", [("hochberg", "hochberg"), ("BY", "BY"), ("bonf", "bonferroni")]
+)
+def test_explore_ame_p_adjust_matches_p_adjust(titanic, method, r_method):
+    import rpy2.robjects as ro
+
+    data = (
+        titanic.select("survived", "sex", "pclass", "age")
+        .drop_nulls()
+        .with_columns(col("pclass").cast(str))
+    )
+    m = glm("survived ~ sex * pclass + age", data=data, family="binomial")
+    m.fit(verbose=False)
+    contrast = "pairwise(pclass) ~ sex"
+    table = m.explore(contrast, how="ame", p_adjust=method)
+    unadjusted = m.explore(contrast, how="ame", p_adjust="none")
+    p_adjust = ro.r["p.adjust"]
+    expected = [
+        p
+        for _, group in unadjusted.group_by("sex", maintain_order=True)
+        for p in p_adjust(ro.FloatVector(group["p_value"]), method=r_method)
+    ]
+    np.testing.assert_allclose(table["p_value"], expected)
 
 
 def test_explore_ame_intervals(survival, r_table):

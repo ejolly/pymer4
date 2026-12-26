@@ -6,7 +6,7 @@ from great_tables import GT
 from polars import DataFrame
 
 
-def test_logistic_regression(titanic):
+def test_logistic_regression(titanic, r_table):
     model = glm("survived ~ fare", data=titanic, family="binomial")
     model.fit()
 
@@ -24,7 +24,7 @@ def test_logistic_regression(titanic):
     assert 0 <= preds.min() <= 1
 
     # Link scale, i.e. log-odds for logistic regression, as R's augment() gives .fitted
-    preds = model.predict(model.data, type_predict="link")
+    preds = model.predict(model.data, type="link")
     assert preds.min() < 0 and preds.max() > 1
     assert np.allclose(preds, model.data[".fitted"].to_numpy().squeeze())
 
@@ -52,7 +52,13 @@ def test_logistic_regression(titanic):
     c = glm("survived ~ 1", data=titanic, family="binomial")
     a = glm("survived ~ fare", data=titanic, family="binomial")
     out = compare(c, a, test="LRT")
-    assert "Pr(>Chi)" in out.columns
+    expected = r_table(
+        """as.data.frame(broom::tidy(anova(
+            glm(survived ~ 1, binomial, d), glm(survived ~ fare, binomial, d),
+            test = "LRT")))""",
+        d=titanic,
+    )
+    assert out["p_value"][1] == pytest.approx(expected["p_value"][1])
 
 
 def test_link_functions(titanic):
@@ -142,10 +148,10 @@ def test_compare_glm_default_test_is_rs(mtcars, r_table):
     large = glm("am ~ wt + hp", family="binomial", data=mtcars)
     out = compare(small, large)
     expected = r_table(
-        "as.data.frame(anova(glm(am ~ wt, binomial, d), glm(am ~ wt + hp, binomial, d)))",
+        "as.data.frame(broom::tidy(anova(glm(am ~ wt, binomial, d), glm(am ~ wt + hp, binomial, d))))",
         d=mtcars,
     )
-    assert out["Pr(>Chi)"][1] == pytest.approx(expected["Pr(>Chi)"][1])
+    assert out["p_value"][1] == pytest.approx(expected["p_value"][1])
 
 
 def test_glm_boot_warnings_print_once(mtcars, capsys):
@@ -155,3 +161,17 @@ def test_glm_boot_warnings_print_once(mtcars, capsys):
     assert capsys.readouterr().out.count("extreme order statistics") == 1
     m.fit(conf_method="boot", nboot=30, parallel="no", seed=1, verbose=False)
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    "model_class, formula, r_model",
+    [
+        (glm, "am ~ wt", "glm(am ~ wt, binomial, d)"),
+        (glmer, "am ~ wt + (1 | cyl)", "lme4::glmer(am ~ wt + (1 | cyl), d, binomial)"),
+    ],
+    ids=["glm", "glmer"],
+)
+def test_predict_type_link_matches_r(mtcars, r_table, model_class, formula, r_model):
+    m = model_class(formula, data=mtcars, family="binomial").fit(verbose=False)
+    expected = r_table(f'predict({r_model}, d, type = "link")', d=mtcars)
+    np.testing.assert_allclose(m.predict(mtcars, type="link"), expected["value"])
