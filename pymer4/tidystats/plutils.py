@@ -113,22 +113,21 @@ class RandomExpr:
         >>> import polars as pl
         >>> import numpy as np
         >>> np.random.seed(0)
-        >>>
         >>> # Create a DataFrame with random numbers from different distributions
-        >>> example = pl.DataFrame().with_columns(
-        >>>     # Normal distribution
-        >>>     pl.col('*').random.norm(1000, .5, .1).alias('x'),
-        >>>
-        >>>     # Binomial distribution
-        >>>     pl.col('*').random.binom(1000, 1, .5).alias('y'),
-        >>>
-        >>>     # Random selection from a group of 3
-        >>>     pl.col('*').random.group(1000, 3).alias('group'),
-        >>>
-        >>>     # Repeated value
-        >>>     pl.repeat('site_1', 1000).alias('dataset')
-        >>> )
-        >>> example.head()
+        >>> example = pl.select(
+        ...     # Normal distribution
+        ...     pl.col('*').random.norm(1000, .5, .1).alias('x'),
+        ...     # Binomial distribution
+        ...     pl.col('*').random.binom(1000, 1, .5).alias('y'),
+        ...     # Random selection from a group of 3
+        ...     pl.col('*').random.group(1000, 3).alias('group'),
+        ...     # Repeated value
+        ...     pl.repeat('site_1', 1000).alias('dataset')
+        ... )
+        >>> example.shape
+        (1000, 4)
+        >>> example.columns
+        ['x', 'y', 'group', 'dataset']
 
     Args:
         expr (Expr): the polars expression the namespace is accessed from; registered by polars, not used to generate values

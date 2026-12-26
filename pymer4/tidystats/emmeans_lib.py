@@ -173,7 +173,7 @@ def emmeans(r_model, specs, contrasts: str | dict | None = None, **kwargs):
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
-        specs (str): name of predictor
+        specs (str | list): name of the predictor, or a list of predictors
         contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `specs`. Defaults to None.
         **kwargs: passed to ``emmeans::emmeans()`` and ``emmeans::contrast()``, e.g. ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) how to compare each contrast across the levels of ``by``, all combinations of them when ``by`` lists several predictors, as ``contrast(contrasts, interaction, by = "contrast")`` in R
 

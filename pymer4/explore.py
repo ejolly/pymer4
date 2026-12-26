@@ -453,6 +453,15 @@ def _read_term(node, formula, levels, factors) -> Term:
                     f"continuous. Use the column name alone for its slope: {name}"
                 )
             return Term(name, method=method)
+        case ast.Call(
+            func=ast.Name(id=method),
+            args=[ast.Call(args=[ast.Name(id=name), *_]) as inner],
+            keywords=[],
+        ):
+            raise ValueError(
+                f"Name a predictor by its column in {formula!r}, e.g. {name} for "
+                f"{ast.unparse(inner)} in the model's formula: {method}({name})"
+            )
         case ast.Subscript(value=ast.Name(id=name), slice=inside):
             _check_predictor(name, levels)
             if isinstance(inside, ast.BinOp):

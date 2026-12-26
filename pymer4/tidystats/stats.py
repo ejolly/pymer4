@@ -130,7 +130,7 @@ def design_matrix(formula, data, weights=None, subset=None):
         formula (str): model formula, random-effect terms allowed
         data (DataFrame): data with the formula's columns
         weights (array, optional): observation weights; rows with a missing weight are dropped, as fitting drops them. Defaults to None
-        subset (array, optional): the rows to use, as R's ``subset`` argument takes them, e.g. one True or False per row. Defaults to None
+        subset (list | array, optional): the rows to use: one True or False per row, passed to R's ``subset``, which would read integers as its own 1-based row numbers. Defaults to None
 
     Returns:
         DataFrame: one row per observation a fit would use; columns named as in R, e.g. ``hand.L``
@@ -161,7 +161,6 @@ def _r_design_matrix(formula, data, weights=None, subset=None):
     return matrix, lib_stats.terms(fixed, data=frame)
 
 
-@ensure_r_input
 def design_terms(formula, data):
     """The term each design-matrix column belongs to, from the ``assign`` attribute of R's `model.matrix() <https://www.rdocumentation.org/packages/stats/topics/model.matrix>`_ and the term labels of `terms() <https://www.rdocumentation.org/packages/stats/topics/terms>`__, e.g. ``factor(cyl)6`` and ``factor(cyl)8`` to ``factor(cyl)``. Columns and formula are as in ``design_matrix()``.
 
@@ -172,7 +171,13 @@ def design_terms(formula, data):
     Returns:
         DataFrame: one row per design-matrix column, with columns ``column`` and ``term``; the intercept's term is ``(Intercept)``
     """
-    matrix, terms = _r_design_matrix(formula, data)
+    return _design_terms(formula, data)
+
+
+@ensure_r_input
+def _design_terms(formula, data, weights=None, subset=None):
+    """``design_terms()`` of the rows a fit with these ``weights`` and ``subset`` uses, as ``design_matrix()`` takes them: a factor that loses a level there has other columns, e.g. ``gb`` instead of ``g1`` and ``g2`` under ``contr.sum``, because R drops the coding of such a factor"""
+    matrix, terms = _r_design_matrix(formula, data, weights, subset)
     labels = ["(Intercept)", *lib_base.attr(terms, "term.labels")]
     assign = lib_base.attr(matrix, "assign")
     return pl.DataFrame(
@@ -191,7 +196,7 @@ def design_rows(formula, data, weights=None, subset=None):
         formula (str): model formula, random-effect terms allowed
         data (DataFrame): data with the formula's columns
         weights (array, optional): observation weights. Defaults to None
-        subset (array, optional): the rows to use, as R's ``subset`` argument takes them. Defaults to None
+        subset (list | array, optional): the rows to use: one True or False per row, passed to R's ``subset``, which would read integers as its own 1-based row numbers. Defaults to None
 
     Returns:
         ndarray: 0-based row numbers, one per design-matrix row
@@ -263,6 +268,22 @@ def sigma(r_model):
     return lib_stats.sigma(r_model)[0]
 
 
+def _stats_function_name(name):
+    """R's name for a function of the ``stats`` package written with underscores for dots, e.g. ``inverse.gaussian`` for ``inverse_gaussian``; a name ``stats`` has, or one whose dotted form it does not have, is returned as it is.
+
+    Args:
+        name (str): function name, e.g. ``"contr_sum"`` or ``"contr.sum"``
+
+    Returns:
+        str: the name in ``stats``, e.g. ``"contr.sum"``
+    """
+    dotted = name.replace("_", ".")
+    in_stats = lambda n: lib_base.exists(n, envir=stats_namespace, inherits=False)[0]
+    if not in_stats(name) and in_stats(dotted):
+        return dotted
+    return name
+
+
 def set_codings(r_data, codings):
     """Set contrast codings on columns of an R data.frame, as ``contrasts(d$g) <- contr.sum(levels(d$g))``.
 
@@ -275,8 +296,9 @@ def set_codings(r_data, codings):
     Args:
         r_data (R data.frame): the data
         codings (dict): column name to either the name of an R ``stats`` coding
-            function, one of :func:`contrast_codings`, e.g. ``"contr.sum"``, or a
-            coding matrix (ndarray, one row per level), set as it is
+            function, one of :func:`contrast_codings`, e.g. ``"contr.sum"``, also
+            with an underscore for the dot, e.g. ``"contr_sum"``, or a coding
+            matrix (ndarray, one row per level), set as it is
 
     Returns:
         R data.frame: the data with the coded columns
@@ -291,7 +313,9 @@ def set_codings(r_data, codings):
         if isinstance(coding, np.ndarray):
             matrix = numpy2R(coding)
         else:
-            coding_function = lib_base.get(coding, envir=stats_namespace)
+            coding_function = lib_base.get(
+                _stats_function_name(coding), envir=stats_namespace
+            )
             matrix = coding_function(levels)
         values = set_contrasts(values, value=matrix)
         r_data = set_column(r_data, column, value=values)
@@ -312,13 +336,15 @@ def family(name, link="default"):
     """An R family object from `stats::family() <https://www.rdocumentation.org/packages/stats/topics/family>`_ functions, e.g. ``stats::binomial()``, and the name of the link it uses.
 
     Args:
-        name (str): name of the family function, e.g. "binomial", "poisson" or "Gamma"
+        name (str): name of the family function, e.g. "binomial", "poisson", "Gamma" or "inverse_gaussian"; R's names with dots, e.g. "inverse.gaussian", are accepted too
         link (str, optional): name of the link, passed as ``link``; "default" calls the family function without it, which gives the family's canonical link. Defaults to "default"
 
     Returns:
         tuple: (r_family, link_name): the R family object, to pass as ``family`` to ``glm()`` or ``glmer()``, and its ``$link``, e.g. "logit" for ``binomial()``
     """
-    family_function = getattr(lib_stats, name)
+    family_function = lib_base.get(
+        _stats_function_name(name), envir=stats_namespace, inherits=False
+    )
     r_family = family_function() if link == "default" else family_function(link=link)
     return r_family, r_family.rx2("link")[0]
 

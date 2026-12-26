@@ -11,7 +11,7 @@ class glmer(_ExponentiableMixin, lmer):
     Args:
         formula (str): R-style formula specifying the model, including random effects
         data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R. Store group IDs as whole numbers or text: R can label a float such as 100000.0 ``1e+05``
-        family (str): name of an R family function, e.g. "binomial" or "poisson"; required. For a gaussian model with the identity link, use ``lmer``
+        family (str): name of an R family function, e.g. "binomial", "poisson", "Gamma" or "inverse_gaussian"; R's "inverse.gaussian" is accepted too; required. For a gaussian model with the identity link, use ``lmer``
         link (str): Link function to use. Defaults to "default" which uses the canonical link for each family
         **kwargs: passed to ``lme4::glmer()``, e.g. ``nAGQ=10`` for adaptive Gauss-Hermite quadrature instead of the Laplace approximation (single random intercept only). Use ``control`` (dict) for optimizer settings, either a dict passed to `lme4::glmerControl() <https://www.rdocumentation.org/packages/lme4/topics/lmerControl>`_, e.g. ``{"optimizer": "bobyqa", "optCtrl": {"maxfun": 1e5}}``, or the output of ``tidystats.glmer_control()``. Set them here; ``.fit()`` does not accept ``control``
 

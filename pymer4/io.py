@@ -19,7 +19,7 @@ def save_model(model, filepath, **kwargs):
     """
     Function for saving pymer4 models. All models are saved using joblib.dump files so
     filepath extensions should end with .joblib. An additional .rds file with the same
-    name is created next to it to retain the R model object.
+    name is created next to it, holding the R model object for use in R with ``readRDS()``.
 
     Args:
         model (pymer4.models): an instance of a pymer4 model
@@ -52,7 +52,7 @@ def save_model(model, filepath, **kwargs):
 
 def load_model(filepath):
     """
-    Function for loading pymer4 models. A file path ending in .joblib should be provided. The .rds file with the same name written by save_model should be located in the same directory.
+    Function for loading pymer4 models. A file path ending in .joblib should be provided. The R model is read from the .rds file with the same name that save_model writes next to it; without that file, from the .joblib file, which also holds it.
 
     A model saved by a version before 0.10.0 loads for reading only, with a warning. Its results (``.result_fit`` and the others), ``.data`` and ``.r_model`` are as they were saved, but ``.fitted`` is False and ``.fit()`` raises a ``ValueError``. To fit it, or to use methods such as ``.summary()`` and ``.predict()``, create the model again from the original data.
 
@@ -74,13 +74,10 @@ def load_model(filepath):
 
     # Load python object
     model = load(filepath)
-    # .result_fit_stats is now a property reading _fit_stats
-    if "result_fit_stats" in model.__dict__:
-        model._fit_stats = model.__dict__.pop("result_fit_stats")
+    # model.__setstate__ moves results saved under the names of today's
+    # properties, e.g. result_fit_stats, to the private attributes they read
     if "_user_formula" not in model.__dict__:
-        model.fitted = False
-        # .design_matrix is now a property reading _design_matrix
-        model._design_matrix = model.__dict__.pop("design_matrix", None)
+        model._fitted = False
         warnings.warn(
             "This model was saved by a version of pymer4 before 0.10.0. You can read "
             "its saved results, e.g. .result_fit, but to fit it or use methods such as "
@@ -88,8 +85,10 @@ def load_model(filepath):
             stacklevel=2,
         )
 
-    # Now deal with model object in R if needed
-    model.r_model = base.readRDS(rds_file)
+    # The .joblib file holds the R model too; the .rds file, when it is there,
+    # is the one loaded, so a model changed and saved again from R is picked up
+    if os.path.exists(rds_file):
+        model._r_model = base.readRDS(rds_file)
     return model
 
 

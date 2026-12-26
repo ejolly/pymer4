@@ -335,6 +335,55 @@ Tests for the section 1 fixes are listed with the fix report.
 - `test_lm.py` (1400 lines) holds `glm`, `lmer` and `glmer` tests; `test_glm.py:128` tests `glmer`; `test_glmer.py:333` tests `lmer`; `test_funcs.py` is the tidystats and bridge file.
 - Hard to follow: `test_lm.py:960` (nine parameters and a branch), `:1275` (R code templated by string), `:1120` (a branch that overrides a parameter).
 
+## 7. Second review, of the code written for sections 3 to 6
+
+Status (2026-12-25): fixed, uncommitted; `pixi run tests-all` passes with 423 tests, lint is clean and the docs build succeeds. Three reviewers read the new code (models and wrappers, plots and `explore`, `skmer`) and one rechecked section 5; a fifth then read the fixes. Eshin decided each item marked "decided".
+
+### `skmer`
+
+- **`classes_` was R's labels, not `y`'s** ✔: `factor(y)` with 0/1 gave `['0', '1']` and `.score()` raised; `I(y > 1)` scored 0.09 for an accuracy of 0.78. `classes_` holds `y`'s two values in `y`'s dtype, sorted, and `predict_proba()`'s columns follow it (decided: in R's level order, scikit-learn's scorers read the wrong column for a factor with unsorted levels: `roc_auc` 0.228 for 0.772). A response that is not `y` or `factor(y)` raises at `fit()` (decided).
+- **`y` lost its type** ✔: an `Enum` or pandas categorical became text, so `glm` fitted where `skmer` failed, and `factor(y)` lost the level order. A polars or pandas `y` reaches R as it is; a pandas categorical becomes a factor in its category order.
+- **A failed fit left a half-updated estimator** ✔. A fresh estimator stays unfitted and a failed refit keeps the earlier fit; `classes_` and `coef_varying_` are removed when they no longer apply.
+- **`weights` as a column name always failed** ✔. The column is kept for the fit.
+- **Some of the random-effect columns at `predict()`** dropped every random effect without a message. Raises unless all or none are given (decided), slope variables used only in random-effect terms included. `tidystats.formula_variables()` returns the grouping variables (`grouping`).
+- R's "y values must be 0 <= y <= 1" is raised as a `ValueError` that says to use `factor()`.
+
+### Models and wrappers
+
+- **`subset`** ✔: integers were read by R as row numbers, floats too, a polars Series failed, a mask with a missing value crashed, and R recycles a mask of the wrong length without a message. `subset` takes one True or False per row as a list, tuple, array or Series; a missing value leaves the row out, as in R; anything else raises, also when `.data` is assigned (decided; listed in `CLAUDE.md`).
+- `summary(pretty=False)` sent R's warnings to another model's log. Fixed.
+- `plot_design()` lost a factor's label when `subset` or weights removed a level. Fixed.
+- `family="inverse.gaussian"` raised `AttributeError`; both it and `inverse_gaussian` are accepted (decided). `set_contrasts()` accepts `contr_sum` as well as `contr.sum` (decided).
+- `summary(pretty=False)` expanded a `.` formula. Prints as R does.
+- `load_model()` reads the R model from the `.rds` when it is there and otherwise from the `.joblib`; `save_model()` writes both (decided).
+- Results and state are read-only properties backed by private attributes (decided, option 1 of three); `__setstate__` moves the names earlier versions saved.
+- `prep-conda-forge` depended on a task that does not exist. Removed (decided).
+
+### Plots and `explore`
+
+- Every plot function sends `**kwargs` to `sns.FacetGrid` only and takes drawing styles in a named dict: `scatter_kws`, `line_kws`, `bar_kws`, `heatmap_kws`, `hist_kws` (decided). `data=`, `hue_kws=` and grid arguments a plot sets itself raise a `TypeError`. Figures for calls without style keywords are unchanged, pixel for pixel.
+- An array `hue_order` crashed. Fixed. `plot_explore()` has `verbose` (decided).
+- `explore("pairwise(factor(cyl))")` gets the error that names the column.
+
+### Docs
+
+- Of the 49 claims in section 5, 41 were already fixed; the rest are fixed: the reserved-names sentence in `explore`, eight pinned R links, `design.md` on what clears cached results, missing R links and `Returns:` sections.
+- Removed from `migrating.md` and from the fixes in `new.md`: rows about `plot_explore()` and `explore()`, which 0.9 did not have.
+
+### Kept
+
+- Star imports from `tidystats.lmerTest` and `tidystats.stats` give only the names each module defines (decided; no migration row).
+- A `color` in `scatter_kws` or `line_kws` colours every hue level; documented (decided).
+
+### Open
+
+- A column named after a Python keyword (`class`) cannot be used in `explore()`, and the error does not say why.
+- Random-effect intervals are blank in the summary of an `lmer` fit with profile intervals.
+- The bridge fails on a list of numbers that holds `None`.
+- `plot_explore(formula, s=10)` runs `explore()` in R before the keyword is rejected.
+- `explore("factor(cyl)[4 - 6]")` gets the generic error.
+- Tests proposed and not yet approved: `test_subset_numbers_raise`, `test_data_subset_length_raises`, `test_load_old_style_state`.
+
 ## Checked and sound
 
 - **`explore()`** against emmeans and marginaleffects, to 1e-5: `lm`, binomial `glm`, `lmer` (Satterthwaite df) and `glmer`; means, pairwise and custom contrasts, slopes, factor × factor, factor × continuous and continuous × continuous interactions, `by` groups, `at` values including `factor()` made in the formula, declared and reordered factors, adjustment within `by` groups, link-scale AME intervals.

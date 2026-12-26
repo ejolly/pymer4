@@ -11,7 +11,7 @@ class glm(_ExponentiableMixin, lm):
     Args:
         formula (str): R-style formula specifying the model
         data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
-        family (str): Response distribution family (e.g. "gaussian", "binomial"). Defaults to "gaussian"
+        family (str): name of an R family function, e.g. "gaussian", "binomial", "poisson", "Gamma" or "inverse_gaussian"; R's "inverse.gaussian" is accepted too. Defaults to "gaussian"
         link (str): Link function to use. Defaults to "default" which uses the canonical link for each family
         **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``glm()`` in R
 

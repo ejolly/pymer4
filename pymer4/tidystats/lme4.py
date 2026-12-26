@@ -2,6 +2,7 @@ from numpy import ndarray
 from .bridge import importr
 from .bridge import ensure_py_output, ensure_r_input
 from rpy2.robjects import RS4, Formula, r
+from rpy2.rinterface import ListSexpVector
 from .bridge import R2polars, R2numpy
 import polars as pl
 
@@ -297,22 +298,30 @@ def findbars(formula):
 def formula_variables(formula):
     """The variables a model formula names, from `all.vars() <https://www.rdocumentation.org/packages/base/topics/all.names>`_.
 
-    The response is read from the left-hand side with `update(formula, . ~ 1) <https://www.rdocumentation.org/packages/stats/topics/update.formula>`_, and the fixed-effect variables after `reformulas::nobars() <https://www.rdocumentation.org/packages/reformulas/topics/nobars>`_ removes the random-effect terms.
+    The response is read from the left-hand side with `update(formula, . ~ 1) <https://www.rdocumentation.org/packages/stats/topics/update.formula>`_, the fixed-effect variables after `reformulas::nobars() <https://www.rdocumentation.org/packages/reformulas/topics/nobars>`_ removes the random-effect terms, and the grouping variables from the right of ``|`` in each term `reformulas::findbars() <https://search.r-project.org/CRAN/refmans/reformulas/html/formfuns.html>`_ finds.
 
     Args:
         formula (str): model formula
 
     Returns:
-        dict: three lists of names, each in the order R finds them: ``response``, the variables of the left-hand side; ``predictors``, every other variable, grouping variables included; and ``fixed``, the predictors used outside random-effect terms
+        dict: four lists of names, each in the order R finds them: ``response``, the variables of the left-hand side; ``predictors``, every other variable, grouping variables included; ``fixed``, the predictors used outside random-effect terms; and ``grouping``, the predictors on the right of ``|`` in random-effect terms, e.g. ``g`` for ``(x | g)`` and ``a`` and ``b`` for ``(1 | a/b)`` or ``(1 | a:b)``, empty without random effects
     """
     formula = Formula(formula)
     response = list(lib_base.all_vars(lib_stats.update(formula, Formula(". ~ 1"))))
     predictors = [v for v in lib_base.all_vars(formula) if v not in response]
     outside_bars = list(lib_base.all_vars(lib_reformulas.nobars(formula)))
+    bars = lib_reformulas.findbars(formula)
+    grouping = []
+    if not lib_base.is_null(bars)[0]:
+        # The right side of each term, e.g. g in x | g, put in an R list so that R
+        # reads it as an expression instead of evaluating it
+        right_sides = ListSexpVector([term[2] for term in bars])
+        grouping = list(lib_base.all_vars(lib_base.as_expression(right_sides)))
     return {
         "response": response,
         "predictors": predictors,
         "fixed": [v for v in predictors if v in outside_bars],
+        "grouping": [v for v in predictors if v in grouping],
     }
 
 

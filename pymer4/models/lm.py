@@ -64,13 +64,13 @@ class lm(model):
         cis = self.result_fit.select("term").join(
             cis, on="term", how="left", maintain_order="left"
         )
-        self.result_fit = self.result_fit.with_columns(
+        self._result_fit = self.result_fit.with_columns(
             conf_low=cis["conf_low"].fill_nan(None),
             conf_high=cis["conf_high"].fill_nan(None),
         )
-        self.result_boots_summary = cis
+        self._result_boots_summary = cis
         if save_boots:
-            self.result_boots = boots
+            self._result_boots = boots
 
     @enable_logging
     def fit(
@@ -121,7 +121,7 @@ class lm(model):
             verbose=verbose,
         )
         if conf_method == "boot":
-            self.fitted = False  # until the bootstrap finishes
+            self._fitted = False  # until the bootstrap finishes
             if seed is not None:
                 set_seed(seed)
             self._bootstrap(
@@ -132,7 +132,7 @@ class lm(model):
                 conf_type=conf_type,
                 conf_level=conf_level,
             )
-            self.fitted = True
+            self._fitted = True
         if summary:
             return self.summary()
         return self

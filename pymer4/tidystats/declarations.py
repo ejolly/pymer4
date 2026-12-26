@@ -214,6 +214,9 @@ def check_declarations_kept(formula, r_data, factors, contrasts, is_mixed):
         contrasts (dict | None): column name to coding
         is_mixed (bool): whether the formula is for ``lmer`` or ``glmer``, where ``|`` marks random effects
 
+    Returns:
+        None: it only raises
+
     Raises:
         ValueError: naming the call, what it discards and the column
     """
@@ -351,7 +354,7 @@ def factors_in_use(formula, r_data, contrasts, is_mixed, weights=None, subset=No
         contrasts (dict | None): column name to coding
         is_mixed (bool): whether the formula is for ``lmer`` or ``glmer``, where ``|`` marks random effects
         weights (ndarray, optional): observation weights. Defaults to None
-        subset (ndarray, optional): the rows to use, as R's ``subset`` argument takes them. Defaults to None
+        subset (list | ndarray, optional): the rows to use: one True or False per row, passed to R's ``subset``, which would read integers as its own 1-based row numbers. Defaults to None
 
     Returns:
         tuple[dict, dict]: each variable, under R's name for it (``"Student"``, ``"factor(cyl)"``), mapped to its levels, and to its coding: the declared one if R uses it, the matrix from `contrasts() <https://www.rdocumentation.org/packages/stats/topics/contrasts>`_ (ndarray, one row per level) if the formula sets one, otherwise the name of R's default in ``getOption("contrasts")``
@@ -392,9 +395,9 @@ def factors_in_use(formula, r_data, contrasts, is_mixed, weights=None, subset=No
 
 
 def factor_columns(r_model, declared=None):
-    """The data columns a fitted model uses as factors in its fixed effects: string and boolean predictors, and the columns inside a factor term, e.g. ``cyl`` in ``factor(cyl)``.
+    """The names a fitted model uses as factors in its fixed effects: data columns, e.g. string predictors and ``cyl`` in ``factor(cyl)``, and logical model-frame variables, which are a column or a term such as ``I(wt > 3)``.
 
-    Reads the predictors from `terms(model, fixed.only = TRUE) <https://www.rdocumentation.org/packages/stats/topics/terms>`_ and their values from `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_; a variable that is a factor or character there contributes the columns that `all.vars() <https://www.rdocumentation.org/packages/base/topics/all.names>`_ finds in it. A logical variable counts as a factor only when it is a column itself, so, as in emmeans, ``wt`` stays continuous in ``I(wt > 3)``.
+    Reads the predictors from `terms(model, fixed.only = TRUE) <https://www.rdocumentation.org/packages/stats/topics/terms>`_ and their values from `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_. A variable that is a factor or character there contributes the columns that `all.vars() <https://www.rdocumentation.org/packages/base/topics/all.names>`_ finds in it. A logical variable contributes its own model-frame name: a boolean column's name, or a term's, e.g. ``I(wt > 3)``, so, as in emmeans, ``wt`` stays continuous.
 
     Args:
         r_model (R model | pymer4 model): fitted `lm`, `glm`, `lmer`, or `glmer` model

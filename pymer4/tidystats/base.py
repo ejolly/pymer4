@@ -25,7 +25,10 @@ function(model) {
   for (argument in names(model_call)[-1]) {
     value <- model_call[[argument]]
     if (argument == "formula") {
-      model_call[[argument]] <- stats::formula(model)
+      # a formula given as text, as rpy2 passes it, prints as written; formula(model)
+      # would expand a dot, e.g. mpg ~ . - hp into mpg ~ (wt + hp) - hp
+      model_call[[argument]] <- if (is.character(value)) stats::as.formula(value)
+        else stats::formula(model)
     } else if (inherits(value, "family") && exists(value$family, mode = "function")) {
       model_call[[argument]] <- call(value$family, link = value$link)
     } else if (!(is.atomic(value) && length(value) == 1) && !is.language(value)) {
@@ -39,13 +42,13 @@ function(model) {
 
 
 def summary(arg):
-    """Produce a summary of the results. Currently unused.
+    """R's `summary() <https://www.rdocumentation.org/packages/base/topics/summary>`_ of an R object.
 
     Args:
-        arg (object): The object to summarize
+        arg (R object): the object to summarize, e.g. a fitted R model
 
     Returns:
-        object: An R-type of the summarized object
+        R object: what ``summary()`` returns for the object's class, e.g. a ``summary.lm`` list
     """
     return lib_base.summary(arg)
 

@@ -46,12 +46,10 @@ class lmer(model):
         super().__init__(formula, data, **kwargs)
         self._r_func = lmer_
         self._summary_func = summary_lmm_table
-        #: Each group's coefficients, fixed plus random effects, from R's ``coef()``; set by ``.fit()``
-        self.varying_params = None
-        self.ranef = None
-        self.ranef_var = None
-        #: lme4's message about convergence and singular fits from the last ``.fit()``
-        self.convergence_status = None
+        self._varying_params = None
+        self._ranef = None
+        self._ranef_var = None
+        self._convergence_status = None
 
     def __repr__(self):
         """Return a string representation of the model.
@@ -73,10 +71,30 @@ class lmer(model):
     def _clear_results(self):
         """Clear the results of the last fit, as ``model._clear_results()`` does, and also the random effects, their variances and the convergence message"""
         super()._clear_results()
-        self.varying_params = None
-        self.ranef = None
-        self.ranef_var = None
-        self.convergence_status = None
+        self._varying_params = None
+        self._ranef = None
+        self._ranef_var = None
+        self._convergence_status = None
+
+    @property
+    def varying_params(self):
+        """Each group's coefficients, fixed plus random effects, from R's `coef() <https://www.rdocumentation.org/packages/lme4/topics/merMod-class>`_; a dict keyed by grouping factor when there are several; ``None`` until ``.fit()``"""
+        return self._varying_params
+
+    @property
+    def ranef(self):
+        """Alias for ``.varying_offsets``"""
+        return self._ranef
+
+    @property
+    def ranef_var(self):
+        """Alias for ``.varying_spread_corr``"""
+        return self._ranef_var
+
+    @property
+    def convergence_status(self):
+        """Whether the last ``.fit()`` converged, with the gradient R checked, from `insight::is_converged() <https://easystats.github.io/insight/reference/is_converged.html>`_, e.g. ``"Convergence status: TRUE (gradient: 0.000123)"``; ``None`` until ``.fit()``"""
+        return self._convergence_status
 
     @property
     def fixef(self):
@@ -85,12 +103,12 @@ class lmer(model):
 
     @property
     def varying_offsets(self):
-        """Each group's random effects: deviations from the fixed effects, from ``lme4::ranef()``"""
+        """Each group's random effects: deviations from the fixed effects, from ``lme4::ranef()``; a dict keyed by grouping factor when there are several; ``None`` until ``.fit()``"""
         return self.ranef
 
     @property
     def varying_spread_corr(self):
-        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``. Interval columns appear only when R gives intervals, e.g. after ``.fit(conf_method="boot")``"""
+        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``. Interval columns appear only when R gives intervals, e.g. after ``.fit(conf_method="boot")``; ``None`` until ``.fit()``"""
         return self.ranef_var
 
     def _initialize(self):
@@ -108,15 +126,15 @@ class lmer(model):
 
     def _handle_rfx(self):
         """Set ``.ranef_var`` (``_random_effect_spreads()``), ``.ranef`` from ``lme4::ranef()`` and ``.varying_params`` from ``coef()``; with several grouping factors the last two are dicts keyed by grouping factor."""
-        self.ranef_var = self._random_effect_spreads()
-        self.ranef = ranef(self.r_model)
-        self.varying_params = coef(self.r_model)
+        self._ranef_var = self._random_effect_spreads()
+        self._ranef = ranef(self.r_model)
+        self._varying_params = coef(self.r_model)
 
         # Ensure multiple rfx are returned as a dict
         if isinstance(self.varying_params, list):
             _, random_names = get_param_names(self.r_model)
-            self.varying_params = dict(zip(random_names.keys(), self.varying_params))
-            self.ranef = dict(zip(random_names.keys(), self.ranef))
+            self._varying_params = dict(zip(random_names.keys(), self.varying_params))
+            self._ranef = dict(zip(random_names.keys(), self.ranef))
 
     def _random_effect_spreads(self):
         """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy(effects = "ran_pars")``, with R's intervals where it gives them.
@@ -204,14 +222,14 @@ class lmer(model):
             save_boots=save_boots,
             **kwargs,
         )
-        self.result_boots_summary = cis
+        self._result_boots_summary = cis
 
         # Fixed effects: match bootstrap rows to .result_fit by term
         fixed_names = self.result_fit["term"].to_list()
         fixed_cis = self.result_fit.select("term").join(
             cis, on="term", how="left", maintain_order="left"
         )
-        self.result_fit = self.result_fit.with_columns(
+        self._result_fit = self.result_fit.with_columns(
             conf_low=fixed_cis["conf_low"], conf_high=fixed_cis["conf_high"]
         )
 
@@ -227,12 +245,12 @@ class lmer(model):
             )
             .select("group", "term", "conf_low", "conf_high")
         )
-        self.ranef_var = self.ranef_var.drop(
+        self._ranef_var = self.ranef_var.drop(
             "conf_low", "conf_high", strict=False
         ).join(ranef_cis, on=["term", "group"], maintain_order="left")
 
         if save_boots:
-            self.result_boots = boots
+            self._result_boots = boots
 
     @enable_logging
     def fit(
@@ -250,7 +268,7 @@ class lmer(model):
         verbose=True,
         **kwargs,
     ):
-        """Fit a linear mixed effects model using R's `lme4::lmer() <https://www.rdocumentation.org/packages/lme4/topics/lmer>`_, with Satterthwaite degrees of freedom and p-values calculated using ``lmerTest``.
+        """Fit a linear mixed effects model with R's `lmerTest::lmer() <https://www.rdocumentation.org/packages/lmerTest/topics/lmer>`_, which fits it with ``lme4::lmer()`` and gives Satterthwaite degrees of freedom and p-values.
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False
@@ -304,7 +322,7 @@ class lmer(model):
             conf_level=conf_level,
             verbose=verbose,
         )
-        self.fitted = False  # until the steps below finish
+        self._fitted = False  # until the steps below finish
 
         bootMer_kwargs = bootMer_kwargs or {}
         self._fit_kwargs["boot_type"] = bootMer_kwargs.get("type", "parametric")
@@ -327,11 +345,11 @@ class lmer(model):
 
         # Handle convergence & singularity warnings
         did_converge, message = is_converged(self.r_model)
-        self.convergence_status = message
+        self._convergence_status = message
         if not did_converge:
             self.r_console.append(message)
 
-        self.fitted = True
+        self._fitted = True
         if summary:
             return self.summary()
         return self
@@ -403,24 +421,40 @@ class lmer(model):
         return super().simulate(nsim, **kwargs)
 
     @requires_fit
-    def plot_varying(self, which="offsets", **kwargs):
+    def plot_varying(
+        self,
+        which="offsets",
+        scatter_kws=None,
+        interval_kws=None,
+        ref_kws=None,
+        **kwargs,
+    ):
         """Caterpillar plot of each group's random effects (``plots.varying()`` of ``tidystats.random_effects()``): one panel per grouping factor and term, titled ``"group | term"`` and two to a row, levels sorted by estimate.
 
         Args:
             which (str, optional): ``"offsets"`` for each group's deviation from the fixed effects (``.varying_offsets``), with R's confidence intervals and a line at 0; ``"params"`` for each group's coefficients (``.varying_params``), with a line at the term's fixed effect, when the term is also a fixed effect. R gives no intervals for coefficients, so they are drawn as points. Defaults to "offsets"
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
+            scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``color``, ``marker``, ``s``, ...); a ``color`` here also colours the intervals
+            interval_kws (dict, optional): style of the intervals (``ax.hlines``)
+            ref_kws (dict, optional): style of the reference lines
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...)
 
         Returns:
             FacetGrid: the plot
 
         Raises:
             ValueError: if ``which`` is not ``"offsets"`` or ``"params"``, or if the model is not fitted
+            TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``color=``, which goes in ``scatter_kws``; also for ``data`` and ``hue_kws``, and ``col`` and ``col_order``, which are set to one panel per group and term
         """
+        styles = {
+            "scatter_kws": scatter_kws,
+            "interval_kws": interval_kws,
+            "ref_kws": ref_kws,
+        }
         if which not in ("offsets", "params"):
             raise ValueError(f"which must be 'offsets' or 'params', not {which!r}")
         self._route_r_output()
         if which == "offsets":
-            return plots.varying(random_effects(self), **kwargs)
+            return plots.varying(random_effects(self), **styles, **kwargs)
         fixed = dict(zip(self.result_fit["term"], self.result_fit["estimate"]))
         table = random_effects(self, effects="ran_coefs")
-        return plots.varying(table, null=fixed, **kwargs)
+        return plots.varying(table, null=fixed, **styles, **kwargs)

@@ -2,9 +2,11 @@
 
 Every function takes a polars table and returns a seaborn ``FacetGrid``. They share one look and one way to customize it:
 
-- keyword arguments that ``sns.FacetGrid`` accepts (``height``, ``aspect``, ``col_wrap``, ``palette``, ``sharex``, ...) go to the grid;
-- other keyword arguments go to the call that draws the points, lines or bars (``color``, ``marker``, ``s``, ``alpha``, ...), except in ``explore()``, which draws points or a line depending on the table: there they go in ``scatter_kws`` (points, ``ax.scatter``) or ``line_kws`` (lines, ``ax.plot``), and other keyword arguments must be ``sns.FacetGrid``'s;
+- keyword arguments go to ``sns.FacetGrid`` (``height``, ``aspect``, ``col_wrap``, ``palette``, ``sharex``, ...), and only there;
+- styles of what is drawn go in a dict named after the call that draws it: ``scatter_kws`` (``ax.scatter``: ``color``, ``marker``, ``s``, ``alpha``, ...) in ``fit()``, ``varying()``, ``resid()`` and ``explore()``, ``line_kws`` (``ax.plot``) in ``explore()``, ``bar_kws`` (``ax.barh``) and ``heatmap_kws`` (``sns.heatmap``) in ``vif()``, ``heatmap_kws`` in ``design()`` and ``hist_kws`` (``sns.histplot``) in ``boots()``;
 - ``interval_kws`` restyles intervals and ``ref_kws`` restyles reference and guide lines.
+
+Every function raises a ``TypeError`` for a keyword argument ``sns.FacetGrid`` does not take, naming the dict styles go in; for ``data=``, which pymer4 sets to the table it plots; for ``hue_kws=``, whose entries ``sns.FacetGrid`` would pass to pymer4's drawing function; and for a ``sns.FacetGrid`` argument the function sets itself: ``col`` in ``boots()``, which makes one panel per statistic, and ``col`` and ``col_order`` in ``varying()``, ``resid()`` and ``vif()``, which make one panel per group and term, plot or table.
 
 No function sets a seaborn theme, so ``sns.set_theme()`` applies to every plot.
 """
@@ -33,31 +35,79 @@ REF_KWS = {"color": "0.5", "linestyle": "--", "linewidth": 1}
 VIF_LINES = {5: "tab:orange", 10: "tab:red"}
 VIF_PANEL = "VIF by term"
 CORRELATION_PANEL = "Correlation of design-matrix columns"
+# Where fit(), varying() and resid() take drawing styles, for error messages
+POINT_STYLES = "point styles in scatter_kws={...} (ax.scatter)"
 
 _GRID_PARAMS = set(inspect.signature(sns.FacetGrid).parameters) - {"data"}
 
 
-def _grid(data, interval_kws=None, ref_kws=None, **kwargs):
-    """Make the grid all plots share.
+def _check_keywords(function, styles, kwargs, sets=None):
+    """Raise a ``TypeError`` for a keyword argument a plot function does not take; its keyword arguments must be ``sns.FacetGrid``'s.
+
+    Args:
+        function (str): name of the plot function, e.g. ``"fit"``, which the messages give as ``plot_fit() and plots.fit()``, the model method and the function it calls
+        styles (str): where the function takes drawing styles, for the message, e.g. ``POINT_STYLES``
+        kwargs (dict): the plot function's keyword arguments
+        sets (dict, optional): ``sns.FacetGrid`` arguments the function sets itself, each mapped to a description of its value
+
+    Raises:
+        TypeError: for ``data``, which pymer4 sets to the table it plots; for ``hue_kws``, whose entries ``sns.FacetGrid`` would pass to pymer4's drawing function; for each argument in ``sets``; and for arguments ``sns.FacetGrid`` does not take
+    """
+    names = f"plot_{function}() and plots.{function}()"
+    if "data" in kwargs:
+        raise TypeError(
+            "pymer4 sets sns.FacetGrid's data itself, to the table it plots; "
+            "do not pass data="
+        )
+    if "hue_kws" in kwargs:
+        raise TypeError(
+            f"{names} do not take hue_kws, which sns.FacetGrid would pass "
+            f"to pymer4's drawing function; pass {styles}"
+        )
+    for name, value in (sets or {}).items():
+        if name in kwargs:
+            raise TypeError(
+                f"{names} set sns.FacetGrid's {name} themselves, to {value}; "
+                f"do not pass {name}="
+            )
+    unknown = sorted(k for k in kwargs if k not in _GRID_PARAMS)
+    if unknown:
+        raise TypeError(
+            f"Pass {styles}, not as {unknown}; the other keyword arguments go to "
+            "sns.FacetGrid"
+        )
+
+
+def _grid(
+    data,
+    function,
+    styles,
+    kwargs,
+    layout=None,
+    sets=None,
+    interval_kws=None,
+    ref_kws=None,
+):
+    """Make the grid all plots share, after ``_check_keywords()`` of the plot function's keyword arguments.
 
     Args:
         data (DataFrame): table to draw
+        function (str): name of the plot function, for error messages
+        styles (str): where the function takes drawing styles, for error messages
+        kwargs (dict): the plot function's keyword arguments, all ``sns.FacetGrid``'s; they override ``GRID_DEFAULTS`` and ``layout``
+        layout (dict, optional): ``sns.FacetGrid`` arguments the function chooses, e.g. ``col_wrap``; the user may override those not in ``sets``
+        sets (dict, optional): arguments in ``layout`` the user may not pass, each mapped to a description of its value
         interval_kws (dict | None): updates to the interval style
         ref_kws (dict | None): updates to the reference line style
-        **kwargs: ``sns.FacetGrid`` arguments, which override ``GRID_DEFAULTS``; the rest are returned as draw arguments
 
     Returns:
-        tuple: the ``FacetGrid``, then the draw, interval and reference line arguments
+        tuple: the ``FacetGrid``, then the interval and reference line arguments
     """
-    grid_kws = {
-        **GRID_DEFAULTS,
-        **{k: v for k, v in kwargs.items() if k in _GRID_PARAMS},
-    }
-    draw_kws = {k: v for k, v in kwargs.items() if k not in _GRID_PARAMS}
+    _check_keywords(function, styles, kwargs, sets)
     data = data.to_pandas() if isinstance(data, pl.DataFrame) else data
-    grid = sns.FacetGrid(data, **grid_kws)
+    grid = sns.FacetGrid(data, **{**GRID_DEFAULTS, **(layout or {}), **kwargs})
     grid.despine()
-    return grid, draw_kws, interval_kws or {}, {**REF_KWS, **(ref_kws or {})}
+    return grid, interval_kws or {}, {**REF_KWS, **(ref_kws or {})}
 
 
 def _unbounded(low, high, log_scale):
@@ -68,12 +118,20 @@ def _unbounded(low, high, log_scale):
 
 
 def _forest(
-    data, label_column, interval_kws, null=0, top_down=True, color=COLOR, **kwargs
+    data,
+    label_column,
+    interval_kws,
+    scatter_kws,
+    null=0,
+    top_down=True,
+    color=COLOR,
+    label=None,
 ):
     """Draw one point and horizontal interval per row of ``data`` on the current axes, first row on top (``top_down``) or at the bottom.
 
-    An interval end with no place on the axis (``_unbounded()``) is drawn to the edge of the axes, ending in an arrow.
+    An interval end with no place on the axis (``_unbounded()``) is drawn to the edge of the axes, ending in an arrow. A ``color`` in ``scatter_kws`` also colours the intervals and arrows. ``color`` and ``label`` are what ``FacetGrid.map_dataframe()`` passes for a hue level.
     """
+    color = scatter_kws.get("color", color)
     ax = plt.gca()
     position = np.arange(len(data))
     if top_down:
@@ -112,11 +170,23 @@ def _forest(
                     },
                 )
     ax.hlines(position, low, high, **{"color": color, **INTERVAL_KWS, **interval_kws})
-    ax.scatter(data["estimate"], position, **{"color": color, "zorder": 3, **kwargs})
+    ax.scatter(
+        data["estimate"],
+        position,
+        **{"label": label, "zorder": 3, **scatter_kws, "color": color},
+    )
     ax.set_yticks(position, data[label_column])
 
 
-def fit(table, null=0, log_scale=False, interval_kws=None, ref_kws=None, **kwargs):
+def fit(
+    table,
+    null=0,
+    log_scale=False,
+    scatter_kws=None,
+    interval_kws=None,
+    ref_kws=None,
+    **kwargs,
+):
     """Forest plot of a fixed-effects table such as ``.result_fit``: each term's estimate and confidence interval, in the table's order from top to bottom, and a line at ``null``.
 
     Terms R could not estimate (missing estimate) are left out and named in the title. An interval end with no place on the axis (infinite, or 0 on a log axis, as bootstrap odds ratios can be under separation) is drawn to the edge of the axes, ending in an arrow, and its term is named in the title.
@@ -125,22 +195,30 @@ def fit(table, null=0, log_scale=False, interval_kws=None, ref_kws=None, **kwarg
         table (DataFrame): columns ``term``, ``estimate``, ``conf_low``, ``conf_high``
         null (float, optional): where to draw the reference line; 1 for exponentiated estimates. Defaults to 0
         log_scale (bool, optional): draw estimates on a log axis, as suits exponentiated estimates such as odds ratios. Defaults to False
+        scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``color``, ``marker``, ``s``, ...); a ``color`` here also colours the intervals
         interval_kws (dict, optional): style of the intervals (``ax.hlines``)
         ref_kws (dict, optional): style of the reference line
-        **kwargs: ``sns.FacetGrid`` arguments, or point styles (``ax.scatter``)
+        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...)
 
     Returns:
         FacetGrid: the plot
+
+    Raises:
+        TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``color=``, which goes in ``scatter_kws``; also for ``data`` and ``hue_kws``
     """
     missing = table.filter(pl.col("estimate").is_null())["term"].to_list()
     table = table.filter(pl.col("estimate").is_not_null())
-    grid, draw_kws, interval_kws, ref_kws = _grid(
-        table, interval_kws, ref_kws, **kwargs
+    grid, interval_kws, ref_kws = _grid(
+        table, "fit", POINT_STYLES, kwargs, interval_kws=interval_kws, ref_kws=ref_kws
     )
     if log_scale:
         grid.set(xscale="log")
     grid.map_dataframe(
-        _forest, label_column="term", interval_kws=interval_kws, null=null, **draw_kws
+        _forest,
+        label_column="term",
+        interval_kws=interval_kws,
+        scatter_kws=scatter_kws or {},
+        null=null,
     )
     grid.refline(x=null, **ref_kws)
     grid.set_axis_labels("Estimate", "")
@@ -159,18 +237,22 @@ def fit(table, null=0, log_scale=False, interval_kws=None, ref_kws=None, **kwarg
     return grid
 
 
-def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
+def varying(table, null=0, scatter_kws=None, interval_kws=None, ref_kws=None, **kwargs):
     """Caterpillar plot of each level's random effects, such as ``tidystats.random_effects()``: one panel per grouping factor and term R estimated, titled ``"group | term"`` and two to a row, levels sorted by estimate, each with its interval when the table has one, and a reference line.
 
     Args:
         table (DataFrame): columns ``group``, ``level``, ``term``, ``estimate``, and optionally ``conf_low``, ``conf_high``
         null (float | dict, optional): where to draw the reference line, or a dict of positions by term, e.g. each term's fixed effect for coefficients; terms missing from the dict get no line. Defaults to 0
+        scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``color``, ``marker``, ``s``, ...); a ``color`` here also colours the intervals
         interval_kws (dict, optional): style of the intervals (``ax.hlines``)
         ref_kws (dict, optional): style of the reference line
-        **kwargs: ``sns.FacetGrid`` arguments, or point styles (``ax.scatter``)
+        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ``col_wrap``, ...)
 
     Returns:
         FacetGrid: the plot
+
+    Raises:
+        TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``color=``, which goes in ``scatter_kws``; also for ``data``, ``hue_kws``, and ``col`` and ``col_order``, which are set to one panel per grouping factor and term
     """
     table = table.sort("group", "term", "estimate").with_columns(
         panel=pl.format("{} | {}", "group", "term")
@@ -183,15 +265,23 @@ def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
         "sharex": False,
         "sharey": False,
     }
-    grid, draw_kws, interval_kws, ref_kws = _grid(
-        table, interval_kws, ref_kws, **{**layout, **kwargs}
+    panel_layout = "one panel per group and term"
+    grid, interval_kws, ref_kws = _grid(
+        table,
+        "varying",
+        POINT_STYLES,
+        kwargs,
+        layout=layout,
+        sets={"col": panel_layout, "col_order": panel_layout},
+        interval_kws=interval_kws,
+        ref_kws=ref_kws,
     )
     grid.map_dataframe(
         _forest,
         label_column="level",
         interval_kws=interval_kws,
+        scatter_kws=scatter_kws or {},
         top_down=False,
-        **draw_kws,
     )
 
     def reference(data, color=None, **kws):
@@ -207,17 +297,21 @@ def varying(table, null=0, interval_kws=None, ref_kws=None, **kwargs):
     return grid
 
 
-def resid(table, interval_kws=None, ref_kws=None, **kwargs):
+def resid(table, scatter_kws=None, interval_kws=None, ref_kws=None, **kwargs):
     """R's residual plots from ``tidystats.residual_panels()``: one panel per plot R draws, titled with R's caption, with R's points, smoother, reference lines and labelled rows.
 
     Args:
         table (DataFrame): columns ``panel``, ``layer``, ``x``, ``y``, ``label``, ``xlab``, ``ylab``
+        scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``color``, ``s``, ``alpha``, ...)
         interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
         ref_kws (dict, optional): style of the zero line, Q-Q line and Cook's distance contours
-        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...), or point styles (``ax.scatter``)
+        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...)
 
     Returns:
         FacetGrid: the plot
+
+    Raises:
+        TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``s=``, which goes in ``scatter_kws``; also for ``data``, ``hue_kws``, and ``col`` and ``col_order``, which are set to one panel per plot R draws
     """
     order = table["panel"].unique(maintain_order=True).to_list()
     layout = {
@@ -227,15 +321,25 @@ def resid(table, interval_kws=None, ref_kws=None, **kwargs):
         "sharex": False,
         "sharey": False,
     }
-    grid, draw_kws, _, ref_kws = _grid(
-        table, interval_kws, ref_kws, **{**layout, **kwargs}
+    panel_layout = "one panel per plot R draws"
+    grid, _, ref_kws = _grid(
+        table,
+        "resid",
+        POINT_STYLES,
+        kwargs,
+        layout=layout,
+        sets={"col": panel_layout, "col_order": panel_layout},
+        ref_kws=ref_kws,
     )
+    scatter_kws = scatter_kws or {}
 
     def draw(data, color=COLOR, **kws):
         ax = plt.gca()
         for name, layer in data.groupby("layer", sort=False):
             if name == "points":
-                ax.scatter(layer["x"], layer["y"], color=color, **kws)
+                ax.scatter(
+                    layer["x"], layer["y"], **{"color": color, **kws, **scatter_kws}
+                )
                 labelled = layer.dropna(subset=["label", "x", "y"])
                 for x, y, label in zip(labelled["x"], labelled["y"], labelled["label"]):
                     ax.annotate(
@@ -268,7 +372,7 @@ def resid(table, interval_kws=None, ref_kws=None, **kwargs):
             pad = 0.08 * (y.max() - y.min())
             ax.set_ylim(y.min() - pad, y.max() + pad)
 
-    grid.map_dataframe(draw, **draw_kws)
+    grid.map_dataframe(draw)
     grid.set_titles("{col_name}")
     for panel, ax in grid.axes_dict.items():
         labels = table.filter(pl.col("panel") == panel).row(0, named=True)
@@ -355,15 +459,13 @@ def explore(
         FacetGrid: the plot
 
     Raises:
-        TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``s=``; point and line styles go in ``scatter_kws`` and ``line_kws``
+        TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``s=``; point and line styles go in ``scatter_kws`` and ``line_kws``. Also for ``data`` and ``hue_kws``
         ValueError: if more than three columns vary, or a varying column is not one of ``x``, ``hue`` or ``col``
     """
-    not_grid = sorted(set(kwargs) - _GRID_PARAMS)
-    if not_grid:
-        raise TypeError(
-            f"Keyword arguments go to sns.FacetGrid, which does not take {not_grid}; "
-            "pass point styles in scatter_kws={...} (ax.scatter) and line styles in line_kws={...} (ax.plot)"
-        )
+    styles = (
+        "point styles in scatter_kws={...} (ax.scatter) and line styles in "
+        "line_kws={...} (ax.plot)"
+    )
     estimate, interval, chosen, title = _explore_layout(table, x, hue, col)
     x, hue, col = chosen["x"], chosen["hue"], chosen["col"]
     if (
@@ -387,9 +489,10 @@ def explore(
     x_order = table[x_column].unique(maintain_order=True).to_list()
     hue_order = [None]
     if hue:
-        hue_order = list(
-            kwargs.pop("hue_order", None) or table[hue].unique(maintain_order=True)
-        )
+        hue_order = kwargs.pop("hue_order", None)
+        if hue_order is None:
+            hue_order = table[hue].unique(maintain_order=True)
+        hue_order = list(hue_order)
     # rows R could not estimate (missing estimate) are named in the title
     not_estimable = table.filter(pl.col(estimate).is_null())
     if len(not_estimable):
@@ -407,8 +510,14 @@ def explore(
         # Only the levels with rows get a panel; a factor column can carry more
         "col_order": table[col].unique(maintain_order=True).to_list() if col else None,
     }
-    grid, _, interval_kws, ref_kws = _grid(
-        table, interval_kws, ref_kws, **{**layout, **kwargs}
+    grid, interval_kws, ref_kws = _grid(
+        table,
+        "explore",
+        styles,
+        kwargs,
+        layout=layout,
+        interval_kws=interval_kws,
+        ref_kws=ref_kws,
     )
     draw_kws = (line_kws if is_line else scatter_kws) or {}
 
@@ -480,6 +589,7 @@ def explore(
 def vif(
     table,
     correlations=None,
+    bar_kws=None,
     heatmap_kws=None,
     interval_kws=None,
     ref_kws=None,
@@ -490,13 +600,17 @@ def vif(
     Args:
         table (DataFrame | None): columns ``term`` and ``vif``; None draws the correlations alone
         correlations (DataFrame, optional): column ``term``, then one column per term, as ``tidystats.cor()`` returns; None draws the VIFs alone
-        heatmap_kws (dict, optional): heatmap styles (``sns.heatmap``: ``cmap``, ``annot``, ...)
+        bar_kws (dict, optional): style of the bars (`ax.barh() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.barh.html>`_: ``color``, ``height``, ``alpha``, ...)
+        heatmap_kws (dict, optional): style of the heatmap (`sns.heatmap() <https://seaborn.pydata.org/generated/seaborn.heatmap.html>`_: ``cmap``, ``annot``, ...)
         interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
         ref_kws (dict, optional): style of the lines at 5 (orange) and 10 (red); a ``color`` here colours both
-        **kwargs: ``sns.FacetGrid`` arguments, or bar styles (``ax.barh``)
+        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...)
 
     Returns:
         FacetGrid: the plot, one panel per table drawn, titled ``VIF_PANEL`` and ``CORRELATION_PANEL``
+
+    Raises:
+        TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``color=``, which goes in ``bar_kws``; also for ``data``, ``hue_kws``, and ``col`` and ``col_order``, which are set to one panel per table drawn
     """
     panels = [
         name
@@ -504,14 +618,21 @@ def vif(
         if data is not None
     ]
     layout = {"col": "panel", "col_order": panels, "sharex": False, "sharey": False}
-    grid, draw_kws, _, _ = _grid(
-        pl.DataFrame({"panel": panels}), **{**layout, **kwargs}
+    panel_layout = "one panel per table drawn"
+    grid, _, _ = _grid(
+        pl.DataFrame({"panel": panels}),
+        "vif",
+        "bar styles in bar_kws={...} (ax.barh) and heatmap styles in "
+        "heatmap_kws={...} (sns.heatmap)",
+        kwargs,
+        layout=layout,
+        sets={"col": panel_layout, "col_order": panel_layout},
     )
     grid.set_titles("{col_name}")
     if table is not None:
         ax = grid.axes_dict[VIF_PANEL]
         position = np.arange(table.height)[::-1]
-        ax.barh(position, table["vif"], **{"color": COLOR, **draw_kws})
+        ax.barh(position, table["vif"], **{"color": COLOR, **(bar_kws or {})})
         ax.set_yticks(position, table["term"])
         for value, color in VIF_LINES.items():
             ax.axvline(value, **{**REF_KWS, "color": color, **(ref_kws or {})})
@@ -543,6 +664,7 @@ def design(
     rows=None,
     max_rows=20,
     title=None,
+    heatmap_kws=None,
     interval_kws=None,
     ref_kws=None,
     **kwargs,
@@ -555,14 +677,23 @@ def design(
         rows (array, optional): a label for each row of ``table``, e.g. ``tidystats.design_rows()``; defaults to 0, 1, 2, ...
         max_rows (int | None, optional): draw this many evenly spaced rows; None draws every row. Evenly spaced rows can line up with a pattern that repeats in the data and make a column look constant. Defaults to 20
         title (str, optional): title of the plot
+        heatmap_kws (dict, optional): style of the heatmap (`sns.heatmap() <https://seaborn.pydata.org/generated/seaborn.heatmap.html>`_: ``cmap``, ``linewidths``, ...)
         interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
         ref_kws (dict, optional): unused; accepted so every plot takes the same arguments
-        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), or heatmap styles (``sns.heatmap``: ``cmap``, ``linewidths``, ...)
+        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...)
 
     Returns:
         FacetGrid: the plot
+
+    Raises:
+        TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``cmap=``, which goes in ``heatmap_kws``; also for ``data`` and ``hue_kws``
     """
-    grid, draw_kws, _, _ = _grid(pl.DataFrame({"panel": ["design"]}), **kwargs)
+    grid, _, _ = _grid(
+        pl.DataFrame({"panel": ["design"]}),
+        "design",
+        "heatmap styles in heatmap_kws={...} (sns.heatmap)",
+        kwargs,
+    )
     ax = grid.ax
     rows = np.arange(table.height) if rows is None else np.asarray(rows)
     shown = np.arange(table.height)
@@ -586,7 +717,7 @@ def design(
         "yticklabels": True
         if len(shown) < table.height or table.height <= 40
         else "auto",
-        **draw_kws,
+        **(heatmap_kws or {}),
     }
     sns.heatmap(matrix, ax=ax, **style)
     ax.tick_params(axis="x", labelrotation=45)
@@ -639,17 +770,21 @@ def _label_terms(ax, columns, terms):
     return longest
 
 
-def boots(table, interval_kws=None, ref_kws=None, **kwargs):
+def boots(table, hist_kws=None, interval_kws=None, ref_kws=None, **kwargs):
     """Histograms of bootstrap draws such as ``.result_boots``, one panel per column with its own bins and axes.
 
     Args:
         table (DataFrame): one column per statistic, one row per bootstrap draw
+        hist_kws (dict, optional): style of the histograms (`sns.histplot() <https://seaborn.pydata.org/generated/seaborn.histplot.html>`_: ``bins``, ``color``, ``stat``, ...)
         interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
         ref_kws (dict, optional): unused; accepted so every plot takes the same arguments
-        **kwargs: ``sns.FacetGrid`` arguments, or histogram styles (``sns.histplot``: ``bins``, ``color``, ...)
+        **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...)
 
     Returns:
         FacetGrid: the plot
+
+    Raises:
+        TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``bins=``, which goes in ``hist_kws``; also for ``data``, ``hue_kws`` and ``col``, which is set to one panel per statistic
     """
     long = table.unpivot(variable_name="statistic", value_name="value")
     layout = {
@@ -658,8 +793,15 @@ def boots(table, interval_kws=None, ref_kws=None, **kwargs):
         "sharex": False,
         "sharey": False,
     }
-    grid, draw_kws, _, _ = _grid(long, interval_kws, ref_kws, **{**layout, **kwargs})
-    grid.map_dataframe(sns.histplot, x="value", **{"color": COLOR, **draw_kws})
+    grid, _, _ = _grid(
+        long,
+        "boots",
+        "histogram styles in hist_kws={...} (sns.histplot)",
+        kwargs,
+        layout=layout,
+        sets={"col": "one panel per statistic"},
+    )
+    grid.map_dataframe(sns.histplot, x="value", **{"color": COLOR, **(hist_kws or {})})
     grid.set_titles("{col_name}")
     grid.set_axis_labels("", "Count")
     return grid

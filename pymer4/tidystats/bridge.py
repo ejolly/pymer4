@@ -117,14 +117,17 @@ def convert_argkwarg_list(arg):
         arg (Any): value to convert
 
     Returns:
-        R StrVector, FloatVector or IntVector if ``arg`` is a list, otherwise ``arg`` unchanged
+        R StrVector, BoolVector, FloatVector or IntVector if ``arg`` is a list, otherwise ``arg`` unchanged; None among booleans becomes ``NA``
     """
     if isinstance(arg, list):
         arg = [elem.item() if isinstance(elem, np.generic) else elem for elem in arg]
         # Check bools before numbers: Python bools are also ints
         if any(isinstance(elem, str) for elem in arg):
             arg = ro.StrVector(arg)
-        elif arg and all(isinstance(elem, bool) for elem in arg):
+        # None among booleans is a logical NA, e.g. a null in a subset= mask
+        elif any(isinstance(elem, bool) for elem in arg) and all(
+            isinstance(elem, bool) or elem is None for elem in arg
+        ):
             arg = ro.BoolVector(arg)
         elif any(isinstance(elem, float) for elem in arg):
             arg = ro.FloatVector(arg)

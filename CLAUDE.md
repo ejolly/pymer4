@@ -28,7 +28,8 @@ pymer4 is a wrapper. Python turns a request into arguments for an R function and
   - `tidystats/mediation.py` calls `mediation::mediate` from the package's namespace, not through `importr()`, which would attach `mediation` and the packages it depends on; `mvtnorm::standardize()` then masks `datawizard::standardize()` in formulas.
   - `tidystats.mediate()` passes R a copy of each mixed model: `as(model, "lmerMod")` for `lmer` fits, with the head of the call set to `lmer` or `glmer`. `mediation::mediate()` identifies models by class and rejects lmerTest's; `print.summary.mediate.mer()`, whose table `mediate_summary()` copies, compares the head of the call with `"lmer"`, and calls made through rpy2 hold the function, not its name. It also raises four of R's refusals as `ValueError`s that say what to change (`R_REFUSALS` in `tidystats/mediation.py`), with R's error as the cause.
   - `tidystats.mediate_summary()` runs an R function that copies the table-building expressions of `mediation:::print.summary.mediate` and `print.summary.mediate.mer`, because they build the table only to print it and `broom::tidy()` leaves out the total effect and the proportion mediated.
-  - `skmer` follows scikit-learn's estimator contract, not `glm`'s methods. With a binomial family it is a classifier: `predict()` returns the class whose probability from R is above 0.5, `predict_proba()` returns R's probabilities, `.score()` is accuracy, and `fit()` raises unless the response has two classes, where R would model the first level against the rest.
+  - `skmer` follows scikit-learn's estimator contract, not `glm`'s methods. With a binomial family it is a classifier: `predict()` returns the class whose probability from R is above 0.5, `predict_proba()` returns R's probabilities, `.score()` is accuracy, and `classes_` holds the two values of `y`, sorted, and `predict_proba()`'s columns follow it. `fit()` raises unless the response has two classes, where R would model the first level against the rest, and unless the response is `y` itself or `factor(y)`, where R would fit e.g. `I(y > 1)`. For mixed models `predict()` takes all of the columns the random-effect terms use, or none for fixed-effects-only predictions, and raises when given only some.
+  - `subset` takes one True or False per row (missing values leave the row out, as R's `NA` does). Anything else raises: R would read numbers as its own 1-based row numbers and would recycle or truncate a mask of the wrong length without a message.
 
 What pymer4 owns is the Python surface: method names, polars conversion and column naming.
 
@@ -92,6 +93,7 @@ R console output and warnings are captured into `model.r_console` by overriding 
 
 ## Conventions
 
+- Everything a user reads on a model (`.result_fit`, `.params`, `.r_model`, `.fitted`, ...) is a read-only property with a docstring, backed by a private attribute of the same name with a leading underscore, which methods assign. Only `.data` has a setter; `.r_console` stays a plain list. A new public attribute is added the same way, and to `model._SAVED_NAMES` only if earlier versions saved it under the public name.
 - Google-style docstrings; API docs are generated from them (`docs/api/*.md` via `eval-rst` blocks, nav in `docs/_toc.yml`).
 - Ruff ignores `E501`, `E731`, `E741`, `W292`; notebooks are excluded from linting.
 - Test fixtures in `pymer4/tests/conftest.py` load bundled datasets from `pymer4/resources/` via `load_dataset(name)`.

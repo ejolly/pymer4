@@ -3,12 +3,13 @@ from ..tidystats.stats import (
     cor,
     design_matrix,
     design_rows,
-    design_terms,
+    _design_terms,
     model_matrix,
     used_rows,
     augmented_rows,
     contrast_codings,
     family as r_family,
+    _stats_function_name,
 )
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import (
@@ -47,6 +48,7 @@ from .rconsole import RConsole, print_r_messages
 from .. import plots
 import inspect
 import numpy as np
+import pandas as pd
 from functools import wraps
 
 
@@ -59,6 +61,48 @@ def _check_column_names(data):
             "adds from R (.fitted, .resid, ...); rename "
             + ", ".join(repr(c) for c in reserved)
         )
+
+
+def _subset_mask(subset, n_rows):
+    """``subset=`` as R takes it: a list of one True or False per row of the data, with None for each missing value (a polars null, or ``None``, ``NaN`` or ``pd.NA`` in pandas), which reaches R as ``NA``. R leaves out rows whose ``subset`` value is ``NA``, as it does rows marked False.
+
+    Args:
+        subset (list | tuple | ndarray | Series): the mask given as ``subset=``
+        n_rows (int): number of rows of the data
+
+    Returns:
+        list: the mask, Python booleans and None
+
+    Raises:
+        ValueError: if ``subset`` is text, holds a value that is neither a boolean nor missing, e.g. a number, which R would read as its own 1-based row number, or does not have one value per row, which R would recycle or pad without an error
+    """
+    example = "e.g. subset=data['cyl'] > 4"
+    if isinstance(subset, str):
+        raise ValueError(
+            "subset= takes one True or False per row of the data, not an "
+            f"expression as text, {example}"
+        )
+    if isinstance(subset, Series):
+        values = subset.to_list()
+    elif isinstance(subset, pd.Series):
+        values = [None if pd.isna(v) else v for v in subset.to_list()]
+    else:
+        values = np.atleast_1d(np.asarray(subset, dtype=object)).ravel().tolist()
+    for value in values:
+        if not (value is None or value is pd.NA or isinstance(value, (bool, np.bool_))):
+            raise ValueError(
+                "subset= takes one True or False (or None, for missing) per row of "
+                f"the data, not {type(value).__name__} values such as {value!r}; R "
+                f"would read numbers as its own 1-based row numbers, {example}"
+            )
+    if len(values) != n_rows:
+        raise ValueError(
+            f"subset= takes one True or False per row of the data, which has "
+            f"{n_rows} rows, not {len(values)} values, {example}"
+        )
+    return [
+        None if value is None or value is pd.NA else bool(value) for value in values
+    ]
 
 
 def _align_rows(table, used_rows, n_rows):
@@ -187,9 +231,10 @@ class model(RConsole):
         family (str, optional): name of an R family function (e.g. "binomial"); None for gaussian models. Defaults to None
         link (str, optional): link function for ``family``; "default" uses the family's default link. Defaults to "default"
         weights (str | list | ndarray, optional): column name, list or array of observation weights; None in a list is missing. Defaults to None
-        **kwargs: passed to the R model-fitting function when the model is fit
+        **kwargs: passed to the R model-fitting function when the model is fit, e.g. ``subset``: one True or False per row of the data, as a list, tuple, array or Series, e.g. ``subset=data["cyl"] > 4``; a missing value (a null, or None in a list) leaves the row out, as ``NA`` does in R
 
     Raises:
+        ValueError: if ``subset`` is text, holds a value that is neither a boolean nor missing, e.g. a number, which R would read as its own 1-based row number, or does not have one value per row
         ValueError: if ``contrasts`` is given; use ``.set_contrasts()`` or ``C()`` in the formula
         ValueError: if ``offset`` is given; use `offset() <https://www.rdocumentation.org/packages/stats/topics/offset>`_ in the formula, which ``.predict()`` applies to new data
     """
@@ -223,11 +268,8 @@ class model(RConsole):
         weights=None,
         **kwargs,
     ):
-        if isinstance(kwargs.get("subset"), str):
-            raise ValueError(
-                "subset= takes one True or False per row of the data, not an "
-                "expression as text, e.g. subset=(data['cyl'] > 4).to_list()"
-            )
+        if kwargs.get("subset") is not None:
+            kwargs["subset"] = _subset_mask(kwargs["subset"], data.height)
         if "contrasts" in kwargs:
             raise ValueError(
                 "contrasts= is not an argument for creating a model; use "
@@ -242,32 +284,24 @@ class model(RConsole):
         self._summary_func: callable = lambda _: None
         self._augmented_cols = None
         self._user_formula = formula
-        self.weights = None
+        self._weights = None
         self._weights_column = weights if isinstance(weights, str) else None
         self._factors = None
         self._contrasts = None
         self.data = data
-        #: The error distribution, e.g. ``"binomial"``; ``None`` for ``lm`` and ``lmer``
-        self.family = family.capitalize() if family == "gamma" else family
-        #: The link function R uses, e.g. ``"logit"``
-        self.link = link
-        #: Estimates with standard errors, intervals and tests, from ``broom::tidy()`` (``lm``, ``glm``) or ``broom.mixed::tidy()`` (``lmer``, ``glmer``); set by ``.fit()``
-        self.result_fit = None
+        self._family = family.capitalize() if family == "gamma" else family
+        self._link = link
+        self._result_fit = None
         self._fit_stats = None
-        self.result_anova = None
-        #: Bootstrap draws, one column per statistic; set by ``.fit(conf_method="boot")``
-        self.result_boots = None
-        #: R's summary of the bootstrap, one row per statistic: ``term``, ``statistic`` (the estimate), ``bias``, ``std_error``, ``conf_low`` and ``conf_high``, from ``broom::tidy()`` of the bootstrap; set by ``.fit(conf_method="boot")``
-        self.result_boots_summary = None
-        self.result_emmeans = None
-        self.result_vif = None
-        #: The fitted R model object; pass it to ``tidystats`` functions for anything pymer4 has no method for
-        self.r_model = None
+        self._result_anova = None
+        self._result_boots = None
+        self._result_boots_summary = None
+        self._result_emmeans = None
+        self._result_vif = None
+        self._r_model = None
         self._design_matrix = None
-        #: The estimates: the ``term`` and ``estimate`` columns of ``.result_fit``
-        self.params = None
-        #: Whether ``.fit()`` has finished since the model was created or its factors or contrasts changed
-        self.fitted = False
+        self._params = None
+        self._fitted = False
         self._init_kwargs = kwargs
         self._capture_r_output()
         self._configure_family_link()
@@ -309,10 +343,10 @@ class model(RConsole):
 
         Assigning new data marks the model as unfitted and clears the results of the last fit, as ``.set_factors()`` does, and reads weights given as a column name from the new data. The columns the last fit added can stay in the new data until the next ``.fit()`` replaces them.
 
-        Weights given as a list or array are kept as they are, so new data needs the same number of rows.
+        Weights given as a list or array are kept as they are, so new data needs the same number of rows. So does a ``subset`` mask, which cannot be changed after the model is created.
 
         Raises:
-            ValueError: if a column of new data starts with '.' and is not one the last fit added, or if the new data lacks the column the weights were read from
+            ValueError: if a column of new data starts with '.' and is not one the last fit added, if the new data lacks the column the weights were read from, or if the model has a ``subset`` with a different number of values than the new data has rows
         """
         return self._data
 
@@ -326,14 +360,107 @@ class model(RConsole):
             raise ValueError(
                 f"The model's weights are the column {self._weights_column!r}, which the new data does not have"
             )
+        subset = getattr(self, "_init_kwargs", {}).get("subset")
+        if subset is not None and len(subset) != data.height:
+            raise ValueError(
+                f"The model's subset= has {len(subset)} values and the new data has "
+                f"{data.height} rows; a model's subset cannot be changed, so create a "
+                "new model with a subset for the new data"
+            )
         self._data = data
         self._clear_results()
         self._handle_weights(self._weights_column)
 
+    @property
+    def fitted(self):
+        """Whether ``.fit()`` has finished since the model was created or last changed by ``.set_factors()``, ``.unset_factors()``, ``.set_contrasts()`` or assigning ``.data``; False while ``.fit()`` runs, bootstrap included"""
+        return self._fitted
+
+    @property
+    def r_model(self):
+        """The fitted R model object; pass it to ``tidystats`` functions for anything pymer4 has no method for. ``None`` before the first ``.fit()``; it stays until the next fit replaces it"""
+        return self._r_model
+
+    @property
+    def family(self):
+        """The error distribution, e.g. ``"binomial"``; ``None`` for ``lm`` and ``lmer``"""
+        return self._family
+
+    @property
+    def link(self):
+        """The link function R uses, e.g. ``"logit"``, the family's default unless the model was created with another; ``"default"`` for ``lm`` and ``lmer``"""
+        return self._link
+
+    @property
+    def weights(self):
+        """The observation weights R fits with, as a numpy array, from the column, list or array the model was created with; ``None`` without weights"""
+        return self._weights
+
+    @property
+    def params(self):
+        """The estimates: the ``term`` and ``estimate`` columns of ``.result_fit``; ``None`` until ``.fit()``"""
+        return self._params
+
+    @property
+    def result_fit(self):
+        """Estimates with standard errors, intervals and tests, from ``broom::tidy()`` (``lm``, ``glm``) or ``broom.mixed::tidy()`` (``lmer``, ``glmer``); ``None`` until ``.fit()``"""
+        return self._result_fit
+
+    @property
+    def result_boots(self):
+        """Bootstrap draws, one column per statistic, from ``.fit(conf_method="boot")`` with ``save_boots=True``; otherwise ``None``"""
+        return self._result_boots
+
+    @property
+    def result_boots_summary(self):
+        """R's summary of the bootstrap, one row per statistic: ``term``, ``statistic`` (the estimate), ``bias``, ``std_error``, ``conf_low`` and ``conf_high``, from ``broom::tidy()`` of the bootstrap; ``None`` unless the model was fit with ``conf_method="boot"``"""
+        return self._result_boots_summary
+
+    @property
+    def result_anova(self):
+        """Alias for ``.result_jointtest``"""
+        return self._result_anova
+
+    @property
+    def result_emmeans(self):
+        """Alias for ``.effects``"""
+        return self._result_emmeans
+
+    @property
+    def result_vif(self):
+        """The table of the last ``.vif()`` call, one row per term: ``term``, ``vif`` and ``ci_increase_factor``; ``None`` until it is called"""
+        return self._result_vif
+
+    # Models saved by 0.9 and by earlier 0.10 commits stored these as plain
+    # attributes, which the read-only properties of the same names now hide;
+    # __setstate__ moves each to the private attribute its property reads
+    _SAVED_NAMES = {
+        "data": "_data",
+        "design_matrix": "_design_matrix",
+        "result_fit_stats": "_fit_stats",
+        "fitted": "_fitted",
+        "r_model": "_r_model",
+        "family": "_family",
+        "link": "_link",
+        "weights": "_weights",
+        "params": "_params",
+        "result_fit": "_result_fit",
+        "result_boots": "_result_boots",
+        "result_boots_summary": "_result_boots_summary",
+        "result_anova": "_result_anova",
+        "result_emmeans": "_result_emmeans",
+        "result_vif": "_result_vif",
+        "varying_params": "_varying_params",
+        "ranef": "_ranef",
+        "ranef_var": "_ranef_var",
+        "convergence_status": "_convergence_status",
+    }
+
     def __setstate__(self, state):
-        """Restore a pickled model; models saved by 0.9 stored the data as ``data``"""
-        if "data" in state:
-            state["_data"] = state.pop("data")
+        """Restore a pickled model, moving values saved under the names in ``_SAVED_NAMES`` to their private attributes"""
+        for saved, private in self._SAVED_NAMES.items():
+            if saved in state:
+                state[private] = state.pop(saved)
         self.__dict__.update(state)
 
     def _configure_family_link(self):
@@ -341,7 +468,7 @@ class model(RConsole):
 
         if self.family is not None:
             # The link R uses, e.g. "logit" for binomial() when none is named
-            self._r_family_link, self.link = r_family(self.family, self.link)
+            self._r_family_link, self._link = r_family(self.family, self.link)
 
     def _handle_weights(self, weights):
         """Set ``.weights`` from a column name, list or array. A None in a list is missing, like a null in a column."""
@@ -349,11 +476,11 @@ class model(RConsole):
             return
 
         if isinstance(weights, str):
-            self.weights = self.data[weights].to_numpy()
+            self._weights = self.data[weights].to_numpy()
         elif isinstance(weights, list):
-            self.weights = np.array([np.nan if w is None else w for w in weights])
+            self._weights = np.array([np.nan if w is None else w for w in weights])
         elif isinstance(weights, np.ndarray):
-            self.weights = weights
+            self._weights = weights
         else:
             raise ValueError(
                 "weights must be a string (column name), list, or numpy array"
@@ -370,7 +497,7 @@ class model(RConsole):
         check_declarations_kept(
             formula, data, self._factors, self._contrasts, self._is_mixed
         )
-        self.r_model = self._r_func(formula, data, **self._init_kwargs)
+        self._r_model = self._r_func(formula, data, **self._init_kwargs)
 
     def _r_formula_and_data(self):
         """The formula and R data.frame that ``fit()`` passes to R.
@@ -411,8 +538,8 @@ class model(RConsole):
         """Sets `.result_fit` and `.params` from `tidystats.fixed_effects()` (broom's ``tidy()``)."""
         # Subclasses bootstrap after this and replace the intervals
         self._params_conf_method = None if conf_method == "boot" else conf_method
-        self.result_fit = self._param_table()
-        self.params = self.result_fit[:, :2]
+        self._result_fit = self._param_table()
+        self._params = self.result_fit[:, :2]
 
     def _param_table(self, exponentiate=False):
         """Fixed-effects table from `tidystats.fixed_effects()` with the interval method and level of the last fit, in pymer4's column order.
@@ -498,16 +625,16 @@ class model(RConsole):
 
     def _clear_results(self):
         """Mark the model as unfitted and set everything computed from the last fit to None: the fixed-effects table and estimates, fit statistics, design matrix, bootstrap draws and their summary, and the results of ``.emmeans()``, ``.emtrends()``, ``.explore()``, ``.empredict()``, ``.jointtest()``, ``.vif()`` and ``.report()``. ``.r_model`` and the columns ``.fit()`` added to ``.data`` stay until the next fit replaces them."""
-        self.fitted = False
-        self.result_fit = None
-        self.params = None
+        self._fitted = False
+        self._result_fit = None
+        self._params = None
         self._fit_stats = None
         self._design_matrix = None
-        self.result_boots = None
-        self.result_boots_summary = None
-        self.result_emmeans = None
-        self.result_anova = None
-        self.result_vif = None
+        self._result_boots = None
+        self._result_boots_summary = None
+        self._result_emmeans = None
+        self._result_anova = None
+        self._result_vif = None
         self._report = None
 
     @enable_logging
@@ -552,7 +679,7 @@ class model(RConsole):
         # Add fits and residuals
         self._get_fits_resids()
 
-        self.fitted = True
+        self._fitted = True
         return self
 
     def set_factors(self, factors_and_levels: str | dict | list):
@@ -632,6 +759,9 @@ class model(RConsole):
     def show_factors(self):
         """Print the factors the model uses and the `levels() <https://www.rdocumentation.org/packages/base/topics/levels>`_ R uses for them, in order. Works before fitting. It lists every factor in the fixed effects or on the left of a random-effect bar, whether or not it was set with ``.set_factors()``, e.g. string columns and ``factor(cyl)`` in the formula. Variables used only for grouping, e.g. ``Subject`` in ``(1 | Subject)``, are not listed because lme4 gives them no coding. The response is not listed, and neither are levels that are not in the rows R fits. A factor removed with ``-``, as in ``y ~ . - a``, is still listed, as in the ``xlevels`` of R's ``lm``. The order of factor levels determines what parameter estimates represent and how post-hoc contrasts are specified.
 
+        Returns:
+            None: the levels are printed, not returned
+
         Raises:
             ValueError: if the model was saved by a version before 0.10.0
         """
@@ -650,7 +780,7 @@ class model(RConsole):
         Note: setting contrasts will not affect the results of ``anova()`` when used with the default ``auto_ss_3=True``
 
         Args:
-            contrasts (dict): a dictionary where keys are variables that are factors and value is a string specifying the contrast type, e.g. ``"contr.treatment"``, ``"contr.poly"``, or ``"contr.sum"`` or numeric contrast codes to compare across factor levels. Numeric columns have to be set with ``.set_factors()`` first; other columns, e.g. strings, do not
+            contrasts (dict): a dictionary where keys are variables that are factors and value is a string specifying the contrast type, e.g. ``"contr.treatment"``, ``"contr.poly"``, or ``"contr.sum"``, also written with an underscore, e.g. ``"contr_sum"``, and kept under R's name, or numeric contrast codes to compare across factor levels. Numeric columns have to be set with ``.set_factors()`` first; other columns, e.g. strings, do not
             normalize (bool): whether to divide each custom contrast by its own vector norm, so each has length 1 as in ``contr.poly``; only applies for custom contrasts
 
         Returns:
@@ -670,6 +800,8 @@ class model(RConsole):
                 )
             if isinstance(coding, str):
                 names = contrast_codings()
+                # R's name, e.g. contr.sum for contr_sum
+                coding = _stats_function_name(coding)
                 if coding not in names:
                     raise ValueError(
                         f"'{coding}' for '{column}' is not one of R's codings: {names}"
@@ -686,7 +818,10 @@ class model(RConsole):
         return self
 
     def show_contrasts(self):
-        """Print the `coding <https://www.rdocumentation.org/packages/stats/topics/contrasts>`_ R uses for each factor the model uses, the same factors as ``.show_factors()``. Works before fitting. Variables used only for grouping are not listed because lme4 gives them no coding, and neither is the response. A coding set with ``.set_contrasts()`` is printed as it was given, one set in the formula, e.g. with ``C(g, contr.sum)``, as R's coding matrix, and any other as the name of R's default. R goes back to its default, with a warning, if a level of the factor is not in the rows it fits.
+        """Print the `coding <https://www.rdocumentation.org/packages/stats/topics/contrasts>`_ R uses for each factor the model uses, the same factors as ``.show_factors()``. Works before fitting. Variables used only for grouping are not listed because lme4 gives them no coding, and neither is the response. A coding set with ``.set_contrasts()`` is printed as it was given, a name under R's spelling, e.g. ``contr.sum`` for ``contr_sum``, one set in the formula, e.g. with ``C(g, contr.sum)``, as R's coding matrix, and any other as the name of R's default. R goes back to its default, with a warning, if a level of the factor is not in the rows it fits.
+
+        Returns:
+            None: the codings are printed, not returned
 
         Raises:
             ValueError: if the model was saved by a version before 0.10.0
@@ -728,9 +863,9 @@ class model(RConsole):
         if auto_ss_3:
             table = joint_tests(self.r_model, **(jointtest_kwargs or {}))
             # R calls the column "model term"; every other pymer4 table says "term"
-            self.result_anova = table.rename({"model term": "term"})
+            self._result_anova = table.rename({"model term": "term"})
         else:
-            self.result_anova = tidy_anova(self.r_model, **(anova_kwargs or {}))
+            self._result_anova = tidy_anova(self.r_model, **(anova_kwargs or {}))
         if summary:
             return self.summary_jointtest()
         return self.result_anova
@@ -858,7 +993,7 @@ class model(RConsole):
             >>> model.emmeans("group", contrasts="pairwise")  # differences between them
             >>> model.emmeans("x", at={"x": [10, 20]})  # means at two values of x
         """
-        self.result_emmeans = emmeans(
+        self._result_emmeans = emmeans(
             self.r_model,
             specs=[marginal_var] if isinstance(marginal_var, str) else marginal_var,
             by=by,
@@ -930,7 +1065,7 @@ class model(RConsole):
             weights=weights,
             **self._emmeans_arguments(kwargs, p_adjust, normalize, infer),
         )
-        self.result_emmeans = slopes.drop("1") if overall else slopes
+        self._result_emmeans = slopes.drop("1") if overall else slopes
         return self.result_emmeans
 
     @enable_logging
@@ -966,7 +1101,7 @@ class model(RConsole):
                 _at[k] = self.data[k].to_numpy()
             else:
                 _at[k] = v
-        self.result_emmeans = ref_grid(
+        self._result_emmeans = ref_grid(
             self.r_model,
             at=_at,
             type=type,
@@ -1005,7 +1140,7 @@ class model(RConsole):
         ``"... ~ h[C - D]"``              how any of these, except ``pairwise(g)``, differ between ``C`` and ``D``
         ================================  ==============================================
 
-        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word, e.g. ``Ethnicity["African American" - Asian]``. Levels that are numbers need no quotes when they are added or subtracted, e.g. ``cyl[6 - 4]`` or ``cyl[(4 + 6)/2 - 8]``, because a bare number there is a level; a number that multiplies or divides is a weight, so quote a level there, e.g. ``cyl[2*"4" - 6]``. Columns have to be renamed first if their names contain dots or spaces, or are Python keywords, e.g. ``class``. ``"ame"`` raises an error if the formula uses a column with a name R's marginaleffects reserves: it refuses ``group``, ``term``, ``contrast``, ``estimate`` or ``by``, and returns wrong numbers for ``type``, ``model`` or names starting with ``contrast``. Rename the column, or use ``"mem"``.
+        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word, e.g. ``Ethnicity["African American" - Asian]``. Levels that are numbers need no quotes when they are added or subtracted, e.g. ``cyl[6 - 4]`` or ``cyl[(4 + 6)/2 - 8]``, because a bare number there is a level; a number that multiplies or divides is a weight, so quote a level there, e.g. ``cyl[2*"4" - 6]``. Columns have to be renamed first if their names contain dots or spaces, or are Python keywords, e.g. ``class``. ``"ame"`` raises an error if the formula uses a column whose name R's marginaleffects reserves or mistakes for its own, listed in ``RESERVED_NAMES`` in ``pymer4/explore.py``: it refuses ``group``, ``term``, ``contrast``, ``estimate``, ``by`` and the names of its result columns, returns wrong numbers for ``model``, ``unique``, ``DT1``, ``rowid``, ``predicted`` and names starting with ``contrast``, and fails with errors that do not name the column for others, such as ``idx``, ``df`` or ``newdata``. Rename the column, or use ``"mem"``.
 
         ``how`` chooses whom the estimates describe:
 
@@ -1087,13 +1222,13 @@ class model(RConsole):
         target, conditions = parse_explore(formula, levels, factors)
         request = (self.r_model, target, conditions, levels, factors, type, p_adjust)
         if how == "mem":
-            self.result_emmeans = explore_mem(
+            self._result_emmeans = explore_mem(
                 *request,
                 weights="equal" if weights == "auto" else weights,
                 **self._emmeans_options,
             )
         else:
-            self.result_emmeans = explore_ame(*request, has_link=has_link)
+            self._result_emmeans = explore_ame(*request, has_link=has_link)
         return self.result_emmeans
 
     @requires_fit
@@ -1149,6 +1284,7 @@ class model(RConsole):
         Raises:
             ValueError: if the model is not fitted
         """
+        self._route_r_output()
         if pretty:
             return self._summary_func(self, decimals=decimals)
         print(get_summary(self.r_model))
@@ -1192,39 +1328,54 @@ class model(RConsole):
                 "vif() needs a model with at least two terms; collinearity is not defined for one"
             )
         out = table.select(term="Term", vif="VIF", ci_increase_factor="SE_factor")
-        self.result_vif = out
+        self._result_vif = out
         return out
 
     @requires_fit
-    def plot_fit(self, **kwargs):
+    def plot_fit(self, scatter_kws=None, interval_kws=None, ref_kws=None, **kwargs):
         """Forest plot of ``.result_fit``: each term's estimate and confidence interval, with a line at 0 (``plots.fit()``).
 
         Args:
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
+            scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``color``, ``marker``, ``s``, ...); a ``color`` here also colours the intervals
+            interval_kws (dict, optional): style of the intervals (``ax.hlines``)
+            ref_kws (dict, optional): style of the line at 0
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...)
 
         Returns:
             FacetGrid: the plot
 
         Raises:
             ValueError: if the model is not fitted
+            TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``color=``, which goes in ``scatter_kws``; also for ``data`` and ``hue_kws``
         """
-        return plots.fit(self.result_fit, **kwargs)
+        return plots.fit(
+            self.result_fit,
+            scatter_kws=scatter_kws,
+            interval_kws=interval_kws,
+            ref_kws=ref_kws,
+            **kwargs,
+        )
 
     @requires_fit
-    def plot_resid(self, **kwargs):
-        """R's residual plots (``plots.resid()`` of ``tidystats.residual_panels()``): for ``lm`` and ``glm`` the four panels of R's ``plot.lm()``, for ``lmer`` and ``glmer`` residuals against fitted values and the Q-Q plot of lme4's ``plot()`` and ``qqmath()``.
+    def plot_resid(self, scatter_kws=None, ref_kws=None, **kwargs):
+        """R's residual plots (``plots.resid()`` of ``tidystats.residual_panels()``): for ``lm`` and ``glm`` the four panels of R's `plot.lm() <https://www.rdocumentation.org/packages/stats/topics/plot.lm>`_, for ``lmer`` and ``glmer`` residuals against fitted values and the Q-Q plot of lme4's `plot() and qqmath() <https://www.rdocumentation.org/packages/lme4/topics/plot.merMod>`_.
 
         Args:
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...), point styles (``color``, ``s``, ...) and ``ref_kws``
+            scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``color``, ``marker``, ``s``, ...)
+            ref_kws (dict, optional): style of the zero line, Q-Q line and Cook's distance contours
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...)
 
         Returns:
             FacetGrid: the plot
 
         Raises:
             ValueError: if the model is not fitted
+            TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``s=``, which goes in ``scatter_kws``; also for ``data`` and ``hue_kws``, and ``col`` and ``col_order``, which are set to one panel per plot
         """
         self._route_r_output()
-        return plots.resid(residual_panels(self), **kwargs)
+        return plots.resid(
+            residual_panels(self), scatter_kws=scatter_kws, ref_kws=ref_kws, **kwargs
+        )
 
     def plot_explore(
         self,
@@ -1240,11 +1391,12 @@ class model(RConsole):
         line_kws=None,
         interval_kws=None,
         ref_kws=None,
+        verbose=True,
         **kwargs,
     ):
         """Plot a ``.explore()`` table (``plots.explore()``): each row's estimate and interval, numeric ``x`` as a line with a band, categories and contrasts as points with error bars.
 
-        With a ``formula``, runs ``.explore(formula, how, type, p_adjust, weights)`` first, which stores its table as usual; without one, plots the table of the last ``.explore()``, ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` call as it is. Columns whose values vary become ``x``, ``hue`` and ``col`` in the table's order (the explore formula's order), unless set by name; constant ones go in the title. Columns the model uses as factors (``factor(cyl)``, ``.set_factors()``) are drawn as categories.
+        With a ``formula``, runs ``.explore(formula, how, type, p_adjust, weights, verbose)`` first, which stores its table as usual; without one, plots the table of the last ``.explore()``, ``.emmeans()``, ``.emtrends()`` or ``.empredict()`` call as it is. Columns whose values vary become ``x``, ``hue`` and ``col`` in the table's order (the explore formula's order), unless set by name; constant ones go in the title. Columns the model uses as factors (``factor(cyl)``, ``.set_factors()``) are drawn as categories.
 
         Args:
             formula (str, optional): a ``.explore()`` formula, e.g. ``"x ~ group"``
@@ -1255,17 +1407,18 @@ class model(RConsole):
             x (str, optional): column on the x axis
             hue (str, optional): column drawn in colours
             col (str, optional): column drawn in panels
-            scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``s``, ``marker``, ``color``, ...); ignored when ``x`` is drawn as a line. A ``color`` here colours the points and their error bars
-            line_kws (dict, optional): style of the line (`ax.plot() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.plot.html>`_: ``linewidth``, ``marker``, ``markersize``, ``color``, ...); ignored when the rows are drawn as points. A ``color`` here colours the line and its band
+            scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``s``, ``marker``, ``color``, ...); ignored when ``x`` is drawn as a line. A ``color`` here colours the points and their error bars in every panel and hue; use ``palette=`` for one colour per hue level
+            line_kws (dict, optional): style of the line (`ax.plot() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.plot.html>`_: ``linewidth``, ``marker``, ``markersize``, ``color``, ...); ignored when the rows are drawn as points. A ``color`` here colours the line and its band in every panel and hue; use ``palette=`` for one colour per hue level
             interval_kws (dict, optional): style of the bands (``ax.fill_between``) or error bars (``ax.vlines``)
             ref_kws (dict, optional): style of the reference line
+            verbose (bool, optional): with a ``formula``, whether to print R's messages and warnings from ``.explore()``, which keeps them in ``.r_console`` either way. Defaults to True
             **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ``col_wrap``, ``sharey``, ``palette``, ``hue_order``, ...)
 
         Returns:
             FacetGrid: the plot
 
         Raises:
-            TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``s=``; point and line styles go in ``scatter_kws`` and ``line_kws``
+            TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``s=``, or is ``hue_kws``; point and line styles go in ``scatter_kws`` and ``line_kws``. Also for ``data``, which pymer4 sets itself
             ValueError: if there is no formula and no earlier ``.explore()`` result, if ``how``, ``type``, ``p_adjust`` or ``weights`` is set without a formula, if more than three columns vary, or if a varying column is not one of ``x``, ``hue`` or ``col``
         """
         explore_kws = {
@@ -1275,7 +1428,7 @@ class model(RConsole):
             "weights": weights,
         }
         if formula is not None:
-            self.explore(formula, **explore_kws)
+            self.explore(formula, **explore_kws, verbose=verbose)
         else:
             explore_defaults = {
                 "how": "auto",
@@ -1309,19 +1462,23 @@ class model(RConsole):
         )
 
     @requires_fit
-    def plot_vif(self, **kwargs):
-        """Each term's variance inflation factor from ``.vif()`` as bars with lines at 5 and 10, beside a heatmap of the correlations between ``.design_matrix`` columns, intercept excluded, from R's ``cor()`` (``plots.vif()`` of ``tidystats.cor()``).
+    def plot_vif(self, bar_kws=None, heatmap_kws=None, ref_kws=None, **kwargs):
+        """Each term's variance inflation factor from ``.vif()`` as bars with lines at 5 and 10, beside a heatmap of the correlations between ``.design_matrix`` columns, intercept excluded, from R's `cor() <https://www.rdocumentation.org/packages/stats/topics/cor>`_ (``plots.vif()`` of ``tidystats.cor()``).
 
         A model with one term has no VIF in R, so only the correlations are drawn. A factor term has one VIF but one design-matrix column per coefficient, so the heatmap shows which coefficients overlap.
 
         Args:
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), bar styles (``color``, ...), ``heatmap_kws`` (``cmap``, ``annot``, ...) and ``ref_kws``
+            bar_kws (dict, optional): style of the bars (`ax.barh() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.barh.html>`_: ``color``, ``height``, ...)
+            heatmap_kws (dict, optional): style of the heatmap (`sns.heatmap() <https://seaborn.pydata.org/generated/seaborn.heatmap.html>`_: ``cmap``, ``annot``, ...)
+            ref_kws (dict, optional): style of the lines at 5 and 10; a ``color`` here colours both
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...)
 
         Returns:
             FacetGrid: the plot
 
         Raises:
             ValueError: if the model is not fitted, or has no terms besides the intercept, as ``.vif()`` does
+            TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``color=``, which goes in ``bar_kws``; also for ``data`` and ``hue_kws``, and ``col`` and ``col_order``, which are set to one panel per table
         """
         self._route_r_output()
         columns = self.design_matrix.drop("(Intercept)", strict=False)
@@ -1332,27 +1489,42 @@ class model(RConsole):
             if columns.width == 0:
                 raise
             table = None
-        return plots.vif(table, correlations=cor(columns), **kwargs)
+        return plots.vif(
+            table,
+            correlations=cor(columns),
+            bar_kws=bar_kws,
+            heatmap_kws=heatmap_kws,
+            ref_kws=ref_kws,
+            **kwargs,
+        )
 
-    def plot_design(self, max_rows=20, **kwargs):
-        """Heatmap of ``.design_matrix`` (``plots.design()``): each column coloured by its values divided by its largest absolute value, so dummies and contrast codes keep their values; each term's name over its columns (``tidystats.design_terms()``), with the coding R uses for a factor, as ``.show_contrasts()`` prints it; rows labelled with their row in ``.data``; the formula and number of rows in the title, with lme4's group counts (``ngrps()``) for a fitted mixed model. Available before ``.fit()``.
+    def plot_design(self, max_rows=20, heatmap_kws=None, **kwargs):
+        """Heatmap of ``.design_matrix`` (``plots.design()``): each column coloured by its values divided by its largest absolute value, so dummies and contrast codes keep their values; each term's name over its columns (``tidystats.design_terms()``), with the coding R uses for a factor, as ``.show_contrasts()`` prints it; rows labelled with their row in ``.data``; the formula and number of rows in the title, with lme4's group counts (`ngrps() <https://www.rdocumentation.org/packages/lme4/topics/ngrps>`_) for a fitted mixed model. Available before ``.fit()``.
 
         Args:
             max_rows (int | None, optional): draw this many evenly spaced rows; None draws every row. Evenly spaced rows can line up with a pattern that repeats in the data, e.g. every 10th row of 10 days per subject is the same day, so a column can look constant when it is not; draw every row to check. Defaults to 20
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...) and heatmap styles (``cmap``, ``linewidths``, ...)
+            heatmap_kws (dict, optional): style of the heatmap (`sns.heatmap() <https://seaborn.pydata.org/generated/seaborn.heatmap.html>`_: ``cmap``, ``linewidths``, ...)
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...)
 
         Returns:
             FacetGrid: the plot
 
         Raises:
             ValueError: if the model was saved by a version before 0.10.0
+            TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``cmap=``, which goes in ``heatmap_kws``; also for ``data`` and ``hue_kws``
         """
         self._route_r_output()
         table = self.design_matrix
         formula, data = self._r_formula_and_data()
         _, codings = self._factors_in_use()
-        # a fit can drop columns of a rank-deficient design; label the ones it kept
-        terms = design_terms(formula, data).filter(col("column").is_in(table.columns))
+        # the rows a fit uses, whose factors can have lost levels; a fit can also
+        # drop columns of a rank-deficient design, so label the ones it kept
+        terms = _design_terms(
+            formula,
+            data,
+            weights=self.weights,
+            subset=self._init_kwargs.get("subset"),
+        ).filter(col("column").is_in(table.columns))
         terms = terms.with_columns(
             coding=pl.col("term").replace_strict(
                 {
@@ -1378,26 +1550,34 @@ class model(RConsole):
             groups = ngrps(self.r_model)
             title += "".join(f" · {name}: {n}" for name, n in groups.items())
         return plots.design(
-            table, terms=terms, rows=rows, max_rows=max_rows, title=title, **kwargs
+            table,
+            terms=terms,
+            rows=rows,
+            max_rows=max_rows,
+            title=title,
+            heatmap_kws=heatmap_kws,
+            **kwargs,
         )
 
-    def plot_boots(self, **kwargs):
+    def plot_boots(self, hist_kws=None, **kwargs):
         """Histograms of the bootstrap draws in ``.result_boots``, one panel per statistic (``plots.boots()``).
 
         Args:
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...) and histogram styles (``bins``, ``color``, ...)
+            hist_kws (dict, optional): style of the histograms (`sns.histplot() <https://seaborn.pydata.org/generated/seaborn.histplot.html>`_: ``bins``, ``color``, ...)
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...)
 
         Returns:
             FacetGrid: the plot
 
         Raises:
             ValueError: if the model was not fit with ``conf_method="boot"``
+            TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``bins=``, which goes in ``hist_kws``; also for ``data`` and ``hue_kws``, and ``col``, which is set to one panel per statistic
         """
         if self.result_boots is None:
             raise ValueError(
                 "Fit the model with conf_method='boot' before calling .plot_boots()"
             )
-        return plots.boots(self.result_boots, **kwargs)
+        return plots.boots(self.result_boots, hist_kws=hist_kws, **kwargs)
 
     @requires_fit
     def report(self):
@@ -1431,22 +1611,40 @@ class _ExponentiableMixin:
         return super().summary(pretty=False)
 
     @requires_fit
-    def plot_fit(self, exponentiate=False, **kwargs):
+    def plot_fit(
+        self,
+        exponentiate=False,
+        scatter_kws=None,
+        interval_kws=None,
+        ref_kws=None,
+        **kwargs,
+    ):
         """Forest plot of ``.result_fit``: each term's estimate and confidence interval, with a line at 0 (``plots.fit()``).
 
         Args:
             exponentiate (bool): plot the estimates and intervals ``.summary(exponentiate=True)`` shows, e.g. odds ratios for logistic models, on a log axis with a line at 1, with the x axis named as R's ``parameters`` package names them (``tidystats.coefficient_name()``), e.g. "Odds Ratio" or "IRR". Defaults to False
-            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...), point styles (``color``, ``marker``, ...), ``interval_kws`` and ``ref_kws``
+            scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``color``, ``marker``, ``s``, ...); a ``color`` here also colours the intervals
+            interval_kws (dict, optional): style of the intervals (``ax.hlines``)
+            ref_kws (dict, optional): style of the line at 0, or at 1 with ``exponentiate``
+            **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...)
 
         Returns:
             FacetGrid: the plot
 
         Raises:
             ValueError: if the model is not fitted
+            TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``color=``, which goes in ``scatter_kws``; also for ``data`` and ``hue_kws``
         """
+        styles = {
+            "scatter_kws": scatter_kws,
+            "interval_kws": interval_kws,
+            "ref_kws": ref_kws,
+        }
         if not exponentiate:
-            return plots.fit(self.result_fit, **kwargs)
+            return plots.fit(self.result_fit, **styles, **kwargs)
         self._route_r_output()
-        grid = plots.fit(self._result_fit_odds(), null=1, log_scale=True, **kwargs)
+        grid = plots.fit(
+            self._result_fit_odds(), null=1, log_scale=True, **styles, **kwargs
+        )
         grid.set_axis_labels(coefficient_name(self, exponentiate=True), "")
         return grid

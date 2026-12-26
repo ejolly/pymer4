@@ -139,7 +139,7 @@ conda-forge-render = "conda-render ./conda -f ./conda-forge/meta.yaml"
 conda-forge-next = "echo 'Updated ./conda-forge/meta.yaml. Next steps:\n1. Visit pypi.org and copy to sha256: under source:\n2. Add number:0 under build:\n3. Add license_file: LICENSE.txt under about:\n4. Remove copy_test_source_files and final under extra:\n5. Copy to forked staged-recipes/recipes/pymer4/ '"
 
 # Main task: Execute all conda-forge preparation steps in sequence
-prep-conda-forge = { depends-on = ["conda-forge-render", "conda-forge-pypi", "conda-forge-next"] }
+prep-conda-forge = { depends-on = ["conda-forge-render", "conda-forge-next"] }
 
 # Setup ipykernel for interactive sessions like Jupyter notebooks/interactive 
 # window in VSCode, or REPL in Zed/Neovim
