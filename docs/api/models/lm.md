@@ -43,7 +43,7 @@ For predictions on new data (`.predict()`, `.empredict()`, `.emmeans(at=...)`), 
 |---|---|
 | Estimation | ordinary least squares |
 | Tests | t tests with the residual degrees of freedom |
-| Intervals: `.fit(conf_method=...)` | `"wald"` (default): t intervals from R's `confint()`; `"boot"`: case-resampling bootstrap with [`boot::boot()`](https://www.rdocumentation.org/packages/boot/topics/boot), with `conf_type` `"perc"` (default), `"basic"`, `"norm"` or `"bca"` |
+| Intervals: `.fit(conf_method=...)` | `"wald"` (default): t intervals from R's `confint()`; `"boot"`: case-resampling bootstrap with [`boot::boot()`](https://www.rdocumentation.org/packages/boot/topics/boot), with `conf_type` `"perc"` (default), `"basic"`, `"norm"` or `"bca"`. `conf_level` sets the level (default 0.95) |
 | ANOVA | `.jointtest()`: an F test of each term, from `emmeans::joint_tests()` |
 | Means, slopes and contrasts | `.emmeans()`, `.emtrends()` and `.explore()`, from `emmeans` |
 | Comparing models | `compare()`: F tests with R's `anova()` |

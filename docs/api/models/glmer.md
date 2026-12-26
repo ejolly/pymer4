@@ -5,7 +5,7 @@
 [Generalized linear mixed models](../../tutorials/04_glmms.ipynb) · [Linear mixed models](../../tutorials/03_lmms.ipynb) · [Factors and contrasts](../../tutorials/06_factors_contrasts.ipynb) · [Plotting](../../tutorials/07_plotting.ipynb)
 :::
 
-**Generalized linear mixed models** combine the two extensions of linear models: outcomes that are not continuous and normal, as in `glm`, measured in groups, as in `lmer`. Examples are yes/no responses on many trials per participant, or counts per classroom. They estimate effects shared by everyone (*fixed effects*) and each group's deviations from them (*random effects*), on the scale of a *link* function, e.g. log-odds. `glmer` fits them with R's [`lme4::glmer()`](https://www.rdocumentation.org/packages/lme4/topics/glmer); choose the distribution with `family` and, if not the usual one, the link with `link`.
+**Generalized linear mixed models** combine the two extensions of linear models: outcomes that are not continuous and normal, as in `glm`, measured in groups, as in `lmer`. Examples are yes/no responses on many trials per participant, or counts per classroom. They estimate effects shared by everyone (*fixed effects*) and each group's deviations from them (*random effects*), on the scale of a *link* function, e.g. log-odds. `glmer` fits them with R's [`lme4::glmer()`](https://www.rdocumentation.org/packages/lme4/topics/glmer); choose the distribution with `family`, which is required, and, if not the usual one, the link with `link`.
 
 ## The model
 
@@ -46,7 +46,7 @@ For predictions on new data (`.predict()`, `.empredict()`, `.emmeans(at=...)`), 
 |---|---|
 | Estimation | maximum likelihood, with the Laplace approximation; `glmer(..., nAGQ=10)` uses adaptive Gauss-Hermite quadrature, for models with a single random intercept |
 | Tests | z tests |
-| Intervals: `.fit(conf_method=...)` | `"wald"` (default): normal intervals; `"profile"`: likelihood-profile intervals; `"boot"`: parametric bootstrap with [`lme4::bootMer()`](https://www.rdocumentation.org/packages/lme4/topics/bootMer) |
+| Intervals: `.fit(conf_method=...)` | `"wald"` (default): normal intervals; `"profile"`: likelihood-profile intervals; `"boot"`: parametric bootstrap with [`lme4::bootMer()`](https://www.rdocumentation.org/packages/lme4/topics/bootMer). `conf_level` sets the level (default 0.95) |
 | Scale | tables are on the link scale; `.summary(exponentiate=True)` shows fixed effects as odds ratios for a logit link and rate ratios for a log link |
 | Means, slopes and contrasts | `.explore()` averages over every row of the data (average marginal effects, from `marginaleffects`); `how="mem"`, `.emmeans()` and `.emtrends()` describe one typical case, from `emmeans`. All are on the response scale by default, e.g. probabilities |
 | Comparing models | `compare()`: likelihood-ratio tests with R's `anova()` |
@@ -98,11 +98,12 @@ lattice::dotplot(ranef(model, condVar = TRUE))
 
 ## Tips
 
-- **Link and response scales.** `.params`, `.result_fit`, the random effects and the `.fitted` column in `.data` are on the link scale, e.g. log-odds. `.predict()` returns the response scale, e.g. probabilities, unless you pass `type_predict="link"`.
+- **Link and response scales.** `.params`, `.result_fit`, the random effects and the `.fitted` column in `.data` are on the link scale, e.g. log-odds. `.predict()` returns the response scale, e.g. probabilities, unless you pass `type="link"`.
 - **Convergence.** lme4's convergence message is in `.convergence_status`, and its warnings in `.show_logs()`. To try another optimizer, pass `control` when creating the model, e.g. `glmer(..., control={"optimizer": "bobyqa"})`.
 - **Singular fits.** A random-effect SD of 0 or a correlation of ±1 in `.varying_spread_corr` means the data cannot estimate that part of the random effects; a simpler structure, such as `(x || g)`, often fits as well.
 - **Few groups.** Random-effect SDs are hard to estimate with only a few groups, such as the 3 passenger classes above.
 - **R's log.** `.show_logs()` also lists lme4's warning that "the hat matrix may not make sense for GLMMs", which every fit logs without printing. It is about the `.hat` column in `.data`, which pymer4 does not use.
+- **Simulating.** `.simulate()` draws new random effects for each simulation, as R's `simulate()` does; `use_rfx=True` keeps the fitted ones.
 - **Group IDs.** Store them as whole numbers or text; R can label a float such as 100000.0 as `1e+05`.
 
 ---

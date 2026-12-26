@@ -98,10 +98,20 @@ Wraps functionality from the [`mediation`](https://www.rdocumentation.org/packag
 
 ## `multimodel`
 
-Functions that intelligently switch their functionality based on whether they received and `lm`, `glm`, `lmer` or `glmer` model as input, mimicking "function overloading" in R
+Functions that intelligently switch their functionality based on whether they received and `lm`, `glm`, `lmer` or `glmer` model as input, mimicking multiple-dispatch in R
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.multimodel
+  :members:
+  :member-order: alphabetical
+```
+
+## `residuals`
+
+The points and lines of R's residual plots, which `.plot_resid()` draws
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.residuals
   :members:
   :member-order: alphabetical
 ```

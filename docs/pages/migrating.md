@@ -15,11 +15,21 @@ These run as before but return different numbers or a different kind of result.
 | `.emmeans("g")`, `g` a string column or `factor(g)` not set with `.set_factors()` | slopes, or an error | means of each level | none |
 | `.fixef` (`lmer`, `glmer`) | each group's coefficients, R's `coef()` | fixed effects, R's `fixef()`, the same as `.params` | `.varying_params` for group coefficients |
 | `.emmeans()` p-values and intervals | Sidak adjustment for everything | `p_adjust="auto"`: `emmeans`' default, which is no adjustment for means and trends and Tukey for one set of pairwise comparisons | `p_adjust="sidak"` for 0.9's numbers |
-| `.data[".fitted"]` of `glm`, `glmer` (0.9: `fitted`) | response scale, or as set by `fit(type_predict=)` | link scale, e.g. log-odds; `type_predict` is ignored | `.predict(data, type_predict="response")` |
+| `.data[".fitted"]` of `glm`, `glmer` (0.9: `fitted`) | response scale, or as set by `fit(type_predict=)` | link scale, e.g. log-odds | `.predict(data, type="response")` |
+| `lmer.simulate()`, `glmer.simulate()` | kept the fitted random effects | draws new random effects for each simulation, R's default | `use_rfx=True` for 0.9's simulations |
+| `compare()` of fitted models | refit every model when any was unfitted or bootstrapped | compares fitted models as they are; fits only unfitted models, with `.fit()`'s defaults | fit each model as you want it compared |
+| `.predict(data, se_fit=True)` or `interval=` | R's list, or a numpy array without column names | a polars DataFrame with R's names, e.g. `fit`, `se_fit` or `fit`, `lwr`, `upr` | none |
+| factor columns of tables from R, e.g. `cyl` in `.emmeans("cyl")` | polars `Categorical` | polars `Enum` of R's levels in R's order; concatenating it with text, or relabeling it, raises | `.cast(pl.String)` first |
+| `tidystats.make_factors(df, ["x"])` | levels sorted as text, e.g. `"10"` before `"2"` | levels as R's `factor()` orders them: numbers in numeric order | pass a dict of levels to choose the order |
+| `tidystats.model_params()` of an `lmer` fit | `parameters`' residual df | Satterthwaite df, as everywhere in pymer4 | `ci_method="residual"` for `parameters`' default |
+| `tidystats.model_matrix(m)` | distinct rows | one row per observation used in the fit; `unique=` raises `TypeError` | `.unique(maintain_order=True)` |
+| `.formula` | spaces removed | the formula as written | none |
+| `skmer.model_` | the pymer4 model, not fitted | the fitted pymer4 model, with all its results | none |
+| `skmer.feature_names_`, `n_features_in_` | the formula's predictors | design-matrix columns without the intercept, e.g. `speciesGentoo` | none |
 | `.ranef`, `.ranef_var`, group coefficients after `.set_factors()` or `.set_contrasts()` | random effects in treatment coding | random effects in the requested coding; fixed effects unchanged | none |
 | `.vif()` with a factor | one row per level | one row per factor with its generalized VIF, as `car::vif()` reports | none |
 | `lmer.fit(conf_method="wald")` | t tests with residual df | lme4's normal intervals | `"satterthwaite"`, the default |
-| `.result_fit` of `glm` families tested with t (gaussian, Gamma, quasi), `glmer` families with a dispersion parameter, and aliased terms | `parameters::model_parameters()` | `broom::tidy()`: normal Wald intervals (`confint.default()`) for those `glm`; lme4's normal p-values without `df`, in `z_stat`, for those `glmer`; aliased terms kept as rows of missing values | none |
+| `.result_fit` of `glm` families tested with t (gaussian, Gamma, quasi), `glmer` families with a dispersion parameter, and aliased terms | `parameters::model_parameters()` | `broom::tidy()`: normal Wald intervals (`confint.default()`) for those `glm`; lme4's normal p-values without `df` for those `glmer`; aliased terms kept as rows of missing values | none |
 | `compare()` of binomial or poisson `glm` models | F tests | likelihood-ratio tests, R's default for these families | `test="F"` for 0.9's tests |
 | `compare()` of REML mixed models with the same `model.matrix()` | compares ML refits | compares the REML fits (`refit="auto"`), and says so in the table's subtitle | `refit=True` |
 | bootstrapped `lm`, `glm` with `scale(x)`, `poly(x, 2)`, ... | each resample recomputed the transform | each resample keeps the original data's values, as `predict()` does | none |
@@ -39,11 +49,16 @@ These run as before but return different numbers or a different kind of result.
 | `lmer(..., contrasts=...)` and other models | `ValueError` | `.set_contrasts()`, or `C()` in the formula. `.emmeans(contrasts=...)` is unchanged |
 | `model(..., offset=array)` | `ValueError` | `offset(o)` in the formula, where `o` is a column of the data |
 | `conf_method="kenward"`, `"kr"`, `"normal"`, `"residual"`, `"ml1"` or `"betwithin"` | `ValueError` | `lm`: `"wald"`, `"boot"`; `glm`: `"wald"`, `"profile"`, `"boot"`; `lmer`: `"satterthwaite"`, `"wald"`, `"profile"`, `"boot"`; `glmer`: `"wald"`, `"profile"`, `"boot"` |
-| `.fit()` with `model_parameters()` options | `TypeError` | `tidystats.model_params(model.r_model, ...)` |
+| `.fit()` with `model_parameters()` options | `TypeError` | `.fit(conf_level=0.9)` for the interval level; otherwise `tidystats.model_params(model.r_model, ...)`, which gives `lmer` fits Satterthwaite tests by default |
+| `glm.fit(type_predict=...)`, `glmer.fit(type_predict=...)` | `TypeError` | `.predict(data, type=...)` |
+| `.predict(data, type_predict=...)` | `TypeError` | `.predict(data, type=...)` |
+| `glmer(formula, data)` without `family` | `TypeError`; `family=None` raises `ValueError` | `family="binomial"`, ...; `lmer` for a gaussian model with the identity link |
+| `.jointtest()` before `.fit()` | `ValueError` (0.9 fitted the model) | `.fit()` first |
+| `model.formula = ...` | `AttributeError` | create a new model |
 | `glm.fit(exponentiate=True)`, `glmer.fit(exponentiate=True)` | `TypeError` | `.summary(exponentiate=True)`, `tidystats.fixed_effects(model, exponentiate=True)`, or `expressions.logit2odds()` on group estimates |
 | `compare(..., as_dataframe=...)` | `TypeError` | `compare()` returns a polars DataFrame; `pretty=True` returns the formatted table |
 | a formula call that discards a setting, e.g. `factor(g)` after `.set_contrasts({"g": "contr.sum"})` | `ValueError` | drop the call, or use `C()` |
-| `.predict()`, `.emmeans()`, `.summary()`, ... after `.set_factors()` or `.set_contrasts()` without refitting | `ValueError` | `.fit()` again |
+| `.predict()`, `.emmeans()`, `.summary()`, ... after `.set_factors()`, `.set_contrasts()` or assigning `.data`, without refitting | `ValueError` | `.fit()` again |
 | `.result_fit_stats` before `.fit()`, or after `.set_factors()` or `.set_contrasts()` | `ValueError` (0.9: `None`, or the previous fit's statistics) | `.fit()` first |
 | data with a column name starting with `.` | `ValueError` | rename the column; R's added columns start with `.` |
 | `save_model()` of an unfitted model | `ValueError` | `.fit()` first |
@@ -56,6 +71,14 @@ These run as before but return different numbers or a different kind of result.
 |---|---|
 | `.factors`, `.contrasts`, `.transformed` | `.show_factors()`, `.show_contrasts()` |
 | `.conf_method`, `.conf_level`, `.nboot`, `.data_augmented` | removed; they were always `None` |
+| `.result_fit` columns `t_stat`, `z_stat` | `statistic`; tables of t tests also have a `df` column |
+| `.cis` (`lmer`, `glmer`) | `.result_boots_summary`, on all four models: R's `broom::tidy()` of the bootstrap (`term`, `statistic`, `bias`, `std_error`, `conf_low`, `conf_high`) |
+| `glm.predict(type_predict=)`, `glmer.predict(type_predict=)` | `type=` |
+| `tidystats.bootMer(nsim=, conf_method=)` | `nboot=`, `conf_type=` |
+| `tidystats.bootstrap_model(n_cpus=)`, `bootstrap_params(n_cpus=)` | `ncpus=` |
+| `skmer`: `X` of the formula's predictors with the group column last | `X` of the variables on the formula's right-hand side, grouping variables included, matched by name for a DataFrame and by position for an array |
+| `skmer.coef_` with the intercept; `coef_rfx_` | `coef_` without it, and `intercept_`; `coef_varying_` (alias `coef_rfx_`) |
+| `skmer.model_terms_`, `term_response_`, `term_ffx_`, `term_rfx_` | removed |
 | `.data` columns `fitted`, `resid`, `hat`, `cooksd`, `std_resid`, ... | `.fitted`, `.resid`, `.hat`, `.cooksd`, `.std_resid`, ... |
 | `.data` columns converted by `.set_factors()`, `_orig` columns, formula terms such as `factor(cyl)` | removed; `.data` keeps your columns and their types |
 | `.result_fit_stats` columns `r_squared`, `adj_r_squared`, `sigma` | `R2`, `R2_adjusted` (`lm`), `R2_marginal`, `R2_conditional` (mixed models), `R2_Tjur` (binomial `glm`), `Sigma` |

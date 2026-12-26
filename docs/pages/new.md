@@ -14,9 +14,14 @@ Some code runs as before but gives different results. Read [Migrating from 0.9 t
 - `.fixef` is the fixed effects, as R's `fixef()` returns them; each group's coefficients are `.varying_params`
 - `.emmeans()` leaves the p-value adjustment to `emmeans` instead of always using Sidak
 - columns `.fit()` adds to `.data` keep R's leading dot (`.fitted`, `.resid`, ...), and `.fitted` of `glm` and `glmer` is on the link scale
-- `.result_fit` comes from `broom::tidy()`; `conf_method` options changed
+- `.result_fit` comes from `broom::tidy()`, with the test statistic in `statistic` (0.9: `t_stat` or `z_stat`); `conf_method` options changed
+- `glm.predict()` and `glmer.predict()` take `type` (0.9: `type_predict`)
+- `lmer.simulate()` and `glmer.simulate()` draw new random effects for each simulation, R's default; `use_rfx=True` keeps the fitted ones
+- `glmer` requires `family`, and `.jointtest()` requires a fitted model
 - `.set_transforms()`, the `contrasts=` and `offset=` arguments, and `glm.fit(exponentiate=)` are removed
-- `compare()` moves to `pymer4` (`from pymer4 import compare`) and returns a polars DataFrame; for `glm` models R chooses the test, so binomial and poisson comparisons use likelihood-ratio tests instead of F tests
+- `compare()` moves to `pymer4` (`from pymer4 import compare`) and returns a polars DataFrame with broom's column names; for `glm` models R chooses the test, so binomial and poisson comparisons use likelihood-ratio tests instead of F tests
+- factors in tables from R are polars `Enum` columns with R's levels in R's order; cast them to `pl.String` to combine or relabel them
+- `skmer`'s `X` holds the variables of the formula's right-hand side, matched by name or position, instead of the predictors with the group column last
 
 ### New
 
@@ -26,11 +31,13 @@ Some code runs as before but gives different results. Read [Migrating from 0.9 t
 - `.emtrends()` gives slopes of a continuous predictor, overall or for each level of a factor, with R's `emmeans::emtrends()`, e.g. `model.emtrends("x", by="group", contrasts="pairwise")`. Slopes are in the units of `y` by default, e.g. change in probability for a logistic model; `type="link"` gives them on the model's scale, e.g. log-odds
 - `.emmeans()`, `.emtrends()` and `.explore()` take `weights`, which sets how levels of the other factors are averaged: `"equal"` (the default), `"proportional"` to how common each level is, or `"cells"`, how common it is within each group. With `.explore()` it needs `how="mem"`
 - `.emmeans()` and `.emtrends()` take `infer`, which chooses whether to show intervals and tests, e.g. `infer=True` adds p-values to means and slopes
+- with `how="ame"`, `.explore(p_adjust=...)` takes any method of R's `p.adjust()`, or `"bonf"`
+- `.explore(how="ame")` raises an error when the formula uses a column name marginaleffects reserves or mistakes for its own, e.g. `group`, `type`, `df` or `rowid`. marginaleffects would refuse it or return wrong numbers
 - `marginaleffects` is a new required R package. `conda` and `pixi` install it; if you installed `pymer4` with `pip`, run `install.packages("marginaleffects")` in R
 
 #### Mediation
 
-- `mediate()` tests whether the effect of a treatment on an outcome goes through a mediator, with R's `mediation::mediate()`: `mediate(model_m, model_y, treat="x", mediator="m")` returns the indirect effect (ACME), direct effect (ADE), total effect and proportion mediated. `lm` and `glm` models get bootstrap intervals; `lmer` and `glmer` models get R's quasi-Bayesian intervals, because R cannot bootstrap them. See the [mediation tutorial](../tutorials/08_mediation.ipynb).
+- `mediate()` tests whether the effect of a treatment on an outcome goes through a mediator, with R's `mediation::mediate()`: `mediate(model_m, model_y, treat="x", mediator="m")` returns the indirect effect (ACME), direct effect (ADE), total effect and proportion mediated. `lm` and `glm` models get bootstrap intervals; `lmer` and `glmer` models get R's quasi-Bayesian intervals, because R cannot bootstrap them. `seed` makes the intervals reproducible, and `conf_type="bca"` gives bias-corrected bootstrap intervals. See the [mediation tutorial](../tutorials/08_mediation.ipynb).
 - `mediation` is a new required R package. `conda` and `pixi` install it; if you installed `pymer4` with `pip`, run `install.packages("mediation")` in R
 
 #### Plotting
@@ -61,6 +68,8 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` return the model, so calls can be chained, e.g. `lm("mpg ~ cyl", data).set_factors("cyl").fit().params`. A notebook cell that ends in `.fit()` now shows the model. `.fit(summary=True)` still returns the summary table
 - `.jointtest()` computes the ANOVA table, returns it as a polars DataFrame, and stores it in `.result_jointtest`. `.summary_jointtest()` shows it as a formatted table. `.anova()`, `.result_anova` and `.summary_anova()` are other names for them
 - new names for model results: `.diagnostics` (fit statistics), `.varying_params` (each group's coefficients), `.varying_offsets` (each group's random effects), `.varying_spread_corr` (random-effect SDs and correlations) and `.effects` (marginal estimates). The old names `.result_fit_stats`, `.ranef`, `.ranef_var` and `.result_emmeans` still work
+- `.fit(conf_level=0.9)` sets the level of every interval method, bootstrap included
+- `.predict(se_fit=True)` and `.predict(interval="confidence")` return a polars DataFrame with R's columns, e.g. `fit` and `se_fit`
 - `.summary(exponentiate=True)` on `glm` and `glmer` models shows estimates and intervals exponentiated by R's `broom::tidy(exponentiate = TRUE)`, e.g. odds ratios for logistic models. The SE column is left out, because R gives it on the link scale
 - summary tables of mixed models show ICC and R² (marginal and conditional) when R gives them
 
@@ -68,6 +77,7 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 
 - `lm` and `glm` bootstrap confidence intervals come from R's `boot::boot.ci()`, and `conf_type` accepts `"perc"`, `"basic"`, `"norm"`, and `"bca"`
 - `.fit(conf_method="boot", seed=...)` seeds R's random number generator with `set.seed()` before bootstrapping, so intervals are reproducible
+- `.result_boots_summary` holds R's `broom::tidy()` of the bootstrap on every model: each statistic's estimate, bias, standard error and interval. It replaces the `.cis` of `lmer` and `glmer`
 - `tidystats.boot()` bootstraps any model type: `tidystats.boot_lm()` (case resampling with `boot::boot()`, with each coefficient's bootstrap standard error) for `lm` and `glm`, `tidystats.bootMer()` for `lmer` and `glmer`
 
 #### Simulation
@@ -80,7 +90,10 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 |---|---|
 | `avg_predictions()`, `avg_slopes()` | `marginaleffects::avg_predictions()`, `marginaleffects::avg_slopes()` |
 | `p_adjust()` | `stats::p.adjust()` |
+| `fixed_effects()` | `broom::tidy()` or `broom.mixed::tidy(effects = "fixed")` with Wald, profile or Satterthwaite intervals: the table `.result_fit` holds |
 | `random_effects()` | `broom.mixed::tidy(effects = "ran_vals", conf.int = TRUE)`, or `effects="ran_coefs"` |
+| `tidy_anova()` | `broom::tidy()` of `anova()`, for one model or a comparison of several |
+| `formula_variables()` | `all.vars()` of a formula: its response, predictors and fixed-effect variables |
 | `residual_panels()` | the points and lines of R's residual plots |
 | `design_matrix()` | `model.matrix()` of a formula and data |
 | `boot()`, `boot_lm()`, `bootMer_ranef()` | `boot::boot()`, `lme4::bootMer()`; `bootMer_ranef()` bootstraps `lme4::ranef()` |
@@ -94,7 +107,7 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 ### Other changes
 
 - fits are faster (`lm` about 4 times) because `.result_fit` comes from `broom::tidy()` instead of `parameters::model_parameters()`, and `.diagnostics` is computed when first read
-- `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` clear `.result_boots` and `.result_emmeans`, so a plot or table never shows results from an earlier fit
+- `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` clear `.result_boots`, `.result_boots_summary` and `.result_emmeans`, so a plot or table never shows results from an earlier fit
 - `.set_factors()` and `.set_contrasts()` keep the settings of other columns when called again, `.unset_factors("g")` clears only the settings of `g`, and `.set_contrasts()` works on string columns without `.set_factors()`
 - `.show_factors()` and `.show_contrasts()` work before fitting and list every factor in the fixed effects or on the left of a random-effect bar, including string columns and formula calls such as `factor(cyl)`, with the levels and coding R gives them by default
 - `at={"cyl": [4, 6]}` gives the right levels when the formula has `factor(cyl)`, in `.emmeans()` and `.empredict()`; R's `emmeans` can round or drop those levels
@@ -103,7 +116,10 @@ Each plot method returns a seaborn `FacetGrid` and calls a function in `pymer4.p
 - a message R repeats within one method call appears once in `r_console`, such as lme4's convergence warning, which lmerTest's Satterthwaite refit emits a second time
 - `glmer` fits log lme4's warning "the hat matrix may not make sense for GLMMs" without printing it; it concerns the `.hat` column, which pymer4 does not use. `.show_logs()` shows it
 - pymer4 sets R's `warn` option to 1 when it is at R's default of 0, so R prints each warning as it occurs and the model whose call raised it logs it
-- `compare()` takes `refit` for mixed models; see [Migrating](#migrating-0-10) for the new default
+- `compare()` takes `refit` for mixed models; see [Migrating](#migrating-0-10) for the new default. It also takes `verbose` and `decimals`, and fits only models that are not fitted, so a bootstrapped model keeps its intervals
+- `.formula` is read-only and holds the formula as written. Assigning `.data` marks the model as unfitted and clears its results, as `.set_factors()` does
+- `skmer` takes formulas with any number of random-effect terms and calls such as `center(x)`. `X` holds the variables of the formula's right-hand side, matched by name for a DataFrame and by position for an array. `model_class="auto"` picks the class at each `.fit()`, so `set_params()` and grid searches can change it. Fitted estimators have `intercept_`, `coef_` (without the intercept), `feature_names_` (R's coefficient names), `coef_varying_` (each group's coefficients) and `model_`, the fitted pymer4 model. `verbose=False` silences R's messages
+- `pymer4.__version__` gives the installed version
 - `load_dataset()` adds lme4's `"cake"` dataset
 
 ### Fixes

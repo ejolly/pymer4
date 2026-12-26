@@ -45,7 +45,7 @@ For predictions on new data (`.predict()`, `.empredict()`, `.emmeans(at=...)`), 
 |---|---|
 | Estimation | REML by default; `lmer(..., REML=False)` for maximum likelihood |
 | Tests | t tests with Satterthwaite degrees of freedom, from `lmerTest`, at any sample size |
-| Intervals: `.fit(conf_method=...)` | `"satterthwaite"` (default): t intervals with Satterthwaite df; `"wald"`: normal intervals; `"profile"`: likelihood-profile intervals; `"boot"`: parametric bootstrap with [`lme4::bootMer()`](https://www.rdocumentation.org/packages/lme4/topics/bootMer) |
+| Intervals: `.fit(conf_method=...)` | `"satterthwaite"` (default): t intervals with Satterthwaite df; `"wald"`: normal intervals; `"profile"`: likelihood-profile intervals; `"boot"`: parametric bootstrap with [`lme4::bootMer()`](https://www.rdocumentation.org/packages/lme4/topics/bootMer). `conf_level` sets the level (default 0.95) |
 | Means, slopes and contrasts | `.emmeans()`, `.emtrends()` and `.explore()`, from `emmeans` with Satterthwaite df |
 | Comparing models | `compare()`: likelihood-ratio tests with R's `anova()` |
 
@@ -107,6 +107,7 @@ lattice::dotplot(ranef(model, condVar = TRUE))
 - **Convergence.** lme4's convergence message is in `.convergence_status`, and its warnings in `.show_logs()`. To try another optimizer, pass `control` when creating the model, e.g. `lmer(..., control={"optimizer": "bobyqa"})`.
 - **Singular fits.** A random-effect SD of 0 or a correlation of ±1 in `.varying_spread_corr` means the data cannot estimate that part of the random effects; a simpler structure, such as `(x || g)`, often fits as well.
 - **Comparing random effects.** `compare()` compares the REML fits when the models have the same fixed effects, as above, and otherwise refits them with maximum likelihood, as R's `anova()` does. Pass `refit=True` or `False` to choose.
+- **Simulating.** `.simulate()` draws new random effects for each simulation, as R's `simulate()` does; `use_rfx=True` keeps the fitted ones.
 - **Group IDs.** Store them as whole numbers or text; R can label a float such as 100000.0 as `1e+05`.
 
 ---

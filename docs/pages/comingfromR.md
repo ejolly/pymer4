@@ -206,6 +206,9 @@ model.fit(conf_method='boot')
 
 # To inspect individual bootstraps:
 model.result_boots
+
+# R's summary of them, broom::tidy() of the bootstrap
+model.result_boots_summary
 ```
 :::
 ::::

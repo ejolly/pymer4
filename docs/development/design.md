@@ -22,10 +22,10 @@ Sitting on-top of this "functional core" is the `pymer4.models` module which  se
 Calling `.fit()` on a model goes through the following sequence of steps with many pass-through key-word arguments going to the underlying R functions in `pymer4.tidystats`:
 
 1. `._initialize()` to create an R-model object from the formula as written and R's copy of the data, with optional weights. Factor levels and contrasts are set on that copy first (see below)
-2. `._get_design()` to save the model's design-matrix
-3. `._get_params()` to estimate fixed-effects terms using `parameters::model_parameters()` with satterthwaite degrees-of-freedom for `lmer()` models
-4. `._get_fit_stats()` to get quality-of-fit estimates using `broom/broom.mixed::glance()` 
-5. `._get_fits_resids()` to add columns to `.data` using `broom/broom.mixed::augment()`, keeping only those R names with a leading dot (e.g. `'.resid'`); `'.fitted'` is on the link scale for `glm()` and `glmer()` models
+2. `._get_params()` to build `.result_fit` with `tidystats.fixed_effects()` (`broom::tidy()` or `broom.mixed::tidy()`), with Satterthwaite degrees of freedom for `lmer()` models
+3. `._get_fits_resids()` to add columns to `.data` using `broom/broom.mixed::augment()`, keeping only those R names with a leading dot (e.g. `'.resid'`); `'.fitted'` is on the link scale for `glm()` and `glmer()` models
+
+`.diagnostics` (`broom/broom.mixed::glance()` and `performance::model_performance()`) and `.design_matrix` are computed when first read, and cleared by `.fit()`.
 
 To create new model classes, it's preferable to inherit from one of the existing models and define a new `.fit()` method that calls `super().fit(*args, **kwargs)` plus extra code.
 
