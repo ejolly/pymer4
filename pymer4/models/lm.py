@@ -40,6 +40,7 @@ class lm(model):
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
+        conf_level=0.95,
     ):
         """Bootstrap confidence intervals of the coefficients by resampling the rows used in the fit, with ``pymer4.tidystats.stats.boot_lm()``.
 
@@ -49,13 +50,15 @@ class lm(model):
             parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): Interval type: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
+            conf_level (float, optional): confidence level of the intervals. Defaults to 0.95
         """
         cis, boots = boot_lm(
             self.r_model,
             nboot=nboot,
             parallel=parallel,
             ncpus=ncpus,
-            conf_method=conf_type,
+            conf_level=conf_level,
+            conf_type=conf_type,
         )
         # match by term: rows R cannot estimate (aliased terms) have no bootstrap interval
         cis = self.result_fit.select("term").join(
@@ -65,6 +68,7 @@ class lm(model):
             conf_low=cis["conf_low"].fill_nan(None),
             conf_high=cis["conf_high"].fill_nan(None),
         )
+        self.result_boots_summary = cis
         if save_boots:
             self.result_boots = boots
 
@@ -78,6 +82,7 @@ class lm(model):
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
+        conf_level=0.95,
         seed=None,
         verbose=True,
     ):
@@ -91,6 +96,7 @@ class lm(model):
             parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
+            conf_level (float, optional): confidence level of the intervals, Wald and bootstrap alike. Defaults to 0.95
             seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
             verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True
 
@@ -108,6 +114,7 @@ class lm(model):
             conf_method=conf_method,
             nboot=nboot,
             save_boots=save_boots,
+            conf_level=conf_level,
             verbose=verbose,
         )
         if conf_method == "boot":
@@ -120,6 +127,7 @@ class lm(model):
                 parallel=parallel,
                 ncpus=ncpus,
                 conf_type=conf_type,
+                conf_level=conf_level,
             )
             self.fitted = True
         if summary:

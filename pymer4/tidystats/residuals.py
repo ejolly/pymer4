@@ -211,15 +211,15 @@ function(x) {
 
 @ensure_py_output
 @ensure_r_input
-def residual_panels(model):
+def residual_panels(r_model):
     """Points and lines of R's residual plots, as one long table.
 
     For ``lm()``/``glm()`` models, the four panels of `stats::plot.lm() <https://www.rdocumentation.org/packages/stats/topics/plot.lm>`_ with its defaults (``which = c(1, 2, 3, 5)``, ``id.n = 3``): "Residuals vs Fitted", "Q-Q Residuals" (half-normal for ``glm``), "Scale-Location" and "Residuals vs Leverage" with Cook's distance contours. For ``lmer()``/``glmer()`` models, "Residuals vs Fitted" from `lme4::plot.merMod() <https://www.rdocumentation.org/packages/lme4/topics/plot.merMod>`_ and "Q-Q Residuals" from ``lme4::qqmath.merMod()``. The values are computed in R with the expressions of those functions.
 
     Args:
-        model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
         DataFrame: columns ``panel`` (R's caption), ``layer`` (``points``, ``smoother``, ``qqline``, ``zero``, ``cook_0.5``, ``cook_1``), ``x``, ``y``, ``label`` (R's row name for the points R labels, else null), and ``xlab`` and ``ylab`` (R's axis labels for the panel)
     """
-    return _residual_panels_r(model)
+    return _residual_panels_r(r_model)

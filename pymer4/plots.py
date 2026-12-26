@@ -385,7 +385,13 @@ def explore(
         )
         title = "\n".join(t for t in [title, f"Not estimable: {rows}"] if t)
         table = table.filter(pl.col(estimate).is_not_null())
-    layout = {"hue": hue, "col": col, "hue_order": hue_order if hue else None}
+    layout = {
+        "hue": hue,
+        "col": col,
+        "hue_order": hue_order if hue else None,
+        # Only the levels with rows get a panel; a factor column can carry more
+        "col_order": table[col].unique(maintain_order=True).to_list() if col else None,
+    }
     grid, draw_kws, interval_kws, ref_kws = _grid(
         table, interval_kws, ref_kws, **{**layout, **kwargs}
     )

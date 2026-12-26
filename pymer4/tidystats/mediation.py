@@ -14,13 +14,14 @@ __all__ = ["mediate", "mediate_summary"]
 _mediate_r = ro.r("mediation::mediate")
 
 NOT_A_DATA_COLUMN = (
-    "R did not find {0} in a model's data: check its spelling, and that the "
-    "formulas use the column as it is, without a transform, e.g. x and not "
-    "center(x). Make a transformed column with pymer4.expressions first"
+    "R did not find the column '{0}' in a model's data: check its spelling, and "
+    "that the formulas use the column as it is, without a transform, e.g. x and "
+    "not center(x). Make a transformed column with pymer4.expressions first"
 )
 
 # Messages of R errors with which mediate() refuses models or arguments, and
-# what the user should change. mediate() raises these as ValueErrors
+# what the user should change. mediate() raises these as ValueErrors, filling
+# in {treat} and {mediator} with the columns the user passed
 R_REFUSALS = {
     "'boot' must be 'FALSE' for models used": (
         "R's mediation package cannot bootstrap lmer or glmer models; use "
@@ -30,13 +31,16 @@ R_REFUSALS = {
         "R's mediation package supports one grouping factor per model, "
         "e.g. (1 | g) but not (1 | g) + (1 | h)"
     ),
+    # R raises this for an lm or glm mediator model with a mixed outcome model
     "groups do not match between mediator and outcome models": (
-        "with a mixed outcome model the mediator model must be mixed too: fit "
-        "it as lmer or glmer with the outcome model's grouping factor"
+        "with a mixed outcome model R needs the mediator model to be an lmer or "
+        "glmer model with the outcome model's grouping factor, or an lm or glm "
+        "model fitted to one row per group whose data has the grouping column "
+        "with the same group IDs"
     ),
     # R's error names the argument it looked up: `[.data.frame`(m.data, , treat)
-    ", treat) : undefined columns selected": NOT_A_DATA_COLUMN.format("treat"),
-    ", mediator) : undefined columns selected": NOT_A_DATA_COLUMN.format("mediator"),
+    ", treat) : undefined columns selected": NOT_A_DATA_COLUMN.format("{treat}"),
+    ", mediator) : undefined columns selected": NOT_A_DATA_COLUMN.format("{mediator}"),
 }
 
 # The R function below returns the table that summary() of a mediate() result
@@ -85,14 +89,16 @@ function(x) {
 """
 )
 
-# mediate() identifies models by class and by the name in their call, and
-# pymer4's mixed fits differ from R's on both: lmer fits have lmerTest's class,
-# which mediate() rejects ("mediator model is not yet implemented"), and fits
-# made through rpy2 hold the fitting function itself, not its name, as the head
-# of their call, which mediate() compares with "lmer". The R function below
-# returns a copy that R's own lmer() or glmer() call would have made: the same
-# fit as class lmerMod (without lmerTest's df slots) with the call's head set
-# to the function's name. Other models are returned as they are.
+# pymer4's mixed fits differ from R's own in two ways that the mediation package
+# trips on. lmer fits have lmerTest's class, and mediate() identifies models by
+# class: it rejects lmerModLmerTest ("mediator model is not yet implemented").
+# And fits made through rpy2 hold the fitting function itself, not its name, as
+# the head of their call; print.summary.mediate.mer(), whose table
+# _mediate_summary_r copies, compares that head with "lmer" and fails on a
+# function. The R function below returns a copy that R's own lmer() or glmer()
+# call would have made: the same fit as class lmerMod (without lmerTest's df
+# slots) with the call's head set to the function's name. Other models are
+# returned as they are.
 _as_lme4_fit_r = ro.r(
     """
 function(model) {
@@ -107,9 +113,9 @@ function(model) {
 
 @ensure_r_input
 def mediate(model_m, model_y, treat, mediator, **kwargs):
-    """Estimate causal mediation effects from a mediator model and an outcome model using `mediation::mediate() <https://www.rdocumentation.org/packages/mediation/topics/mediate>`_. Arguments keep R's defaults, so intervals are quasi-Bayesian unless ``boot=True``. Use R's ``set.seed()`` for reproducible results.
+    """Estimate causal mediation effects from a mediator model and an outcome model using `mediation::mediate() <https://www.rdocumentation.org/packages/mediation/topics/mediate>`_. Arguments keep R's defaults, so intervals are quasi-Bayesian unless ``boot=True``. For reproducible results seed R's random number generator with :func:`pymer4.tidystats.set_seed` (R's ``set.seed()``) just before the call.
 
-    Models can be `lm`, `glm`, `lmer` or `glmer`. R bootstraps only `lm` and `glm` models, and for mixed models supports one grouping factor per model. ``mediate()`` identifies a model by its class and by the function its call names, and does not recognise lmerTest's class. So R gets a copy of each `lmer` or `glmer` model with lme4's class and a call that names ``lmer`` or ``glmer``; the model passed in is unchanged. For mixed models the result also holds the effects for each group (``d0.group``, ...).
+    Models can be `lm`, `glm`, `lmer` or `glmer`. R bootstraps only `lm` and `glm` models, and for mixed models supports one grouping factor per model. With a mixed outcome model the mediator model is either a mixed model with the same grouping factor or an `lm` or `glm` model fitted to one row per group, whose data has the grouping column with the same group IDs. ``mediate()`` identifies a model by its class and does not recognise lmerTest's class, and :func:`mediate_summary` reads the function a mixed model's call names. So R gets a copy of each `lmer` or `glmer` model with lme4's class and a call that names ``lmer`` or ``glmer``; the model passed in is unchanged. For mixed models the result also holds the effects for each group (``d0.group``, ...).
 
     Args:
         model_m (R model | pymer4 model): the mediator model, e.g. ``m ~ x``
@@ -122,7 +128,7 @@ def mediate(model_m, model_y, treat, mediator, **kwargs):
         R ListVector: R's ``mediate`` object, which holds each effect, its interval and p-value, and its simulated or bootstrapped values (``d0``, ``d0.ci``, ``d0.p``, ``d0.sims``, ...). Pass it to :func:`mediate_summary` for a table
 
     Raises:
-        ValueError: when R refuses the models or arguments, with R's error as the cause: ``boot=True`` with an `lmer` or `glmer` model; more than one grouping factor in a model; an `lm` or `glm` mediator model with a mixed outcome model; ``treat`` or ``mediator`` not found in a model's data, e.g. because the formula transforms it. Other R errors are raised as they are
+        ValueError: when R refuses the models or arguments, with R's error as the cause: ``boot=True`` with an `lmer` or `glmer` model; more than one grouping factor in a model; a mixed outcome model whose groups an `lm` or `glm` mediator model does not match; ``treat`` or ``mediator`` not found in a model's data, e.g. because the formula transforms it. Other R errors are raised as they are
     """
     try:
         return _mediate_r(
@@ -136,6 +142,7 @@ def mediate(model_m, model_y, treat, mediator, **kwargs):
         r_message = str(error).strip()
         for refusal, what_to_change in R_REFUSALS.items():
             if refusal in r_message:
+                what_to_change = what_to_change.format(treat=treat, mediator=mediator)
                 raise ValueError(f"{what_to_change} (R: {r_message})") from error
         raise
 

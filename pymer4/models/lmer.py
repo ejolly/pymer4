@@ -59,7 +59,6 @@ class lmer(model):
         self.ranef_var = None
         #: lme4's message about convergence and singular fits from the last ``.fit()``
         self.convergence_status = None
-        self.cis = None
         self._REML = self._init_kwargs.get("REML", True)
 
     def _clear_results(self):
@@ -69,7 +68,6 @@ class lmer(model):
         self.ranef = None
         self.ranef_var = None
         self.convergence_status = None
-        self.cis = None
 
     @property
     def fixef(self):
@@ -111,7 +109,12 @@ class lmer(model):
         has_cis = not has_dispersion
         n_messages = len(self.r_console)
         try:
-            self.ranef_var = tidy(self.r_model, effects="ran_pars", conf_int=has_cis)
+            self.ranef_var = tidy(
+                self.r_model,
+                effects="ran_pars",
+                conf_int=has_cis,
+                conf_level=self._fit_kwargs["conf_level"],
+            )
         except RRuntimeError:
             # broom.mixed fails on CIs for structures such as diag(x | g), which have
             # fewer parameters than rows in its table
@@ -156,37 +159,34 @@ class lmer(model):
         self,
         nboot,
         save_boots,
-        conf_method="perc",
+        conf_type="perc",
         parallel="multicore",
         ncpus=4,
         conf_level=0.95,
         **kwargs,
     ):
-        """Get bootstrapped estimates of model parameters using `lme4's confint.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-36/topics/confint.merMod>`_. Unlike with `lm()`, we don't use `easystats` functions because they don't return the full bootstrap distribution for rfx, only ffx. We use `tidy` to summarize the bootstrap distributions and can therefore can use all the `conf_method` that it supports (e.g. `"perc"`, `"bca"`, `"norm"`, `"basic"`).
+        """Bootstrap the fixed effects and the random-effect standard deviations and correlations with ``tidystats.bootMer()`` (`lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, summarized with `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_), and replace the intervals in ``.result_fit`` and ``.ranef_var`` with the bootstrap intervals.
 
         Args:
-            conf_method (str, optional): Type of bootstrap confidence intervals. Defaults to "perc"
-            nboot (int, optional): Number of bootstrap samples. Defaults to 1000
+            nboot (int): Number of bootstrap samples
+            save_boots (bool): Whether to save bootstrap samples to ``.result_boots``
+            conf_type (str, optional): Interval type: ``"perc"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
             parallel (str, optional): Parallelization method. Defaults to "multicore"
             ncpus (int, optional): Number of CPUs to use. Defaults to 4
             conf_level (float, optional): Confidence level for intervals. Defaults to 0.95
-            save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True
-            **kwargs: Additional arguments passed to confint
-
-        Returns:
-            tuple: (fix_cis, rfx_cis) - Fixed effects CIs and random effects CIs as polars DataFrames
+            **kwargs: passed to ``lme4::bootMer()``, e.g. ``type`` or ``use_u``
         """
         cis, boots = bootMer(
             self.r_model,
-            nsim=nboot,
+            nboot=nboot,
             conf_level=conf_level,
-            conf_method=conf_method,
+            conf_type=conf_type,
             parallel=parallel,
             ncpus=ncpus,
             save_boots=save_boots,
             **kwargs,
         )
-        self.cis = cis
+        self.result_boots_summary = cis
 
         # Fixed CIs
         fixed_names = self.params["term"].to_list()
@@ -229,7 +229,8 @@ class lmer(model):
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
-        bootMer_kwargs={},
+        conf_level=0.95,
+        bootMer_kwargs=None,
         seed=None,
         verbose=True,
         **kwargs,
@@ -250,8 +251,9 @@ class lmer(model):
             save_boots (bool, optional): Whether to save bootstrap samples to ``.result_boots``. Defaults to True
             parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
-            conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"bca"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
-            bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"type": "semiparametric", "use_u": True}`` for a semiparametric bootstrap that resamples residuals. Defaults to {}
+            conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
+            conf_level (float, optional): confidence level of the intervals, Satterthwaite, Wald, profile and bootstrap alike. Random-effect standard deviations and correlations get intervals only from the bootstrap. Defaults to 0.95
+            bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"type": "semiparametric", "use_u": True}`` for a semiparametric bootstrap that resamples residuals. Defaults to None
             seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
             verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True
 
@@ -288,6 +290,7 @@ class lmer(model):
                 default_conf_method = "wald"
         super().fit(
             conf_method=conf_method if conf_method != "boot" else default_conf_method,
+            conf_level=conf_level,
             verbose=verbose,
         )
         self.fitted = False  # until the steps below finish
@@ -295,6 +298,7 @@ class lmer(model):
         # Store the conf_method in the fit_kwargs since we overwrite it in the super call
         self._fit_kwargs["conf_method"] = conf_method
         self._fit_kwargs["nboot"] = nboot
+        bootMer_kwargs = bootMer_kwargs or {}
         self._fit_kwargs["boot_type"] = bootMer_kwargs.get("type", "parametric")
 
         # Get random effects
@@ -306,9 +310,10 @@ class lmer(model):
             self._bootstrap(
                 nboot=nboot,
                 save_boots=save_boots,
-                conf_method=conf_type,
+                conf_type=conf_type,
                 parallel=parallel,
                 ncpus=ncpus,
+                conf_level=conf_level,
                 **bootMer_kwargs,
             )
 
@@ -324,61 +329,64 @@ class lmer(model):
         return self
 
     @enable_logging
+    @requires_fit
     def jointtest(
         self,
         summary=False,
         auto_ss_3=True,
-        jointtest_kwargs={},
-        anova_kwargs={},
+        jointtest_kwargs=None,
+        anova_kwargs=None,
     ):
-        """Calculate a Type-III ANOVA table for the model using ``joint_tests()`` in R.
+        """ANOVA table of the model's terms: Type III tests from `emmeans::joint_tests() <https://rvlenth.github.io/emmeans/reference/joint_tests.html>`_ with ``auto_ss_3=True``, or R's `stats::anova() <https://www.rdocumentation.org/packages/stats/topics/anova>`_ with ``auto_ss_3=False``.
 
         Args:
             summary (bool): whether to return the ANOVA summary. Defaults to False
-            auto_ss_3 (bool): whether to automatically use balanced contrasts when calculating the result via `joint_tests()`. When False, will use the contrasts specified with `set_contrasts()` which defaults to `"contr.treatment"` and R's `anova()` function; Default is True. R's `anova()` tests the terms of `lm`, `glm` and `glmer` models in the order they are written (Type I) and those of `lmer` models with Type III tests by default. It gives no p-values for `glmer`
-            jointtest_kwargs (dict): additional arguments to pass to `joint_tests()`, e.g. ``{"by": "g"}``; Satterthwaite degrees of freedom are used unless ``lmer.df`` or ``mode`` is given
-            anova_kwargs (dict): additional arguments to pass to `anova()`
+            auto_ss_3 (bool): whether to test each term with ``joint_tests()``, which gives Type III tests whatever contrasts the factors have. When False, R's ``anova()`` tests the terms with the contrasts set with ``set_contrasts()`` (``"contr.treatment"`` by default): those of ``lmer`` models with Type III tests, and those of ``glmer`` models in the order they are written (Type I), without p-values. Defaults to True
+            jointtest_kwargs (dict, optional): additional arguments to pass to ``joint_tests()``, e.g. ``{"by": "g"}``; Satterthwaite degrees of freedom are used unless ``lmer.df`` or ``mode`` is given. Defaults to None
+            anova_kwargs (dict, optional): additional arguments to pass to ``anova()``. Defaults to None
+            verbose (bool, optional): whether to print R's messages and warnings. Defaults to True
 
         Returns:
             DataFrame | GT: the ANOVA table, also stored in ``.result_anova`` and ``.result_jointtest``, or the formatted summary table if ``summary=True``
+
+        Raises:
+            ValueError: if the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
         """
         return super().jointtest(
             summary=summary,
             auto_ss_3=auto_ss_3,
-            jointtest_kwargs=self._with_emmeans_options(jointtest_kwargs),
+            jointtest_kwargs=self._with_emmeans_options(jointtest_kwargs or {}),
             anova_kwargs=anova_kwargs,
         )
 
     def predict(self, data: DataFrame, use_rfx=True, **kwargs):
-        """Make predictions using new data.
+        """Make predictions using new data with `lme4::predict.merMod() <https://www.rdocumentation.org/packages/lme4/topics/predict.merMod>`_.
 
         Args:
             data (DataFrame): Input data for predictions
-            use_rfx (bool, optional): Whether to include random effects in predictions. Defaults to True. Equivalent to ``re.form = NULL`` in R if True, ``re.form = NA`` if False
-            **kwargs: Additional arguments passed to predict function
+            use_rfx (bool, optional): Whether to include random effects in predictions. Defaults to True. Equivalent to ``re.form = NULL`` in R if True, ``re.form = NA`` if False; a ``re_form`` passed in ``kwargs`` is used instead
+            **kwargs: passed to ``predict.merMod()``, e.g. ``re_form`` or ``se_fit=True``
 
         Returns:
-            ndarray: Predicted values
+            ndarray | DataFrame: predicted values; with ``se_fit=True``, a table of R's ``as.data.frame()`` of the result, with columns ``fit`` and ``se_fit``
         """
-        re_form = NULL if use_rfx else NA_Real
-        return super().predict(data, re_form=re_form, **kwargs)
+        kwargs.setdefault("re_form", NULL if use_rfx else NA_Real)
+        return super().predict(data, **kwargs)
 
     @requires_fit
-    def simulate(self, nsim: int = 1, use_rfx=True, **kwargs):
-        """Simulate values from the fitted model.
+    def simulate(self, nsim: int = 1, use_rfx=False, **kwargs):
+        """Simulate values of the response with `lme4::simulate.merMod() <https://www.rdocumentation.org/packages/lme4/topics/simulate.merMod>`_.
 
         Args:
             nsim (int, optional): Number of simulations to run. Defaults to 1
-            use_rfx (bool, optional): Whether to include random effects in simulations. Defaults to True.
-                Equivalent to ``re.form = NULL`` in R if True, ``re.form = NA`` if False
-            **kwargs: Additional arguments passed to simulate function
+            use_rfx (bool, optional): Whether to keep the fitted random effects (``re.form = NULL`` in R) instead of drawing new ones for each simulation (``re.form = NA``). Defaults to False, R's default; a ``re_form`` passed in ``kwargs`` is used instead
+            **kwargs: passed to ``simulate.merMod()``, e.g. ``seed``, ``newdata`` or ``re_form``
 
         Returns:
-            DataFrame: Simulated values with the same number of rows as the original data
-                and columns equal to nsim
+            DataFrame: one column per simulation and one row per row R fitted, or per row of ``newdata``
         """
-        re_form = NULL if use_rfx else NA_Real
-        return super().simulate(nsim, re_form=re_form, **kwargs)
+        kwargs.setdefault("re_form", NULL if use_rfx else NA_Real)
+        return super().simulate(nsim, **kwargs)
 
     @requires_fit
     def plot_varying(self, which="offsets", **kwargs):

@@ -54,12 +54,17 @@ def check_rlibs():
 
 
 def check_modelfit():
-    """Check that the model fitting works"""
+    """Check that the model fitting works
+
+    Raises:
+        Exception: the error from fitting, after printing it
+    """
     try:
         lm("Reaction ~ Days", data=load_dataset("sleep")).fit()
-        print("Installation working successfully!")
     except Exception as e:
         print("Error! {}".format(e))
+        raise
+    print("Installation working successfully!")
 
 
 def test_install():

@@ -14,7 +14,7 @@ No statistic from `explore()`, `mediate()` or `compare()` disagreed with the dir
 
 ## 1. Bugs fixed without an API change
 
-Status (2026-12-25): all of 1.1 to 1.15 are fixed and committed (`650bd2f`), and were reviewed by two independent reviewers; `pixi run ok` passes. The 16 tests at the end of this section are written (uncommitted); each fails when its bug is put back.
+Status (2026-12-25): all of 1.1 to 1.15 are fixed and committed (`650bd2f`), and were reviewed by two independent reviewers; `pixi run ok` passes. The 16 tests at the end of this section are written and committed (`6e2b0bb`); each fails when its bug is put back.
 
 ### Bridge
 
@@ -52,11 +52,11 @@ Status (2026-12-25): all of 1.1 to 1.15 are fixed and committed (`650bd2f`), and
 - **Fixed**: `predict`, `confint`, `tidy`, `glance` and `augment` chose between `lm` and `glm` by `model$method == "glm.fit"`, which is false for a `glm` fit with another method (brglm2, glm2, a function). They use R's class through one `multimodel._is_glm`.
 - **Fixed**: `plot_design` row labels ignored `subset` after a fit.
 - **Changed inside the fixes**: the factor and contrast setters clear `result_fit` and `params` too; `mediate()` and `compare()` print pymer4's own notes (`QUASI_BAYES_NOTE`, `REML_NOTE`) with R's messages, and one call's messages replace those of the previous `mediate()` or `compare()` on that model; the `glm` bootstrap summary header has the DF and null-deviance lines of the non-bootstrap one; header statistics show exactly `decimals` places; `UNPRINTED_R_MESSAGES` lives in `models/rconsole.py`.
-- **Open**: `predict(se_fit=True)` reaches R and returns R's list as an rpy2 `ListVector` from `ts.predict` and `model.predict`, whose docstrings (`models/base.py`, `glm.py`, `lmer.py`) say `ndarray`. Convert it (a dict of arrays, or a table) or document it.
+- **Decided (Eshin, 2026-12-25)**: `predict(se_fit=True)` and `predict(interval=...)` return R's `as.data.frame()` of the result as a polars table (`fit`, `se_fit`, `df`, `residual_scale`; `fit_fit`, `fit_lwr`, `fit_upr` with `interval`), from `ts.predict` and `model.predict`. A plain call still returns an array.
 - **Open**: `na_action=na.exclude` crashes `fit()`: an R error inside `broom::augment` for `lm`, `OutOfBoundsError` in `_align_rows` for `lmer`. Predates the fixes.
 - **Open**: an unfitted model's `.design_matrix`, `design_rows()` and `design_matrix()` ignore `subset` (30 rows where the fit uses 19); fixing it changes a signature. `declarations.factors_in_use` ignores `subset`, so `show_factors()` can list levels found only in excluded rows.
 - **Open**: in `compare()`'s non-mixed branch, reading each model's `.diagnostics` routes R output to that model, unprinted, not to the first model.
-- **Open**: neither `mediate()` nor `compare()` has a `verbose` switch.
+- **Decided (Eshin, 2026-12-25)**: `mediate()` and `compare()` get `verbose=True`; `verbose=False` prints neither R's messages nor pymer4's notes, which stay in the log.
 
 ### Tests for the fixes (approved by Eshin, 2026-12-25)
 
@@ -81,6 +81,21 @@ Status (2026-12-25): all of 1.1 to 1.15 are fixed and committed (`650bd2f`), and
 
 ## 2. Decisions
 
+Status (2026-12-25): every decided item below is implemented, by five implementers with separate files, and read by three independent reviewers who compared the results with direct R calls; their findings are fixed. `emtrends(by=)` (2.18) is unchanged by decision.
+
+Decided during implementation (Eshin, 2026-12-25):
+
+- `predict()` keeps `type`; passing `type_predict` raises `TypeError`, because R would ignore it and predict on the response scale.
+- `tidystats.predict()` returns R's `as.data.frame()` of the result as a table whenever R returns a list or a matrix: `se_fit=True`, `interval=` and `type="terms"`.
+- `compare()` and `mediate()` take `verbose=True`; `compare(pretty=True)` shows the headers R prints.
+- Bootstrapped fits set `result_boots_summary` on all four classes (`broom::tidy()` of the bootstrap: `term`, `statistic`, `bias`, `std_error`, `conf_low`, `conf_high`); `lmer.cis` is removed.
+- `.formula` is a read-only property holding the formula as written.
+- `tidystats.formula_variables()` is added, so `skmer` makes no R calls of its own.
+- `skmer`: `intercept_` is separate from `coef_`; `feature_names_` names the design-matrix columns and `n_features_in_` counts them; `coef_varying_` holds each group's coefficients, with `coef_rfx_` as its alias; `verbose` is a constructor parameter.
+- `formulae` is no longer a dependency.
+
+Open: whether `explore.py`'s `_as_factors`, which makes the label columns of `how="ame"` results `Enum`s, is finished or removed; and what the columns of `skmer`'s `X` are (now the formula's right-hand-side variables).
+
 ### Decided (Eshin, 2026-12-25)
 
 For 2.8 to 2.14 the decision is the recommendation made in this review.
@@ -92,7 +107,7 @@ For 2.8 to 2.14 the decision is the recommendation made in this review.
 | 2.3 | `explore(weights=...)` refuses `outer` and `flat`. `models/base.py:1048` | Keep the four values. Remove the docstring's pointer to "other options". |
 | 2.4 | `make_factors` sorts levels as text (`10, 2, 9`; `B, a, b`); R gives `2, 9, 10` and `a, b, B`. `tidystats/plutils.py:72-76`. `skmer` uses it. | Match R. |
 | 2.5 | `mediate(conf_method="perc" or "bca")` names the bootstrap interval type, which `.fit()` calls `conf_type`. `mediate.py:24,54` | Rename to match `.fit()` and say in the docstring what it refers to. |
-| 2.6 | `pymer4.scale` divides by the SD without centering. `expressions.py` | Keep. Document it as R's `scale(x, center=FALSE)`. |
+| 2.6 | `pymer4.scale` divides by the SD without centering. `expressions.py` | Keep. The docstring gives the R call it equals, `x / sd(x, na.rm = TRUE)`; R's `scale(x, center = FALSE)` divides by the root mean square, not the SD. |
 | 2.7 | `.formula` strips spaces inside string literals: `ref = "a b"` shows as `"ab"` in `repr`, table titles and plots. `models/base.py:268-269` | Fix. |
 | 2.8 | `ts.model_matrix(unique=True)` drops duplicate rows: ✔ 29 of 32 for `mpg ~ wt`. Both internal callers pass `unique=False`. `tidystats/stats.py:98-111` | Remove the argument; R's `model.matrix()` has none. |
 | 2.9 | `ts.model_params()` on an `lmer` fit returns `parameters`' residual-df tests (`df_error = 176`; Satterthwaite gives 22.8 and 161). Nothing in pymer4 calls it; `docs/pages/migrating.md:42` sends users to it. `tidystats/easystats.py:197-209` | Default `ci_method="satterthwaite"` for `lmer` fits, under the Satterthwaite exception; a user's `ci_method` wins. The docstring states the default and that `glmer` fits keep Wald z tests. |
@@ -121,7 +136,7 @@ For 2.8 to 2.14 the decision is the recommendation made in this review.
   | `seed` | `lmer.fit(seed=)`; none in `mediate()` | add `seed` to `mediate()` |
 
 - **2.16 Result attributes.** Stored: `result_fit`, `result_boots`, `result_vif`, `result_anova`, `result_emmeans`, `result_fit_stats`, `ranef`, `ranef_var`. Property aliases: `result_jointtest`, `effects`, `diagnostics`, `varying_offsets`, `varying_spread_corr`, `fixef`; method aliases `anova`, `summary_anova`. `lmer._bootstrap` sets an undocumented `self.cis` (`models/lmer.py:179`) that survives later fits. `.report()` prints and stores `_report`; `.summary()` returns its table.
-  - Decided (Eshin, 2026-12-25): the aliases stay, for backwards compatibility. The rule applies to names added from here on: `result_*` for a table a method produces, a plain noun for a property of the fitted model. `self.cis` is still to be documented or removed.
+  - Decided (Eshin, 2026-12-25): the aliases stay, for backwards compatibility. The rule applies to names added from here on: `result_*` for a table a method produces, a plain noun for a property of the fitted model. `self.cis` is removed; `result_boots_summary` replaces it on every class.
 - **2.17 `result_fit` statistic column.** `models/base.py:423` renames broom's `statistic` to `t_stat` or `z_stat`, which is neither broom's name nor emmeans' `t_ratio`. `compare()` keeps raw `anova()` names (`Pr(>F)`, `Pr(>Chisq)`, `Sum of Sq`, `Res_Df`, `Resid_ Df` with a space), while `jointtest(auto_ss_3=False)` returns `broom::tidy.anova()` names.
   - Decided (Eshin, 2026-12-25): `result_fit` keeps broom's `statistic`; the summary table labels the column t or z as it does now. `compare()` builds its table with `broom::tidy()` as `tidy_anova` does, giving `p_value`, `statistic`, `df`.
 - **2.18 `emtrends(by=)` maps to R's `specs`; `emmeans(by=)` maps to R's `by`.** `models/base.py:913`. Deliberate: `.superpowers/specs/2026-12-14-group1-fixes.md` item 6 records that Eshin considered R's meaning and kept this one. It agrees with `explore()`: `emtrends("x", by="g")` and `explore("x ~ g")` both send `g` as `specs`, and `explore` sends its own `by` terms as R's `by`. No change.
@@ -131,7 +146,7 @@ For 2.8 to 2.14 the decision is the recommendation made in this review.
   - `verbose=` reaches R from `emmeans()` and `emtrends()`, and `empredict(verbose=False)` passes it to `ref_grid()` (`models/base.py:129-139`). Recommended: the decorator pops `verbose`; document it on each method.
   - `ts.boot()` drops `**kwargs` for `lm` and `glm` without a message (`tidystats/multimodel.py:173-181`). Recommended: raise `TypeError`.
   - Decided (Eshin, 2026-12-25): `ts.bootMer(exponentiate=True)` stays and exponentiates the fixed effects only, as `broom.mixed::tidy(exponentiate=TRUE)` does; random-effect SDs and correlations are left as they are (`tidystats/lmerTest.py:177-185`). `lme4::bootMer()` has no such argument: pymer4 passes it to `broom::tidy.boot()`, which exponentiates every statistic, and pymer4's statistic holds the fixed effects and the SDs in one vector.
-  - Decided (Eshin, 2026-12-25): `RESERVED_NAMES` (`explore.py:33`) keeps the 12 names marginaleffects 1.0.0 also refuses (`sanity_reserved`). The overlap is deliberate (commit `0ca383a`, spec `2026-12-10-w26-notebooks-on-0.10.0.md`): pymer4's error names the column and `how="mem"`, where R's only says to rename it. Not reported upstream. Open: add `df`, `rowid`, `predicted`, `tmp_idx`, `newdata`, `marginaleffects_internal`, which fail under `how="ame"` with pandas, `KeyError` or broadcast errors.
+  - Decided (Eshin, 2026-12-25): `RESERVED_NAMES` (`explore.py:33`) keeps the 12 names marginaleffects 1.0.0 also refuses (`sanity_reserved`). The overlap is deliberate (commit `0ca383a`, spec `2026-12-10-w26-notebooks-on-0.10.0.md`): pymer4's error names the column and `how="mem"`, where R's only says to rename it. Not reported upstream. `df`, `rowid`, `predicted`, `tmp_idx`, `newdata` and `marginaleffects_internal`, which fail under `how="ame"` with pandas, `KeyError` or broadcast errors, are added.
   - `.data` can be reassigned, leaving results and `design_matrix` stale (`models/base.py:274-275`). Recommended: a property whose setter clears results.
   - `config.check_modelfit` prints and swallows errors, so `test-install` exits 0 on a broken install (read; `config.py:56-62`). Recommended: re-raise.
   - `pymer4.__version__` does not exist. Recommended: export it.

@@ -124,13 +124,14 @@ class RConsole:
 
 
 @contextmanager
-def print_r_output(model):
+def print_r_output(model, verbose=True):
     """Send R's console output during a block to ``model``'s log and print it once the block ends.
 
     For functions that call R on fitted models, such as ``mediate()`` and ``compare()``. The model keeps the log of its last fit: the block's messages are added after it and printed as ``@enable_logging`` prints a fit's, except those in ``UNPRINTED_R_MESSAGES``. The messages the previous block added to the log are removed first, so repeated calls do not pile them up. Nothing is printed if the block raises an error.
 
     Args:
         model (pymer4.models): the model whose ``r_console`` receives R's output
+        verbose (bool, optional): whether to print the block's messages; they go to the log either way. Defaults to True
     """
     if model._r_console_block is not None:
         start, end = model._r_console_block
@@ -141,4 +142,5 @@ def print_r_output(model):
         yield
     finally:
         model._r_console_block = (start, len(model.r_console))
-    print_r_messages(model.r_console[start:])
+    if verbose:
+        print_r_messages(model.r_console[start:])

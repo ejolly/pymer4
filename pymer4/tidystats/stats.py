@@ -71,9 +71,7 @@ def glm(*args, **kwargs):
 @ensure_r_input
 def anova(*args, **kwargs):
     """
-    Compare one or more models using `stats::anova.glm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova.glm>`_.
-
-    Can also calculate `stats::anova <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_ from a fitted model, but prefer `ts.joint_tests` from `emmeans` to ensure balanced Type-III SS inferences
+    ANOVA table of a model, or comparison of several models, from R's generic `stats::anova() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/anova>`_, which dispatches to the model's method, e.g. ``anova.lm``, ``anova.glm``, lmerTest's ``anova.lmerModLmerTest`` or lme4's ``anova.merMod``. Prefer ``ts.joint_tests`` from `emmeans` for balanced Type III tests
 
     Args:
         *args: models to compare, passed to ``stats::anova()``
@@ -87,35 +85,32 @@ def anova(*args, **kwargs):
 
 @ensure_py_output
 @ensure_r_input
-def resid(model, *args, **kwargs):
+def resid(r_model, *args, **kwargs):
     """Extract model `residuals <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/residuals>`_
 
     Args:
-        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         *args: passed to ``stats::residuals()``
         **kwargs: passed to ``stats::residuals()``, e.g. ``type``
 
     Returns:
         ndarray: residuals
     """
-    return lib_stats.residuals(model, *args, **kwargs)
+    return lib_stats.residuals(r_model, *args, **kwargs)
 
 
 @ensure_r_input
-def model_matrix(model, unique=True):
+def model_matrix(r_model):
     """
     Extract model `design matrix <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_
 
     Args:
-        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
-        unique (bool; optional): drop duplicate rows; if False, return one row per observation used in the fit; default True
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
-        DataFrame: design matrix; its columns are named as in R, e.g. ``hand.L``
+        DataFrame: design matrix, one row per observation used in the fit; its columns are named as in R, e.g. ``hand.L``
     """
-    out = _matrix_to_polars(lib_stats.model_matrix(model))
-    out = out.unique(maintain_order=True) if unique else out
-    return out
+    return _matrix_to_polars(lib_stats.model_matrix(r_model))
 
 
 def _matrix_to_polars(r_matrix):
@@ -211,17 +206,17 @@ def cor(data):
     return out.insert_column(0, pl.Series("term", list(lib_base.rownames(r_matrix))))
 
 
-def used_rows(model, data):
+def used_rows(r_model, data):
     """Rows of the data that R used to fit a model: the positions in ``data`` of the row names of the model's `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_, which keeps the row names of the data. R leaves out rows that ``subset`` excludes and rows with a missing value in a formula variable or weight.
 
     Args:
-        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         data (DataFrame): the data the model was fit to
 
     Returns:
         ndarray: 0-based row numbers, one per row of ``model.frame()``, in its order
     """
-    frame = lib_stats.model_frame(convert_argkwarg_model(model))
+    frame = lib_stats.model_frame(convert_argkwarg_model(r_model))
     row_names = lib_base.rownames(frame)
     if isinstance(data, pl.DataFrame):
         # polars2R() names the rows of a polars table 0, 1, ..., so each name is
@@ -231,42 +226,42 @@ def used_rows(model, data):
 
 
 @ensure_r_input
-def sigma(model):
+def sigma(r_model):
     """Residual standard deviation of a model using `stats::sigma <https://www.rdocumentation.org/packages/stats/topics/sigma>`_
 
     Args:
-        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
-        float: residual standard deviation (the dispersion parameter for GLMs)
+        float: residual standard deviation; for GLMs the square root of the dispersion parameter
     """
-    return lib_stats.sigma(model)[0]
+    return lib_stats.sigma(r_model)[0]
 
 
 @ensure_r_input
 def boot_lm(
-    model,
+    r_model,
     nboot=1000,
     parallel="multicore",
     ncpus=4,
     conf_level=0.95,
-    conf_method="perc",
+    conf_type="perc",
 ):
     """Case-resampling bootstrap of an `lm` or `glm` model with `boot::boot <https://www.rdocumentation.org/packages/boot/topics/boot>`_, summarized with `boot::boot.ci <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_ and `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_. Resamples the rows R used in the fit, recovered with `insight::get_data <https://easystats.github.io/insight/reference/get_data.html>`_. Each resample is refit with the model's `terms() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/terms>`_, so formula transforms that depend on the data, such as ``scale(x)`` and ``poly(x, 2)``, keep the values they took on the original data, as in ``predict()``. Use R's ``set.seed()`` for reproducible results.
 
     Args:
-        model (R model): `lm` or `glm` model
+        r_model (R model | pymer4 model): `lm` or `glm` model
         nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
         parallel (str, optional): Parallelization method: "no", "multicore", or "snow". Defaults to "multicore".
         ncpus (int, optional): Number of cores to use. Defaults to 4.
         conf_level (float, optional): Confidence level. Defaults to 0.95.
-        conf_method (str, optional): Interval type: "perc", "basic", "norm", or "bca". Defaults to "perc".
+        conf_type (str, optional): Interval type: "perc", "basic", "norm", or "bca". Defaults to "perc".
 
     Returns:
-        tuple: (cis, boots): ``term``, ``conf_low``, ``conf_high`` and ``std_error`` (the bootstrap standard error, from ``broom::tidy()``) per coefficient, and the bootstrap samples with one column per coefficient and one row per successful replicate
+        tuple: (cis, boots): ``term``, ``statistic`` (the estimate), ``bias``, ``std_error``, ``conf_low`` and ``conf_high`` per coefficient, the first four from `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_ of the bootstrap, and the bootstrap samples with one column per coefficient and one row per successful replicate
 
     Raises:
-        ValueError: if ``conf_method`` is not one of the supported interval types
+        ValueError: if ``conf_type`` is not one of the supported interval types
     """
 
     # Statistic for boot::boot(): given a fitted lm or glm, returns function(d, i) that
@@ -310,15 +305,15 @@ def boot_lm(
         "bca": "bca",
     }
 
-    if conf_method not in BOOT_CI_COMPONENTS:
+    if conf_type not in BOOT_CI_COMPONENTS:
         raise ValueError(
-            f"conf_method must be one of {list(BOOT_CI_COMPONENTS)}, not {conf_method!r}"
+            f"conf_type must be one of {list(BOOT_CI_COMPONENTS)}, not {conf_type!r}"
         )
 
     # The rows and variables R fitted, without rows dropped for missing values
-    data = lib_insight.get_data(model)
+    data = lib_insight.get_data(r_model)
     out = lib_boot.boot(
-        data, refit_coefficients(model), R=nboot, parallel=parallel, ncpus=ncpus
+        data, refit_coefficients(r_model), R=nboot, parallel=parallel, ncpus=ncpus
     )
     terms = list(out.rx2("t0").names)
     estimated = ~np.isnan(R2numpy(out.rx2("t0")))
@@ -326,18 +321,20 @@ def boot_lm(
     succeeded = np.isfinite(replicates[:, estimated]).all(axis=1)
 
     # boot.ci() leaves out failed (NA) replicates itself
-    component = BOOT_CI_COMPONENTS[conf_method]
+    component = BOOT_CI_COMPONENTS[conf_type]
     limits = np.full((len(terms), 2), np.nan)
     for k in np.flatnonzero(estimated):
-        ci = lib_boot.boot_ci(out, conf=conf_level, type=conf_method, index=int(k) + 1)
+        ci = lib_boot.boot_ci(out, conf=conf_level, type=conf_type, index=int(k) + 1)
         limits[k] = R2numpy(ci.rx2(component))[0, -2:]
     cis = pl.DataFrame(
         {"term": terms, "conf_low": limits[:, 0], "conf_high": limits[:, 1]}
     )
     # broom::tidy() also leaves out failed (NA) replicates, and drops the rows of
     # coefficients that are NA in every replicate (aliased), which get null
-    std_errors = R2polars(lib_broom.tidy_boot(out)).select("term", "std_error")
-    cis = cis.join(std_errors, on="term", how="left", maintain_order="left")
+    summary = R2polars(lib_broom.tidy_boot(out))
+    cis = cis.join(summary, on="term", how="left", maintain_order="left").select(
+        "term", "statistic", "bias", "std_error", "conf_low", "conf_high"
+    )
     boots = pl.DataFrame(replicates[succeeded], schema=terms, orient="row")
     return cis, boots
 

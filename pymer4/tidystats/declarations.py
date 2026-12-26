@@ -195,7 +195,9 @@ def check_declarations_kept(formula, r_data, factors, contrasts, is_mixed):
     and `contrasts() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/contrasts>`_
     are compared with the column's by `identical() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/identical>`_.
     A call that gives other levels, like ``factor(g == "a")`` or ``factor(g, labels = ...)``,
-    makes a new variable and is left to R.
+    makes a new variable and is left to R. Codings are compared only for variables
+    that get one: fixed effects and the left of random-effect bars. lme4 gives
+    variables used only for grouping, like ``factor(g)`` in ``y ~ g + (1 | s/factor(g))``, no coding.
 
     Args:
         formula (str): model formula
@@ -219,7 +221,8 @@ def check_declarations_kept(formula, r_data, factors, contrasts, is_mixed):
         codings = [lib_base.unname(lib_stats.contrasts(values)) for values in (x, y)]
         return lib_base.identical(*codings)[0]
 
-    whole, _ = _formula_terms(formula, r_data, is_mixed)
+    whole, coded = _formula_terms(formula, r_data, is_mixed)
+    coded_variables = _formula_variables(coded)
     for variable in _formula_variables(whole):
         expression = lib_base.parse(text=variable)
         # all.vars() also lists names that are not columns, e.g. contr.sum
@@ -237,7 +240,8 @@ def check_declarations_kept(formula, r_data, factors, contrasts, is_mixed):
         lost = []
         if column in factors and not same_levels(used, declared):
             lost.append("levels set with set_factors()")
-        if column in contrasts and not same_coding(used, declared):
+        is_coded = variable in coded_variables
+        if column in contrasts and is_coded and not same_coding(used, declared):
             lost.append("coding set with set_contrasts()")
         if lost:
             raise ValueError(

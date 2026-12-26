@@ -346,7 +346,7 @@ def R2polars(rdf):
         rdf (R data.frame): R data.frame or tibble
 
     Returns:
-        DataFrame: polars DataFrame with ``.`` in column names replaced by ``_`` (a leading ``.`` is kept) and any ``.rownames`` column dropped; ``rdf`` unchanged if already a polars DataFrame
+        DataFrame: polars DataFrame with ``.`` in column names replaced by ``_`` (a leading ``.`` is kept) and any ``.rownames`` column dropped; factors, ordered or not, become ``pl.Enum`` columns with R's levels in R's order, unused levels included, and ``NA`` as null; ``rdf`` unchanged if already a polars DataFrame
     """
     if not isinstance(rdf, pl.DataFrame):
         if any(lib_base.is_matrix(column)[0] for column in rdf):
@@ -365,10 +365,24 @@ def R2polars(rdf):
             for position, column in enumerate(rdf)
             if "Date" in column.rclass
         ]
+        factor_levels = {
+            # NA can be a level, e.g. from addNA(); its rows arrive as null
+            pandas_df.columns[position]: [
+                level for level in column.levels if level is not ro.NA_Character
+            ]
+            for position, column in enumerate(rdf)
+            if isinstance(column, ro.vectors.FactorVector)
+        }
         pl_df = pl.from_pandas(pandas_df)
         if dates:
             # rpy2 hands R's Date columns over as days since 1970-01-01
             pl_df = pl_df.with_columns(pl.col(dates).cast(pl.Int32).cast(pl.Date))
+        # pandas categoricals become polars Categoricals, which sort as text
+        # and drop unused levels; an Enum keeps R's levels in R's order
+        pl_df = pl_df.with_columns(
+            pl.col(name).cast(pl.String).cast(pl.Enum(levels))
+            for name, levels in factor_levels.items()
+        )
         pl_df = sanitize_polars_columns(pl_df)
         return pl_df
     return rdf
@@ -515,7 +529,7 @@ def ensure_r_input(func):
     - python None types
     - pymer4 model objects
 
-    Keyword arguments get the same conversions except pymer4 model objects, which are only converted when passed positionally.
+    Keyword arguments get the same conversions.
 
     Args:
         func (Callable): function that takes R objects

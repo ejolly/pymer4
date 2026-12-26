@@ -209,7 +209,7 @@ def summary_lm_table(model, decimals=2):
             conf_low="CI-low",
             conf_high="CI-high",
             std_error="SE",
-            t_stat="T-stat",
+            statistic="T-stat",
             p_value="p",
         )
         .sub_missing(missing_text="")
@@ -220,10 +220,8 @@ def summary_lm_table(model, decimals=2):
 
 
 def _statistic_label(result_fit):
-    """Column label for the test statistic: gaussian-family models report ``t_stat``, others ``z_stat``."""
-    if "t_stat" in result_fit.columns:
-        return {"t_stat": "T-stat"}
-    return {"z_stat": "Z-stat"}
+    """Label for the ``statistic`` column: "T-stat" when R tests the coefficients with t, as ``summary()`` does for gaussian, Gamma and quasi ``glm`` families, and "Z-stat" otherwise, e.g. for binomial and poisson families and every ``glmer``. ``tidystats.fixed_effects()`` gives a ``df`` column only for t tests."""
+    return {"statistic": "T-stat" if "df" in result_fit.columns else "Z-stat"}
 
 
 def summary_glm_table(model, exponentiate=False, decimals=2):
@@ -432,7 +430,7 @@ def summary_lmm_table(model, decimals=2):
         )
 
     sig_codes = md("Signif. codes: *0 \\*\\*\\* 0.001 \\*\\* 0.01 \\* 0.05 . 0.1*")
-    non_numeric = ["rfx", "statistic", "param", "stars", "p_value"]
+    non_numeric = ["rfx", "param", "stars", "p_value"]
 
     out = (
         GT(table)
@@ -455,7 +453,7 @@ def summary_lmm_table(model, decimals=2):
             conf_low="CI-low",
             conf_high="CI-high",
             std_error="SE",
-            t_stat="T-stat",
+            statistic="T-stat",
             df="DF",
             param="",
             stars="",
@@ -576,7 +574,7 @@ def summary_glmm_table(model, exponentiate=False, decimals=2):
         )
 
     sig_codes = md("Signif. codes: *0 \\*\\*\\* 0.001 \\*\\* 0.01 \\* 0.05 . 0.1*")
-    non_numeric = ["rfx", "statistic", "param", "stars", "p_value"]
+    non_numeric = ["rfx", "param", "stars", "p_value"]
 
     out = (
         GT(table)
@@ -656,14 +654,14 @@ def anova_table(model, decimals=2):
     return table
 
 
-def compare_anova_table(result, *models, decimals=2, note=None):
+def compare_anova_table(result, *models, decimals=3, note=None):
     """
     Create a table comparing models, as returned by ``compare()``.
 
     Args:
-        result (DataFrame): model-comparison table from R's ``anova()`` with ``AIC``, ``BIC`` and ``logLik`` columns; its last column must be the p-value
+        result (DataFrame): model-comparison table from ``broom::tidy()`` of R's ``anova()``, with ``AIC``, ``BIC``, ``logLik`` and ``p_value`` columns
         *models (pymer4 model): the compared models, in order; used to label each row
-        decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 2.
+        decimals (int, optional): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 3.
         note (str | None, optional): a line to add below the model formulas, e.g. which fits were compared. Defaults to None.
 
     Returns:
@@ -681,21 +679,16 @@ def compare_anova_table(result, *models, decimals=2, note=None):
         subtitle += text[0].upper() + text[1:] + "  \n"
 
     subtitle = md(subtitle)
-    # NOTE: we use the last column because depending on the test type the name changes
-    # PR(>F) or PR(>Chisq)
-    stars = np.array(list(map(_sig_stars, result[:, -1].to_numpy())))
     sig_codes = md("Signif. codes: *0 \\*\\*\\* 0.001 \\*\\* 0.01 \\* 0.05 . 0.1*")
-    ids = np.array(range(len(models))) + 1
-
-    pcol = result.columns[-1]
-    table = result.with_columns(
-        _format_p_values(pcol, decimals),
-        stars=stars,
-        ids=ids,
-    )
-    # Counts: lme4's npar and the degrees of freedom R's anova() tables give
-    # ("Res_Df" for lm, "Resid_ Df" for glm, "Df" for both and for lme4)
-    count_columns = [c for c in table.columns if c == "npar" or c.endswith("Df")]
+    table = result.with_columns(ids=np.array(range(len(models))) + 1)
+    # R reports no p-values for some tests, e.g. test=False or test="Cp"
+    has_p_values = "p_value" in result.columns
+    if has_p_values:
+        stars = np.array(list(map(_sig_stars, result["p_value"].to_numpy())))
+        table = table.with_columns(_format_p_values("p_value", decimals), stars=stars)
+    labels = _anova_print_labels(table.columns)
+    # Counts: lme4's npar and the degrees of freedom
+    count_columns = [c for c in table.columns if c in ("npar", "df", "df_residual")]
 
     return (
         GT(table)
@@ -723,7 +716,38 @@ def compare_anova_table(result, *models, decimals=2, note=None):
         .sub_missing(missing_text="")
         .cols_move_to_start(columns="ids")
         .tab_stub(rowname_col="ids")
-        .cols_label(stars="", ids="")
-        .tab_source_note(source_note=sig_codes)
+        .cols_label(ids="", **labels)
+        .tab_source_note(source_note=sig_codes if has_p_values else "")
         .tab_options(source_notes_font_size="small")
     )
+
+
+def _anova_print_labels(columns):
+    """Headers R prints for a model-comparison ``anova()`` table, by broom column name.
+
+    Args:
+        columns (list[str]): the table's columns, named by ``broom::tidy()``
+
+    Returns:
+        dict: the header for each column R names differently when printing
+    """
+    is_mixed = "npar" in columns
+    if is_mixed:
+        p_label = "Pr(>Chisq)"
+    elif "statistic" in columns:
+        p_label = "Pr(>F)"
+    else:
+        p_label = "Pr(>Chi)"
+    labels = {
+        "df_residual": "Resid. Df" if "residual_deviance" in columns else "Res.Df",
+        "rss": "RSS",
+        "residual_deviance": "Resid. Dev",
+        "df": "Df",
+        "sumsq": "Sum of Sq",
+        "deviance": "Deviance",
+        "minus2logL": "-2*log(L)",
+        "statistic": "Chisq" if is_mixed else "F",
+        "p_value": p_label,
+        "stars": "",
+    }
+    return {column: label for column, label in labels.items() if column in columns}

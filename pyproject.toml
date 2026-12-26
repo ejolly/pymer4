@@ -81,7 +81,6 @@ polars = ">=1.44.2,<3"
 joblib = ">=1.5.0,<2"
 pandas = ">=2.2.3,<4"
 scikit-learn = ">=1.6.1,<2"
-formulae = ">=0.5.4,<0.10"
 r-boot = ">=1.3_32,<2"
 r-marginaleffects = ">=1.0.0,<2"
 # seaborn-base and matplotlib-base skip seaborn's statsmodels and scipy

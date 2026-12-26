@@ -31,7 +31,7 @@ _GRID_ARGUMENTS = (
 )
 
 
-def _split_at(model, at):
+def _split_at(r_model, at):
     """Split ``at`` into values ``ref_grid()`` can take and levels of factors made in the formula, e.g. ``cyl`` in ``factor(cyl)``.
 
     For those factors ``ref_grid(at=)`` reorders and rounds the levels, after which ``emtrends()`` returns wrong slopes and ``emmeans()`` can lose or mislabel levels.
@@ -41,9 +41,9 @@ def _split_at(model, at):
     """
     if at is None or at is ro.NULL or len(at) == 0:
         return {}, {}
-    frame = lib_stats.model_frame(model)
+    frame = lib_stats.model_frame(r_model)
     # Plain columns need no parsing, and names with spaces would not parse
-    columns_in_formula = set(lib_base.all_vars(lib_stats.formula(model)))
+    columns_in_formula = set(lib_base.all_vars(lib_stats.formula(r_model)))
     made_in_formula = set()
     for variable, values in zip(frame.names, frame):
         if variable in columns_in_formula:
@@ -116,46 +116,63 @@ def _keep_levels(grid, levels):
 
 @ensure_py_output
 @ensure_r_input
-def joint_tests(model, **kwargs):
+def joint_tests(r_model, **kwargs):
     """Compute ANOVA-style F-tests using `emmeans::joint_tests <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/joint_tests>`_
 
     Args:
-        model (R model): `lm`, `glm`, `lmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer` model
         **kwargs: passed to ``emmeans::joint_tests()``
 
     Returns:
         DataFrame: F-statistics table of main effects/interactions
     """
-    return as_tibble(lib_emmeans.joint_tests(model, **kwargs))
+    return as_tibble(lib_emmeans.joint_tests(r_model, **kwargs))
+
+
+def _check_interaction_has_contrasts(contrasts, interaction):
+    """Raise if ``interaction`` is asked for without ``contrasts``; R's emmeans() and emtrends() ignore it without an error"""
+    # @ensure_r_input has turned a None into R's NULL
+    no_contrasts = contrasts is None or contrasts is ro.NULL
+    no_interaction = (
+        interaction is None or interaction is ro.NULL or interaction is False
+    )
+    if no_contrasts and not no_interaction:
+        raise ValueError(
+            'interaction compares contrasts, so it needs contrasts, e.g. contrasts="pairwise"'
+        )
 
 
 @ensure_py_output
 @ensure_r_input
-def emmeans(model, specs, contrasts: str | dict | None = None, **kwargs):
+def emmeans(r_model, specs, contrasts: str | dict | None = None, **kwargs):
     """This function combines functionality from `emmeans::emmeans <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emmeans>`_  and `emmeans::contrast <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/contrast>`_, by first generating a grid and then optionally computing contrasts over it if ``contrasts`` is not None.
 
     Args:
-        model (R model): `lm`, `glm`, `lmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer` model
         specs (str): name of predictor
         contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `specs`. Defaults to None.
         **kwargs: passed to ``emmeans::emmeans()`` and ``emmeans::contrast()``, e.g. ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) how to compare each contrast across the levels of ``by``, all combinations of them when ``by`` lists several predictors, as ``contrast(contrasts, interaction, by = "contrast")`` in R
 
     Returns:
         DataFrame: Table of marginal effects and/or means
-    """
 
-    at, levels = _split_at(model, kwargs.get("at"))
+    Raises:
+        ValueError: if ``interaction`` is given without ``contrasts``
+    """
+    _check_interaction_has_contrasts(contrasts, kwargs.get("interaction"))
+
+    at, levels = _split_at(r_model, kwargs.get("at"))
     if levels:
         kwargs["at"] = ro.ListVector(at)
         by = kwargs.pop("by", ro.NULL)
         if "nuisance" in kwargs and "weights" in kwargs:
             # As emmeans() does: nuisance factors are averaged with the same weights
             kwargs.setdefault("wt.nuis", kwargs["weights"])
-        grid = _keep_levels(lib_emmeans.ref_grid(model, **kwargs), levels)
+        grid = _keep_levels(lib_emmeans.ref_grid(r_model, **kwargs), levels)
         kwargs = _without_grid_arguments(kwargs)
         emm_grid = lib_emmeans.emmeans(grid, specs, by=by, **kwargs)
     else:
-        emm_grid = lib_emmeans.emmeans(model, spec=specs, **kwargs)
+        emm_grid = lib_emmeans.emmeans(r_model, spec=specs, **kwargs)
 
     if contrasts is None:
         return as_tibble(emm_grid)
@@ -178,24 +195,28 @@ def emmeans(model, specs, contrasts: str | dict | None = None, **kwargs):
 
 @ensure_py_output
 @ensure_r_input
-def emtrends(model, contrasts: str | dict | None = None, **kwargs):
+def emtrends(r_model, contrasts: str | dict | None = None, **kwargs):
     """This function combines functionality from `emmeans::emtrends <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/emtrends>`_ and `emmeans::contrast <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/contrast>`_, by first generating a grid and then optionally computing contrasts over it if ``contrasts`` is not None.
 
     Args:
-        model (R model): `lm`, `glm`, `lmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer` model
         contrasts (str | 'pairwise' | 'poly' | dict | None, optional): how to specify comparison within `specs`. Defaults to None.
         **kwargs: passed to ``emmeans::emtrends()`` and ``emmeans::contrast()``, e.g. ``var`` (str) the predictor whose slopes are estimated, ``specs`` (str) predictor to compute slopes at each level of, ``by`` (str/list) additional predictors to subset by, or ``interaction`` (str | dict) how to compare each contrast across the levels of ``by``, all combinations of them when ``by`` lists several predictors, as ``contrast(contrasts, interaction, by = "contrast")`` in R
 
     Returns:
         DataFrame: Table of marginal effects and/or means
-    """
 
-    at, levels = _split_at(model, kwargs.get("at"))
+    Raises:
+        ValueError: if ``interaction`` is given without ``contrasts``
+    """
+    _check_interaction_has_contrasts(contrasts, kwargs.get("interaction"))
+
+    at, levels = _split_at(r_model, kwargs.get("at"))
     if levels:
         kwargs["at"] = ro.ListVector(at)
         specs, by = kwargs.pop("specs"), kwargs.pop("by", ro.NULL)
         # Without specs, emtrends() gives the slope at every point of the grid
-        grid = _keep_levels(lib_emmeans.emtrends(model, **kwargs), levels)
+        grid = _keep_levels(lib_emmeans.emtrends(r_model, **kwargs), levels)
         kwargs = _without_grid_arguments(kwargs)
         del kwargs["var"]
         if "degree" in grid.slots["levels"].names:
@@ -203,7 +224,7 @@ def emtrends(model, contrasts: str | dict | None = None, **kwargs):
             by = lib_base.c(by, "degree")
         emm_grid = lib_emmeans.emmeans(grid, specs, by=by, **kwargs)
     else:
-        emm_grid = lib_emmeans.emtrends(model, **kwargs)
+        emm_grid = lib_emmeans.emtrends(r_model, **kwargs)
 
     if contrasts is None:
         return as_tibble(emm_grid)
@@ -226,21 +247,21 @@ def emtrends(model, contrasts: str | dict | None = None, **kwargs):
 
 @ensure_py_output
 @ensure_r_input
-def ref_grid(model, *args, **kwargs):
+def ref_grid(r_model, *args, **kwargs):
     """Create a reference grid of model predictions. Uses `emmeans::ref_grid <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/ref_grid>`_ and `emmeans::summary_emmGrid <https://www.rdocumentation.org/packages/emmeans/versions/1.3.5.1/topics/summary_emmGrid>`_.
 
     Args:
-        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         *args: passed to ``emmeans::ref_grid()``
         **kwargs: passed to ``emmeans::ref_grid()``, e.g. ``at`` (dict) predictor values to predict at
 
     Returns:
         DataFrame: predictions at each combination of predictor values in the grid
     """
-    at, levels = _split_at(model, kwargs.get("at"))
+    at, levels = _split_at(r_model, kwargs.get("at"))
     if levels:
         kwargs["at"] = ro.ListVector(at)
-    ref = lib_emmeans.ref_grid(model, *args, **kwargs)
+    ref = lib_emmeans.ref_grid(r_model, *args, **kwargs)
     if levels:
         ref = _keep_levels(ref, levels)
     grid_summary = lib_emmeans.summary_emmGrid(ref)
@@ -248,32 +269,32 @@ def ref_grid(model, *args, **kwargs):
 
 
 @ensure_r_input
-def has_transformation(model):
+def has_transformation(r_model):
     """Whether a model's predictions can be converted to the units of ``y``: it has a link function, such as logit, or a transformed outcome in its formula, such as ``log(y)``. The answer comes from the grid that `emmeans::ref_grid() <https://rvlenth.github.io/emmeans/reference/ref_grid.html>`_ makes, which is what ``type="response"`` converts.
 
     Args:
-        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
         bool: True if there is something to convert
     """
     # Only the scale is read, so skip R's slow degrees of freedom for mixed models
-    grid = lib_emmeans.ref_grid(model, **{"lmer.df": "asymptotic"})
+    grid = lib_emmeans.ref_grid(r_model, **{"lmer.df": "asymptotic"})
     return "tran" in grid.slots["misc"].names
 
 
 @ensure_r_input
-def grid_levels(model):
+def grid_levels(r_model):
     """The values each predictor takes in the grid `emmeans::ref_grid() <https://rvlenth.github.io/emmeans/reference/ref_grid.html>`_ makes: every level of a factor, and the mean of a continuous predictor (or both of its values, if it has only two). Predictors are named as in the data, e.g. ``cyl`` for ``factor(cyl)``.
 
     Args:
-        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
         dict: predictor names and their lists of values
     """
     # Only the values are read, so skip R's slow degrees of freedom for mixed models
-    grid = lib_emmeans.ref_grid(model, **{"lmer.df": "asymptotic"})
+    grid = lib_emmeans.ref_grid(r_model, **{"lmer.df": "asymptotic"})
     levels = grid.slots["levels"]
     return {name: list(values) for name, values in zip(levels.names, levels)}
 

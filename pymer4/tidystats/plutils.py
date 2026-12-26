@@ -3,6 +3,9 @@ import polars as pl
 import numpy as np
 from string import ascii_uppercase
 from itertools import product
+from .bridge import R2polars, importr, polars2R
+
+lib_base = importr("base")
 
 __all__ = [
     "expand_grid",
@@ -52,6 +55,22 @@ def join_on_common_cols(df1, df2):
     return result_df
 
 
+def _r_factor(df, column):
+    """A column as R's `base::factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_ makes it, as a polars Enum.
+
+    R chooses the levels and their labels, e.g. ``"2"`` for the float 2.0 and ``"TRUE"`` for True.
+    """
+    set_column = getattr(lib_base, "[[<-")
+    values = df[column]
+    if values.dtype == pl.Categorical:
+        # A Categorical has no level order of its own, so R sorts its values as text
+        values = values.cast(pl.String)
+    r_data = polars2R(values.to_frame())
+    r_data = set_column(r_data, column, value=lib_base.factor(r_data.rx2(column)))
+    # R2polars() changes dots in column names, so the column keeps its own name
+    return R2polars(r_data).to_series(0).alias(column)
+
+
 def make_factors(
     df, factors_and_levels: str | dict | list, return_factor_dict: bool = False
 ):
@@ -59,7 +78,7 @@ def make_factors(
 
     Args:
         df (DataFrame): The DataFrame to convert
-        factors_and_levels (str | dict | list): The column(s) to convert to factors and their levels
+        factors_and_levels (str | dict | list): The column(s) to convert to factors, or a dict of each column and its levels. Columns given without levels get the levels R's `base::factor() <https://www.rdocumentation.org/packages/base/versions/3.6.2/topics/factor>`_ gives them: numbers in numeric order, text in R's locale order
         return_factor_dict (bool, optional): Whether to return the factor dictionary. Defaults to False.
 
     Returns:
@@ -70,15 +89,16 @@ def make_factors(
         factors_and_levels = [factors_and_levels]
 
     if isinstance(factors_and_levels, list):
+        factors = [_r_factor(df, factor) for factor in factors_and_levels]
         factors_and_levels = {
-            factor: df[factor].drop_nulls().unique().cast(String).sort().to_list()
-            for factor in factors_and_levels
+            factor.name: factor.dtype.categories.to_list() for factor in factors
         }
-
-    compound_expression = []
-    for factor, levels in factors_and_levels.items():
-        expression = col(factor).cast(String).cast(Enum(levels))
-        compound_expression.append(expression)
+        compound_expression = factors
+    else:
+        compound_expression = [
+            col(factor).cast(String).cast(Enum(levels))
+            for factor, levels in factors_and_levels.items()
+        ]
     if return_factor_dict:
         return df.with_columns(*compound_expression), factors_and_levels
     else:

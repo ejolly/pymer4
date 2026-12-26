@@ -41,6 +41,7 @@ class glm(lm):
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
+        conf_level=0.95,
         seed=None,
         verbose=True,
     ):
@@ -54,6 +55,7 @@ class glm(lm):
             parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
+            conf_level (float, optional): confidence level of the intervals, Wald, profile and bootstrap alike. Defaults to 0.95
             seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
             verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True
 
@@ -68,6 +70,7 @@ class glm(lm):
             parallel=parallel,
             ncpus=ncpus,
             conf_type=conf_type,
+            conf_level=conf_level,
             seed=seed,
             verbose=verbose,
         )
@@ -77,12 +80,15 @@ class glm(lm):
 
     @requires_fit
     def summary(self, pretty=True, decimals=3, exponentiate=False):
-        """Print a nicely formatted summary table that contains ``.result_fit``
+        """A formatted summary table of ``.result_fit`` and the model's fit statistics, made with the ``great_tables`` package
 
         Args:
             pretty (bool): return a ``great_tables`` table; otherwise print R's summary. Defaults to True
-            decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` places. Defaults to 3
+            decimals (int): number of decimal places to round to; p-values are rounded to ``decimals + 1`` significant figures. Defaults to 3
             exponentiate (bool): show fixed effects exponentiated by `broom::tidy(exponentiate = TRUE) <https://broom.tidymodels.org/reference/tidy.glm.html>`_, e.g. odds ratios for logistic models, without the SE column, which R leaves on the link scale. A bootstrap fit's bootstrap intervals are exponentiated too. Requires ``pretty=True``. Defaults to False. For a polars table of exponentiated estimates to compute with, use ``tidystats.fixed_effects(model, exponentiate=True)``
+
+        Returns:
+            GT | None: summary table if ``pretty=True``
 
         Raises:
             ValueError: if ``exponentiate=True`` and ``pretty=False``, because R's ``summary()`` printout has no exponentiated form
@@ -110,15 +116,18 @@ class glm(lm):
         """
         return self._plot_fit_exponentiable(exponentiate, **kwargs)
 
-    def predict(self, data: DataFrame, type_predict="response", **kwargs):
-        """Make predictions from the model accounting for the link function.
+    def predict(self, data: DataFrame, type="response", **kwargs):
+        """Make predictions from the model with R's `stats::predict.glm() <https://www.rdocumentation.org/packages/stats/topics/predict.glm>`_.
 
         Args:
             data (DataFrame): Data to make predictions on
-            type_predict (str, optional): Type of prediction to compute ("response" or "link"). Defaults to "response"
-            **kwargs: Additional keyword arguments passed to predict function
+            type (str, optional): scale of the predictions: "response", e.g. probabilities, or "link", e.g. log-odds. Defaults to "response"
+            **kwargs: passed to ``predict.glm()``, e.g. ``se_fit=True``
 
         Returns:
-            ndarray: Predicted values
+            ndarray | DataFrame: predicted values; with ``se_fit=True``, a table of R's ``as.data.frame()`` of the result, with columns ``fit``, ``se_fit`` and ``residual_scale``
         """
-        return super().predict(data, type=type_predict, **kwargs)
+        if "type_predict" in kwargs:
+            # R would ignore it without an error and predict on the response scale
+            raise TypeError("predict() takes type, not type_predict")
+        return super().predict(data, type=type, **kwargs)

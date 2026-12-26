@@ -1,457 +1,234 @@
 import numpy as np
-from sklearn.base import BaseEstimator, RegressorMixin
-from sklearn.utils.validation import check_is_fitted
+import pandas as pd
 import polars as pl
-from formulae import model_description
-from ..tidystats.lmerTest import fixef
+from sklearn.base import BaseEstimator, RegressorMixin
+from sklearn.utils.validation import check_array, check_is_fitted
+from ..tidystats.lmerTest import findbars, formula_variables
 from ..tidystats.multimodel import coef
-from ..tidystats.plutils import make_factors
-from .lm import lm as lm_
-from .glm import glm as glm_
-from .lmer import lmer as lmer_
-from .glmer import glmer as glmer_
+from .lm import lm
+from .glm import glm
+from .lmer import lmer
+from .glmer import glmer
+
+MODEL_CLASSES = {"lm": lm, "glm": glm, "lmer": lmer, "glmer": glmer}
 
 
 class skmer(RegressorMixin, BaseEstimator):
-    """Scikit-learn compatible wrapper for pymer4 models.
+    """Scikit-learn estimator for pymer4 models, for use in pipelines, cross-validation and grid searches.
 
-    This class provides a scikit-learn compatible interface to pymer4's
-    statistical models, allowing them to be used in scikit-learn pipelines,
-    cross-validation, and other workflows.
+    ``.fit()`` builds a polars DataFrame from ``X`` and ``y`` and fits ``model_class`` to it with
+    the formula as written, so R evaluates every call in the formula (``center(x)``,
+    ``factor(g)``, ``offset(o)``, ...).
 
-    ``X`` needs one column for each fixed-effect term, in the order of the formula, and
-    the column gets the term's name. Predictors must therefore be plain column names:
-    ``center(x)`` or ``offset(o)`` fails with R's "object not found" error, so transform
-    the columns of ``X`` before calling ``.fit()``. ``offset=`` raises a ``ValueError``
-    too, so models with an offset are not supported. String columns work as factors.
-    Interactions work as ``a * b``, with three columns in ``X``: ``a``, ``b`` and
-    ``a:b`` (its values are ignored). For mixed models, the last column of ``X`` is the
-    group.
+    **Columns of X.** ``X`` holds the variables of the formula's right-hand side, as
+    `all.vars() <https://www.rdocumentation.org/packages/base/topics/allnames>`_ lists them:
+    each variable once, in the order it first appears in the formula, grouping variables
+    included. For ``"y ~ x * z + (x | g)"`` they are ``x``, ``z`` and ``g``, and for
+    ``"y ~ center(x) + (1 | a/b)"`` they are ``x``, ``a`` and ``b``. A polars or pandas
+    DataFrame is matched by column name and may have other columns; a numpy array or list
+    is matched by position and needs exactly these columns. ``y`` is the response: the
+    variable of the formula's left-hand side, so ``log(y) ~ x`` takes raw ``y``. Every name
+    ``all.vars()`` finds must be a column, so calls that name other R objects, such as
+    ``C(g, contr.sum)``, do not work. String columns are factors, with R's default levels and
+    coding. A numpy array holds one type, so an array that mixes numbers and strings must have
+    ``dtype=object``; ``.to_numpy()`` of a DataFrame gives one.
+
+    **Mixed models.** ``.predict()`` uses the random effects when ``X`` has every column used in
+    ``.fit()``. Without the variables that appear only in random-effect terms (the grouping
+    columns, and slopes that are not also fixed effects) it predicts from the fixed effects
+    alone. With several grouping factors, either all of them are given or none. Groups not seen
+    during ``.fit()`` get fixed-effects-only predictions.
 
     Args:
-        formula (str): R-style formula string (e.g., "y ~ x1 + x2")
-        model_class (str, optional): pymer4 model class to use: "lm", "glm", "lmer", or "glmer". Defaults to "auto", which picks one based on whether the formula has random effects and whether ``family`` is set
-        family (str, optional): Distribution family for GLM models. Defaults to None
-        link (str, optional): Link function for GLM models; None uses the family's default. Defaults to None
+        formula (str): R model formula, e.g. ``"y ~ x1 + x2"`` or ``"y ~ x + (x | g)"``
+        model_class (str, optional): ``"lm"``, ``"glm"``, ``"lmer"``, ``"glmer"`` or ``"auto"``. ``"auto"`` picks a mixed model (``lmer``, ``glmer``) when the formula has random-effect terms, found with `reformulas::findbars() <https://www.rdocumentation.org/packages/reformulas/topics/findbars>`_, and a generalized model (``glm``, ``glmer``) when ``family`` is given. The class is picked by each ``.fit()``, so ``set_params()`` and grid searches can change it. A named class must agree with the formula and ``family``: ``.fit()`` raises a ``ValueError`` for ``lm`` or ``glm`` with random-effect terms, ``lmer`` or ``glmer`` without them, and ``lm`` or ``lmer`` with a ``family`` or ``link``. Defaults to "auto"
+        family (str, optional): distribution family for ``glm`` and ``glmer``, e.g. ``"binomial"``. Defaults to None
+        link (str, optional): link function for ``glm`` and ``glmer``; None uses the family's default. Defaults to None
+        verbose (bool, optional): whether ``.fit()`` prints R's messages and warnings from fitting, e.g. convergence warnings. Defaults to True
 
     Attributes:
-        model_: The fitted pymer4 model (``lm``, ``glm``, ``lmer`` or ``glmer``), for its tables and methods
-        coef_ (ndarray): Coefficients: R's ``coef()`` for ``lm`` and ``glm``, the fixed effects (``lme4::fixef()``) for mixed models
-        coef_rfx_ (DataFrame): Each group's coefficients, R's ``coef()``; mixed models only
-        feature_names_ (list): Names of the columns of ``X`` seen during ``.fit()``
+        model_: the fitted pymer4 model (``lm``, ``glm``, ``lmer`` or ``glmer``), with all its tables and methods, e.g. ``model_.summary()``
+        intercept_ (float): the intercept, R's ``(Intercept)`` coefficient; 0.0 for a formula without one
+        coef_ (ndarray): the other coefficients, one per column of the design matrix: R's ``coef()`` for ``lm`` and ``glm``, the fixed effects (``lme4::fixef()``) for mixed models
+        feature_names_ (list): R's name for each coefficient in ``coef_``, e.g. ``speciesGentoo``
+        n_features_in_ (int): number of columns of the design matrix, not counting the intercept; a factor with three levels gives two
+        coef_varying_ (DataFrame): each group's coefficients, intercept included, R's ``coef()``; mixed models only
+        coef_rfx_ (DataFrame): alias of ``coef_varying_``
 
+    Examples:
+        >>> model = skmer("Reaction ~ Days + (Days | Subject)")
+        >>> model.fit(sleep.select("Days", "Subject"), sleep["Reaction"])
+        >>> model.predict(sleep.select("Days"))  # fixed effects only
     """
 
-    def __init__(self, formula, model_class="auto", family=None, link=None):
+    def __init__(
+        self, formula, model_class="auto", family=None, link=None, verbose=True
+    ):
         self.formula = formula
+        self.model_class = model_class
         self.family = family
         self.link = link
-
-        # Parse formula to detect model type
-        model_terms = model_description(formula)
-        has_random_effects = len(model_terms.group_terms) > 0
-
-        supported_models = {"lm": lm_, "glm": glm_, "lmer": lmer_, "glmer": glmer_}
-
-        # Auto-detect model class based on formula and family
-        if model_class == "auto":
-            if has_random_effects:
-                model_class = "glmer" if family is not None else "lmer"
-            else:
-                model_class = "glm" if family is not None else "lm"
-
-        self.model_class = supported_models[model_class]
-        self._model_class_str = model_class
-
-    def _make_dataframe(self, X, y, group=None):
-        """Convert sklearn-style arrays to polars DataFrame for pymer4 models.
-
-        Args:
-            X (array-like): Feature matrix of shape (n_samples, n_features)
-            y (array-like): Target values of shape (n_samples,)
-            group (array-like, optional): Group labels for mixed-effects models
-
-        Returns:
-            DataFrame: Polars DataFrame with named columns matching the formula
-        """
-        # Convert to numpy arrays if needed
-        X = np.asarray(X)
-        y = np.asarray(y)
-
-        # Extract variable names from formula
-        # Get all unique variable names from fixed and random effects
-        all_vars = set()
-        for term in self.term_ffx_:
-            # Skip intercept terms
-            if hasattr(term, "components"):
-                # Extract variable names from components
-                for comp in term.components:
-                    if hasattr(comp, "name"):
-                        all_vars.add(comp.name)
-            elif hasattr(term, "name") and term.name not in ["1", "Intercept"]:
-                all_vars.add(term.name)
-
-        for group_term in self.term_rfx_:
-            # Handle the expression part (can be a single term or iterable)
-            expr = group_term.expr
-            if hasattr(expr, "__iter__") and not isinstance(expr, str):
-                # Multiple terms
-                for term in expr:
-                    if hasattr(term, "components"):
-                        # Extract variable names from components
-                        for comp in term.components:
-                            if hasattr(comp, "name"):
-                                all_vars.add(comp.name)
-                    elif hasattr(term, "name") and term.name not in ["1", "Intercept"]:
-                        all_vars.add(term.name)
-            else:
-                # Single term
-                if hasattr(expr, "components"):
-                    # Extract variable names from components
-                    for comp in expr.components:
-                        if hasattr(comp, "name"):
-                            all_vars.add(comp.name)
-                elif hasattr(expr, "name") and expr.name not in ["1", "Intercept"]:
-                    all_vars.add(expr.name)
-
-            # Extract the group factor name
-            if hasattr(group_term.factor, "components"):
-                for comp in group_term.factor.components:
-                    if hasattr(comp, "name"):
-                        all_vars.add(comp.name)
-
-        # Remove response variable and intercept
-        all_vars.discard(self.term_response_.term.name)
-        all_vars.discard("1")
-
-        # Remove group variables from predictor list if groups will be passed separately
-        group_vars = set()
-        if self.term_rfx_:
-            for group_term in self.term_rfx_:
-                if hasattr(group_term.factor, "components"):
-                    for comp in group_term.factor.components:
-                        if hasattr(comp, "name"):
-                            group_vars.add(comp.name)
-
-        # Use the feature names from the formula (which preserves order)
-        # If not set yet (shouldn't happen), fall back to sorted list
-        if hasattr(self, "feature_names_"):
-            predictor_vars = self.feature_names_
-        else:
-            # Predictor variables are all variables minus group variables
-            predictor_vars = sorted(list(all_vars - group_vars))
-
-        # Validate that we have the right number of columns
-        if X.shape[1] != len(predictor_vars):
-            raise ValueError(
-                f"X has {X.shape[1]} columns but formula expects {len(predictor_vars)} features: {predictor_vars}"
-            )
-
-        # Build the dataframe dictionary
-        data_dict = {self.term_response_.term.name: y}
-        for i, var_name in enumerate(predictor_vars):
-            col_data = X[:, i]
-            # Convert to appropriate type if needed
-            if col_data.dtype == np.object_:
-                # Try to infer the actual type
-                try:
-                    # Check if all values are strings
-                    if all(isinstance(x, str) or x is None for x in col_data):
-                        data_dict[var_name] = col_data.astype(str)
-                    else:
-                        # Try numeric conversion
-                        data_dict[var_name] = col_data.astype(float)
-                except (ValueError, TypeError):
-                    # Fall back to object
-                    data_dict[var_name] = col_data
-            else:
-                data_dict[var_name] = col_data
-
-        # Add group column if provided for mixed models
-        if group is not None and self.term_rfx_:
-            group = np.asarray(group)
-            # Get the group factor name from the random effects
-            group_factor = self.term_rfx_[0].factor
-            if hasattr(group_factor, "components") and group_factor.components:
-                group_name = group_factor.components[0].name
-            elif hasattr(group_factor, "name"):
-                group_name = group_factor.name
-            else:
-                group_name = "group"
-            data_dict[group_name] = group
-
-        # Create polars DataFrame
-        df = pl.DataFrame(data_dict)
-
-        # Detect and convert string columns to categorical (Enum) types
-        # This is necessary for R to recognize them as factors
-        string_cols = []
-        for col_name in df.columns:
-            # Check for string columns (but not the response variable)
-            if (
-                col_name != self.term_response_.term.name
-                and df[col_name].dtype == pl.Utf8
-            ):
-                string_cols.append(col_name)
-
-        if string_cols:
-            df = make_factors(df, string_cols)
-            # Store factor information for prediction
-            # Make a copy to avoid any reference issues
-            self._factor_cols = string_cols.copy()
-            self._factor_levels = {}
-            for col_name in self._factor_cols:
-                # Get the enum categories for each factor column
-                if col_name in df.columns and hasattr(df[col_name].dtype, "categories"):
-                    categories = df[col_name].dtype.categories
-                    # Convert Series to list if needed
-                    if isinstance(categories, pl.Series):
-                        categories = categories.to_list()
-                    self._factor_levels[col_name] = categories
-        else:
-            self._factor_cols = []
-            self._factor_levels = {}
-
-        return df
+        self.verbose = verbose
 
     def fit(self, X, y, **kwargs):
-        """Fit the model to training data.
-
-        For mixed-effects models (lmer/glmer), the group variable should be passed
-        as the last column of X.
+        """Fit the model to ``X`` and ``y``.
 
         Args:
-            X (array-like): Feature matrix of shape (n_samples, n_features)
-                For mixed models, last column should contain group labels
-            y (array-like): Target values of shape (n_samples,)
-            **kwargs: passed to the pymer4 model constructor (e.g. ``weights`` or ``REML``)
+            X (array-like): polars or pandas DataFrame, numpy array or list; see the class docstring for its columns
+            y (array-like): values of the response, one per row of ``X``
+            **kwargs: passed to the pymer4 model's constructor, e.g. ``weights`` or ``REML``
 
         Returns:
-            self: Returns the instance itself
+            self: the fitted estimator
 
         Raises:
-            ValueError: if X and y differ in length or X has the wrong number of columns
+            ValueError: if ``model_class`` is not a model class, does not match the formula's random effects, or is ``lm`` or ``lmer`` with a ``family`` or ``link``; if the formula's left-hand side has more than one variable; or if ``y`` is None, ``X`` lacks columns or its rows do not match ``y``
         """
-        self.model_terms_ = model_description(self.formula)
-        self.term_response_ = self.model_terms_.response
-        self.term_ffx_ = self.model_terms_.common_terms
-        self.term_rfx_ = self.model_terms_.group_terms
+        if y is None:
+            raise ValueError("skmer requires y to be passed, but the target y is None")
+        model_class = self._resolve_model_class()
+        variables = formula_variables(self.formula)
+        response = variables["response"]
+        if len(response) != 1:
+            raise ValueError(
+                f"skmer needs a response that is one variable, but the left-hand side of {self.formula!r} has {response}"
+            )
+        self._x_columns = variables["predictors"]
+        self._fixed_x_columns = variables["fixed"]
+        if "." in self._x_columns:
+            raise ValueError(
+                f"skmer does not support '.' in a formula; name the predictors in {self.formula!r}"
+            )
 
-        # Extract feature names in the order they appear in the formula
-        # This is important to match the order of columns in X
-        feature_names = []
-        for term in self.term_ffx_:
-            if hasattr(term, "name") and term.name not in ["Intercept", "1"]:
-                feature_names.append(term.name)
-            elif hasattr(term, "components"):
-                # For complex terms, add each component
-                for comp in term.components:
-                    if hasattr(comp, "name") and comp.name not in feature_names:
-                        feature_names.append(comp.name)
+        data = _make_frame(X, self._x_columns)
+        y = np.ravel(np.asarray(y))
+        if len(y) != data.height:
+            raise ValueError(f"X has {data.height} rows but y has {len(y)} values")
+        data = data.with_columns(pl.Series(response[0], y))
 
-        self.feature_names_ = feature_names
-        self.n_features_in_ = len(self.feature_names_)
-
-        # Validate inputs
-        if X.shape[0] != y.shape[0]:
-            raise ValueError("X and y must have the same number of samples")
-
-        # Handle embedded groups for mixed models
-        # If we have random effects, last column must be the group
-        group = None
-        if self.term_rfx_:
-            if X.shape[1] != self.n_features_in_ + 1:
-                raise ValueError(
-                    f"For mixed-effects models, X must have {self.n_features_in_ + 1} columns "
-                    f"({self.n_features_in_} features + 1 group column), but got {X.shape[1]} columns"
-                )
-            # Extract group from last column
-            group = X[:, -1]
-            X = X[:, : self.n_features_in_]
-        else:
-            # For non-mixed models, X should have exactly n_features_in_ columns
-            if X.shape[1] != self.n_features_in_:
-                raise ValueError(
-                    f"X must have {self.n_features_in_} columns, but has {X.shape[1]}"
-                )
-
-        # Prep model init
-        df = self._make_dataframe(X, y, group)
-        model_kwargs = kwargs.copy()
-        if self.model_class in (glm_, glmer_):
+        if model_class in (glm, glmer):
             if self.family is not None:
-                model_kwargs["family"] = self.family
+                kwargs["family"] = self.family
             if self.link is not None:
-                model_kwargs["link"] = self.link
+                kwargs["link"] = self.link
+        self.model_ = model_class(self.formula, data=data, **kwargs)
+        self.model_.fit(verbose=self.verbose)
 
-        # Create and init model
-        self.model_ = self.model_class(self.formula, data=df, **model_kwargs)
-        # Fit only the R model, without the tables .fit() adds, and mark it fitted
-        # because .predict() requires that
-        self.model_._initialize()
-        self.model_.fitted = True
-
-        # Store coefs
-        if isinstance(self.model_, (lm_, glm_)):
-            self.coef_ = coef(self.model_.r_model)
-        elif isinstance(self.model_, (lmer_, glmer_)):
-            self.coef_ = fixef(self.model_.r_model)
-            self.coef_rfx_ = coef(self.model_.r_model)
-
+        # One row per column of the design matrix: R's coef(), or lme4::fixef()
+        estimates = self.model_.result_fit.select("term", "estimate")
+        is_intercept = pl.col("term") == "(Intercept)"
+        intercept = estimates.filter(is_intercept)["estimate"]
+        self.intercept_ = intercept[0] if len(intercept) else 0.0
+        self.coef_ = estimates.filter(~is_intercept)["estimate"].to_numpy()
+        self.feature_names_ = estimates.filter(~is_intercept)["term"].to_list()
+        self.n_features_in_ = len(self.coef_)
+        if model_class in (lmer, glmer):
+            self.coef_varying_ = coef(self.model_.r_model)
         return self
+
+    @property
+    def coef_rfx_(self):
+        """Alias of ``coef_varying_``"""
+        return self.coef_varying_
 
     def predict(self, X):
-        """Generate predictions from the fitted model.
+        """Predict the response for the rows of ``X``: ``model_.predict()``, on the response scale for ``glm`` and ``glmer``.
 
-        For mixed-effects models (lmer/glmer), the group variable should be passed
-        as the last column of X. If it is ommitted, predictions will be made using
-        only fixed-effects.
+        For mixed models, ``X`` without the columns used only in random-effect terms gives fixed-effects-only predictions; see the class docstring.
 
         Args:
-            X (array-like): Feature matrix of shape (n_samples, n_features)
-                For mixed models, last column should contain group labels
+            X (array-like): polars or pandas DataFrame, numpy array or list
 
         Returns:
-            ndarray: Predicted values of shape (n_samples,)
+            ndarray: one prediction per row of ``X``
 
         Raises:
-            ValueError: if X has the wrong number of columns
+            ValueError: if ``X`` lacks columns
         """
         check_is_fitted(self)
-        X = np.asarray(X)  # as in fit(): numpy arrays, polars or pandas DataFrames
+        if not isinstance(self.model_, (lmer, glmer)):
+            return self.model_.predict(_make_frame(X, self._x_columns))
 
-        # Handle embedded groups for mixed models
-        group = None
-        if self.term_rfx_:
-            # For mixed models, check if group column is provided
-            if X.shape[1] == self.n_features_in_ + 1:
-                # Extract group from last column
-                group = X[:, -1]
-                X = X[:, : self.n_features_in_]
-            elif X.shape[1] == self.n_features_in_:
-                pass
+        use_rfx = _has_columns(X, self._x_columns)
+        columns = self._x_columns if use_rfx else self._fixed_x_columns
+        data = _make_frame(X, columns)
+        if use_rfx:
+            # Rows of groups not seen during fit get fixed-effects-only predictions
+            return self.model_.predict(data, use_rfx=True, allow_new_levels=True)
+        return self.model_.predict(data, use_rfx=False)
+
+    def _resolve_model_class(self):
+        """The pymer4 model class for the current parameters; see ``model_class`` in the class docstring"""
+        mixed = findbars(self.formula)
+        name = self.model_class
+        if name == "auto":
+            generalized = self.family is not None
+            if mixed:
+                name = "glmer" if generalized else "lmer"
             else:
-                raise ValueError(
-                    f"X must have {self.n_features_in_} to make predictions using only fixed-effects or {self.n_features_in_ + 1} columns (with group column) to make predictions using random effects, but has {X.shape[1]}"
-                )
-        else:
-            # For non-mixed models, X should have exactly n_features_in_ columns
-            if X.shape[1] != self.n_features_in_:
-                raise ValueError(
-                    f"X must have {self.n_features_in_} columns, but has {X.shape[1]}"
-                )
+                name = "glm" if generalized else "lm"
+        if name not in MODEL_CLASSES:
+            raise ValueError(
+                f"model_class must be 'auto', 'lm', 'glm', 'lmer' or 'glmer', not {name!r}"
+            )
+        if name in ("lmer", "glmer") and not mixed:
+            raise ValueError(
+                f"model_class={name!r} needs random-effect terms, e.g. (1 | group), but {self.formula!r} has none"
+            )
+        if name in ("lm", "glm") and mixed:
+            raise ValueError(
+                f"model_class={name!r} cannot fit the random-effect terms in {self.formula!r}; use 'lmer', 'glmer' or 'auto'"
+            )
+        if name in ("lm", "lmer") and self.family is not None:
+            raise ValueError(
+                f"family is for 'glm' and 'glmer', but model_class is {name!r}"
+            )
+        if self.family is None and (self.link is not None or name == "glmer"):
+            needs_family = "link" if self.link is not None else "model_class='glmer'"
+            raise ValueError(f"{needs_family} needs a family, e.g. family='binomial'")
+        return MODEL_CLASSES[name]
 
-        # Create a dataframe with the same column names as used during fit
-        data_dict = {}
-        for i, var_name in enumerate(self.feature_names_):
-            col_data = X[:, i]
-            # Convert to appropriate type if needed (same logic as in fit)
-            if col_data.dtype == np.object_:
-                # Try to infer the actual type
-                try:
-                    # Check if all values are strings
-                    if all(isinstance(x, str) or x is None for x in col_data):
-                        data_dict[var_name] = col_data.astype(str)
-                    else:
-                        # Try numeric conversion
-                        data_dict[var_name] = col_data.astype(float)
-                except (ValueError, TypeError):
-                    # Fall back to object
-                    data_dict[var_name] = col_data
-            else:
-                data_dict[var_name] = col_data
 
-        # Add group column if it was used during fit and provided for prediction
-        group_name = None
-        if self.term_rfx_ is not None and group is not None:
-            group = np.asarray(group)
-            # Get the group factor name from the random effects
-            group_factor = self.term_rfx_[0].factor
-            if hasattr(group_factor, "components") and group_factor.components:
-                group_name = group_factor.components[0].name
-            elif hasattr(group_factor, "name"):
-                group_name = group_factor.name
-            else:
-                group_name = "group"
-            data_dict[group_name] = group
+def _has_columns(X, columns):
+    """Whether ``X`` has the given columns: by name for a DataFrame, by count otherwise"""
+    if isinstance(X, (pl.DataFrame, pd.DataFrame)):
+        return all(column in X.columns for column in columns)
+    return np.shape(X)[1] == len(columns)
 
-        # Create polars DataFrame for prediction
-        newdata = pl.DataFrame(data_dict)
 
-        # Apply factor conversions if needed
-        if hasattr(self, "_factor_cols") and self._factor_cols:
-            # Convert string columns to categorical with the same levels as training.
-            # The group column is left as strings so it can contain groups not seen
-            # during fit, which lme4 predicts using only fixed effects (see below)
-            for col_name in self._factor_cols:
-                if col_name == group_name:
-                    continue
-                if col_name in newdata.columns and col_name in self._factor_levels:
-                    # Use the stored factor levels from training
-                    levels = self._factor_levels[col_name]
-                    # Only convert if the column is actually a string type
-                    if newdata[col_name].dtype == pl.Utf8:
-                        newdata = newdata.with_columns(
-                            pl.col(col_name).cast(pl.Enum(levels))
-                        )
+def _make_frame(X, columns):
+    """Polars DataFrame of ``X`` with the given column names.
 
-        # Use the model's predict method
-        # For mixed models, use use_rfx parameter to control random effects
-        # based on shape of X
-        kwargs = {}
-        if isinstance(self.model_, (lmer_, glmer_)):
-            # Use random effects only when the group column is provided
-            kwargs["use_rfx"] = group is not None
-            if group is not None:
-                # Rows from groups not seen during fit get fixed-effects-only
-                # predictions; rows from seen groups keep their random effects
-                kwargs["allow_new_levels"] = True
-        predictions = self.model_.predict(newdata, **kwargs)
+    A DataFrame's columns are selected by name; an array or list must have exactly
+    ``len(columns)`` columns, named in order, and is checked with scikit-learn's
+    ``check_array()``. Object columns become floats if they
+    hold only numbers and keep their values otherwise, so text such as "4" stays text.
+    """
+    if isinstance(X, pd.DataFrame):
+        X = pl.from_pandas(X)
+    if isinstance(X, pl.DataFrame):
+        missing = [column for column in columns if column not in X.columns]
+        if missing:
+            raise ValueError(f"X has no columns {missing}; it needs {columns}")
+        # With no columns to select, e.g. for "y ~ 1", X is kept for its rows
+        return X.select(columns) if columns else X
 
-        # Extract numpy array from the result
-        if isinstance(predictions, pl.DataFrame):
-            # Get the prediction column (usually named 'fit' or similar)
-            pred_col = predictions.columns[0]
-            return predictions[pred_col].to_numpy()
-        else:
-            return np.asarray(predictions)
-
-    def get_params(self, **kwargs):
-        """Get parameters for this estimator.
-
-        Args:
-            **kwargs: ignored; accepted for scikit-learn compatibility (e.g. ``deep``)
-
-        Returns:
-            dict: the estimator's ``formula``, ``model_class``, ``family``, and ``link``
-        """
-        params = {
-            "formula": self.formula,
-            "model_class": self._model_class_str,
-            "family": self.family,
-            "link": self.link,
-        }
-        return params
-
-    def set_params(self, **params):
-        """Set the parameters of this estimator.
-
-        Args:
-            **params: new values for ``formula``, ``model_class``, ``family``, or ``link``; other keys are ignored
-
-        Returns:
-            self: Returns the instance itself
-        """
-        # Handle model_class separately since it needs conversion
-        if "model_class" in params:
-            model_class_str = params.pop("model_class")
-            supported_models = {"lm": lm_, "glm": glm_, "lmer": lmer_, "glmer": glmer_}
-            self.model_class = supported_models[model_class_str]
-            self._model_class_str = model_class_str
-
-        # Handle other parameters
-        for key in ["formula", "family", "link"]:
-            if key in params:
-                setattr(self, key, params.pop(key))
-
-        return self
+    # Rejects sparse, complex and 1-D input with scikit-learn's messages; missing values
+    # are R's to handle
+    X = check_array(X, dtype=None, ensure_all_finite=False, ensure_min_features=0)
+    if X.shape[1] != len(columns):
+        raise ValueError(
+            f"X must have {len(columns)} columns, {columns}, but has shape {X.shape}"
+        )
+    data = {}
+    for name, values in zip(columns, X.T):
+        holds_text = any(isinstance(value, str) for value in values)
+        if values.dtype == object and holds_text:
+            values = values.tolist()
+        elif values.dtype == object:
+            try:
+                values = values.astype(float)
+            except (TypeError, ValueError):
+                values = values.tolist()
+        data[name] = values
+    return pl.DataFrame(data)

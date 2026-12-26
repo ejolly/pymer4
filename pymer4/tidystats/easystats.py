@@ -1,6 +1,7 @@
 from .bridge import importr
 
 from .bridge import R2numpy, ensure_py_output, ensure_r_input, to_dict
+from .broom import _is_lmer_test
 
 __all__ = [
     "report",
@@ -26,36 +27,37 @@ insight = importr("insight")
 lib_base = importr("base")
 
 
-def report(model, **kwargs):
+@ensure_r_input
+def report(r_model, **kwargs):
     """Generate a report for a model using the implementation in `easystats <https://easystats.github.io/report/reference/report.html>`_
 
     Args:
-        model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         **kwargs: passed to ``report::report()``
 
     Returns:
         R report object; ``str()`` gives the text
     """
-    return report_lib.report(model, **kwargs)
+    return report_lib.report(r_model, **kwargs)
 
 
 @ensure_py_output
 @ensure_r_input
-def bootstrap_model(r_model, nboot=1000, parallel="multicore", n_cpus=4, **kwargs):
+def bootstrap_model(r_model, nboot=1000, parallel="multicore", ncpus=4, **kwargs):
     """Generate bootstrap samples for model fixed effects coefficients using the implementation in `parameters::bootstrap_model <https://easystats.github.io/parameters/reference/bootstrap_model.html>`_
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
         parallel (str, optional): Parallelization method. Defaults to "multicore".
-        n_cpus (int, optional): Number of CPUs to use. Defaults to 4.
+        ncpus (int, optional): Number of CPUs to use, R's ``n_cpus``. Defaults to 4.
         **kwargs: passed to ``parameters::bootstrap_model()``
 
     Returns:
         DataFrame: bootstrapped coefficients, one row per bootstrap sample
     """
     out = params.bootstrap_model(
-        r_model, parallel=parallel, n_cpus=n_cpus, iterations=nboot, **kwargs
+        r_model, parallel=parallel, n_cpus=ncpus, iterations=nboot, **kwargs
     )
     return out
 
@@ -67,17 +69,17 @@ def bootstrap_params(
     centrality="mean",
     nboot=1000,
     parallel="snow",
-    n_cpus=4,
+    ncpus=4,
     **kwargs,
 ):
     """Generate bootstrapped summary statistics for model fixed effects coefficients using the implementation in `parameters::bootstrap_parameters <https://easystats.github.io/parameters/reference/bootstrap_parameters.html>`_. Does not return bootstrap samples.
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         centrality (str, optional): Centrality measure. Defaults to "mean".
         nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
         parallel (str, optional): Parallelization method. Defaults to "snow".
-        n_cpus (int, optional): Number of CPUs to use. Defaults to 4.
+        ncpus (int, optional): Number of CPUs to use, R's ``n_cpus``. Defaults to 4.
         **kwargs: passed to ``parameters::bootstrap_parameters()``
 
     Returns:
@@ -87,7 +89,7 @@ def bootstrap_params(
         r_model,
         centrality=centrality,
         parallel=parallel,
-        n_cpus=n_cpus,
+        n_cpus=ncpus,
         iterations=nboot,
         **kwargs,
     )
@@ -103,7 +105,7 @@ def check_collinearity(r_model, **kwargs):
     """Variance inflation factors using the implementation in `performance <https://easystats.github.io/performance/reference/check_collinearity.html>`_. A factor or other multi-column term gets one generalized VIF, as in ``car::vif``
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         **kwargs: passed to ``performance::check_collinearity()``
 
     Returns:
@@ -118,7 +120,7 @@ def model_performance(r_model, **kwargs):
     """Calculate model performance using the implementation in `performance::model_performance <https://easystats.github.io/performance/reference/model_performance.html>`_
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         **kwargs: passed to ``performance::model_performance()``
 
     Returns:
@@ -133,7 +135,7 @@ def model_performance_cv(r_model, method="k_fold", stack=False, **kwargs):
     """Calculate cross-validated model performance using the implementation in `performance::performance_cv <https://easystats.github.io/performance/reference/performance_cv.html>`_
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         method (str, optional): Method for cross-validation. Defaults to "k_fold".
         stack (bool, optional): Whether to stack the results. Defaults to False.
         **kwargs: passed to ``performance::performance_cv()``
@@ -150,7 +152,7 @@ def model_icc(r_model, by_group=True, **kwargs):
     """Calculate the intraclass correlation coefficient (ICC) for a model using the implementation in `performance::icc <https://easystats.github.io/performance/reference/icc.html>`_
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         by_group (bool, optional): Whether to calculate the ICC for each group. Defaults to True.
         **kwargs: passed to ``performance::icc()``
 
@@ -166,7 +168,7 @@ def get_fixed_params(r_model):
     """Get the fixed-effects parameters for a model using the implementation in `insight::get_parameters <https://easystats.github.io/insight/reference/get_parameters.html>`_
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
         DataFrame: fixed-effects parameter names and estimates
@@ -179,7 +181,7 @@ def get_param_names(r_model):
     """Get the parameter names for a model using the implementation in `insight::find_parameters <https://easystats.github.io/insight/reference/find_parameters.html>`_
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
         tuple: Fixed and random parameter names
@@ -197,13 +199,17 @@ def get_param_names(r_model):
 def model_params(r_model, **kwargs):
     """Get model parameters using the implementation in `parameters::model_parameters <https://easystats.github.io/parameters/reference/model_parameters.html>`_ and standardize names using the implementation in `insight::standardize_names <https://easystats.github.io/insight/reference/standardize_names.html>`_
 
+    For ``lmer`` fits (lmerTest), ``ci_method`` defaults to ``"satterthwaite"``: Satterthwaite df, t tests and intervals, as everywhere in pymer4, whose mixed-model df are always Satterthwaite. ``parameters``' own default for these fits uses the residual df; pass ``ci_method="residual"`` for it. ``glmer`` fits keep ``parameters``' Wald z tests, and ``lm`` and ``glm`` fits its defaults.
+
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
-        **kwargs: passed to ``parameters::model_parameters()``, e.g. ``effects`` ("fixed", "random" or "all") or ``exponentiate`` (bool)
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        **kwargs: passed to ``parameters::model_parameters()``, e.g. ``effects`` ("fixed", "random" or "all"), ``exponentiate`` (bool) or ``ci_method``
 
     Returns:
         DataFrame: parameter estimates and inference statistics with broom-style column names
     """
+    if _is_lmer_test(r_model) and "ci_method" not in kwargs:
+        kwargs["ci_method"] = "satterthwaite"
     out = params.model_parameters(r_model, **kwargs)
     out = insight.standardize_names(out, style="broom")
     return out
@@ -211,13 +217,13 @@ def model_params(r_model, **kwargs):
 
 @ensure_py_output
 @ensure_r_input
-def get_predicted(r_model, data=None, ci=0.95, **kwargs):
+def get_predicted(r_model, data=None, conf_level=0.95, **kwargs):
     """Predictions with standard errors and confidence intervals using the implementation in `insight::get_predicted <https://easystats.github.io/insight/reference/get_predicted.html>`_
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         data (DataFrame | None): rows to predict; None predicts the rows used in the fit
-        ci (float): confidence level of the intervals. Defaults to 0.95
+        conf_level (float): confidence level of the intervals, R's ``ci``. Defaults to 0.95
         **kwargs: passed to ``insight::get_predicted()``, e.g. ``predict`` ("expectation" or "link") or ``include_random`` (bool); arguments for R's ``predict`` method are passed on with their R names, e.g. ``**{"allow.new.levels": True}``
 
     Returns:
@@ -225,7 +231,7 @@ def get_predicted(r_model, data=None, ci=0.95, **kwargs):
     """
     if data is not None:  # R's own default (the rows used in the fit) otherwise
         kwargs["data"] = data
-    out = insight.get_predicted(r_model, ci=ci, **kwargs)
+    out = insight.get_predicted(r_model, ci=conf_level, **kwargs)
     # R returns the predictions as a vector, with SE and CI in an attribute;
     # as.data.frame() method puts them in one table
     return lib_base.as_data_frame(out)
@@ -236,7 +242,7 @@ def is_mixed_model(r_model):
     """Check if a model is a mixed model using the implementation in `insight::is_mixed_model <https://easystats.github.io/insight/reference/is_mixed_model.html>`_
 
     Args:
-        r_model (R model): `lm`, `glm`, `lmer`, or `glmer` model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
 
     Returns:
         bool: whether the model is a mixed model
@@ -249,7 +255,7 @@ def is_converged(r_model):
     """Check if a mixed model converged using the implementation in `insight::is_converged <https://easystats.github.io/insight/reference/is_converged.html>`_. insight checks only mixed models: it returns nothing usable for ``lm`` and no gradient for ``glm``.
 
     Args:
-        r_model (R model): `lmer` or `glmer` model
+        r_model (R model | pymer4 model): `lmer` or `glmer` model
 
     Returns:
         tuple: Whether the model converged, and a message with that answer and the gradient R checked, e.g. ``Convergence status: FALSE (gradient: NA)``

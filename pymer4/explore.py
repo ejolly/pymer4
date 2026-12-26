@@ -27,9 +27,12 @@ from .tidystats.stats import p_adjust as adjust_p_values
 lib_base = importr("base")
 lib_stats = importr("stats")
 
-# Column names marginaleffects refuses (its own results' names) or mistakes for its
-# own variables, which gives wrong numbers without an error. Names starting with
-# "contrast" also give wrong slopes.
+# Column names explore(how="ame") refuses when the model's formula uses them.
+# marginaleffects refuses some (its own results' names); it mistakes the others for
+# its own variables or arguments, which gives wrong numbers without an error, or
+# errors that do not name the column (df, rowid, predicted, tmp_idx, newdata,
+# marginaleffects_internal). Names starting with "contrast" also give wrong slopes.
+# The wrappers in tidystats/marginaleffects.py point here.
 RESERVED_NAMES = [
     "group",
     "term",
@@ -49,6 +52,12 @@ RESERVED_NAMES = [
     "idx",
     "DT1",
     "rowid_dedup",
+    "df",
+    "rowid",
+    "predicted",
+    "tmp_idx",
+    "newdata",
+    "marginaleffects_internal",
 ]
 
 
@@ -260,8 +269,9 @@ def explore_mem(model, target, conditions, levels, factors, type, p_adjust, **kw
     return slopes if specs else slopes.drop("1")
 
 
-# explore()'s p_adjust names that R's p.adjust() can apply to finished p-values
-AME_ADJUSTMENTS = ("holm", "bonf", "fdr")
+# The methods R's p.adjust() can apply to finished p-values: holm, hochberg, hommel,
+# bonferroni, BH, BY, fdr and none
+P_ADJUST_METHODS = list(lib_base.get("p.adjust.methods"))
 
 
 def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_link):
@@ -274,28 +284,22 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
         levels (dict): each predictor's values in R's reference grid, from ``grid_levels()``
         factors (set): names of the predictors that are factors
         type (str): 'response' or 'link'; the same for models without a link
-        p_adjust (str): 'auto' or 'none' for no adjustment, or 'holm', 'bonf' or 'fdr'
+        p_adjust (str): 'auto' for no adjustment, a method of `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/p.adjust>`_ (``P_ADJUST_METHODS``), or 'bonf', emmeans' name for 'bonferroni'
         has_link (bool): whether the model is a ``glm`` or ``glmer``
 
     Returns:
-        DataFrame: table of means, slopes or contrasts, with the column names emmeans uses
+        DataFrame: table of means, slopes or contrasts, with the column names emmeans uses; factors R returns as text or factors are ``Enum`` columns of the levels asked for, in that order, as in emmeans' tables
+
+    Raises:
+        ValueError: if ``p_adjust`` is not one of these, or the formula uses a column in ``RESERVED_NAMES``
     """
-    if p_adjust not in ("auto", "none", *AME_ADJUSTMENTS):
+    if p_adjust == "bonf":
+        p_adjust = "bonferroni"
+    if p_adjust not in ("auto", *P_ADJUST_METHODS):
         raise ValueError(
             f"p_adjust={p_adjust!r} is not available with average marginal effects; use "
-            f'one of {", ".join(AME_ADJUSTMENTS)}, or how="mem"'
+            f'one of {", ".join(["auto", "bonf", *P_ADJUST_METHODS])}, or how="mem"'
         )
-    slope = is_slope(target, factors)
-    specs, by, contrasts = _arrange(target, conditions, levels, factors)
-    if isinstance(contrasts, str):
-        level_names = [_level_text(level) for level in levels[target.name]]
-        contrasts = contrast_coefs(contrasts, level_names)
-
-    # Every variable gets explicit values: the ones asked for, or those in R's grid
-    values = {
-        term.name: levels[term.name] if term.values is None else term.values
-        for term in [*specs, *by]
-    }
     variables = list(lib_base.all_vars(lib_stats.formula(model)))
     reserved = [
         name
@@ -309,6 +313,17 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
             'marginaleffects reserves. Use how="mem", or rename the column and fit the '
             "model again"
         )
+    slope = is_slope(target, factors)
+    specs, by, contrasts = _arrange(target, conditions, levels, factors)
+    if isinstance(contrasts, str):
+        level_names = [_level_text(level) for level in levels[target.name]]
+        contrasts = contrast_coefs(contrasts, level_names)
+
+    # Every variable gets explicit values: the ones asked for, or those in R's grid
+    values = {
+        term.name: levels[term.name] if term.values is None else term.values
+        for term in [*specs, *by]
+    }
     # marginaleffects calls the only scale of a model without a link "response"
     options = {"type": type if has_link else "response"}
     if values:
@@ -361,14 +376,16 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
     }
     if slope or contrasts is not None:
         columns |= {"statistic": "z_ratio", "p_value": "p_value"}
-        if p_adjust in AME_ADJUSTMENTS:
+        if p_adjust != "auto":
             adjusted = [
                 adjust_p_values(p_values, p_adjust)
                 for p_values in np.split(estimates["p_value"].to_numpy(), n_groups)
             ]
             estimates = estimates.with_columns(p_value=np.concatenate(adjusted))
     estimates = estimates.select(list(columns)).rename(columns)
-    return labels.hstack(estimates) if values else estimates
+    if not values:
+        return estimates
+    return labels.hstack(estimates)
 
 
 def _emmeans_row_order(rows, values):
