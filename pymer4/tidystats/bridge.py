@@ -117,7 +117,7 @@ def convert_argkwarg_list(arg):
         arg (Any): value to convert
 
     Returns:
-        R StrVector, BoolVector, FloatVector or IntVector if ``arg`` is a list, otherwise ``arg`` unchanged; None among booleans becomes ``NA``
+        R StrVector, BoolVector, FloatVector or IntVector if ``arg`` is a list, otherwise ``arg`` unchanged; None among booleans or numbers becomes ``NA``
     """
     if isinstance(arg, list):
         arg = [elem.item() if isinstance(elem, np.generic) else elem for elem in arg]
@@ -129,10 +129,13 @@ def convert_argkwarg_list(arg):
             isinstance(elem, bool) or elem is None for elem in arg
         ):
             arg = ro.BoolVector(arg)
+        # None among numbers is R's NA, e.g. a missing weight
         elif any(isinstance(elem, float) for elem in arg):
-            arg = ro.FloatVector(arg)
+            arg = ro.FloatVector([ro.NA_Real if elem is None else elem for elem in arg])
         elif any(isinstance(elem, int) for elem in arg):
-            arg = ro.IntVector(arg)
+            arg = ro.IntVector(
+                [ro.NA_Integer if elem is None else elem for elem in arg]
+            )
     return arg
 
 

@@ -37,6 +37,10 @@ VIF_PANEL = "VIF by term"
 CORRELATION_PANEL = "Correlation of design-matrix columns"
 # Where fit(), varying() and resid() take drawing styles, for error messages
 POINT_STYLES = "point styles in scatter_kws={...} (ax.scatter)"
+EXPLORE_STYLES = (
+    "point styles in scatter_kws={...} (ax.scatter) and line styles in "
+    "line_kws={...} (ax.plot)"
+)
 
 _GRID_PARAMS = set(inspect.signature(sns.FacetGrid).parameters) - {"data"}
 
@@ -462,10 +466,7 @@ def explore(
         TypeError: if a keyword argument is not one ``sns.FacetGrid`` takes, e.g. ``s=``; point and line styles go in ``scatter_kws`` and ``line_kws``. Also for ``data`` and ``hue_kws``
         ValueError: if more than three columns vary, or a varying column is not one of ``x``, ``hue`` or ``col``
     """
-    styles = (
-        "point styles in scatter_kws={...} (ax.scatter) and line styles in "
-        "line_kws={...} (ax.plot)"
-    )
+    styles = EXPLORE_STYLES
     estimate, interval, chosen, title = _explore_layout(table, x, hue, col)
     x, hue, col = chosen["x"], chosen["hue"], chosen["col"]
     if (

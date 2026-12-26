@@ -1427,6 +1427,8 @@ class model(RConsole):
             "p_adjust": p_adjust,
             "weights": weights,
         }
+        # Before R runs, so a keyword the plot does not take costs no R call
+        plots._check_keywords("explore", plots.EXPLORE_STYLES, kwargs)
         if formula is not None:
             self.explore(formula, **explore_kws, verbose=verbose)
         else:
