@@ -6,6 +6,7 @@ from ..tidystats.stats import (
     design_terms,
     model_matrix,
     used_rows,
+    augmented_rows,
 )
 from ..tidystats.multimodel import predict, simulate
 from ..tidystats.emmeans_lib import (
@@ -480,12 +481,16 @@ class model(RConsole):
         # Writes _data, not .data, whose setter would clear this fit's results.
         # Remove columns added by a previous fit so they're replaced, not kept
         data = self._data.drop(self._augmented_cols or [], strict=False)
-        augmented = augment(self.r_model)
+        # augment() returns one row per fitted value; match them to rows of .data
+        # by row number, and give the rows R did not use nulls
+        rows = augmented_rows(self.r_model)
+        if len(rows) == len(used_rows(self.r_model, data)):
+            augmented = augment(self.r_model)
+        else:
+            # Fitted with na.action = na.exclude, which keeps the rows it dropped
+            # for missing values: broom needs those rows to return them
+            augmented = augment(self.r_model, data=data[rows])
         self._augmented_cols = [c for c in augmented.columns if c.startswith(".")]
-
-        # augment() returns one row per row R used in the fit; match them to rows
-        # of .data by row number, and give the rows R did not use nulls
-        rows = used_rows(self.r_model, data)
         augmented = augmented.select(self._augmented_cols)
         self._data = data.hstack(_align_rows(augmented, rows, data.height))
 
@@ -615,6 +620,7 @@ class model(RConsole):
             self._contrasts,
             self._is_mixed,
             weights=self.weights,
+            subset=self._init_kwargs.get("subset"),
         )
 
     def _factor_columns(self):
@@ -760,7 +766,12 @@ class model(RConsole):
                 self._design_matrix = model_matrix(self.r_model)
             else:
                 formula, data = self._r_formula_and_data()
-                self._design_matrix = design_matrix(formula, data, weights=self.weights)
+                self._design_matrix = design_matrix(
+                    formula,
+                    data,
+                    weights=self.weights,
+                    subset=self._init_kwargs.get("subset"),
+                )
         return self._design_matrix
 
     @property
@@ -1304,7 +1315,12 @@ class model(RConsole):
         if self.fitted:
             rows = used_rows(self.r_model, data)
         else:
-            rows = design_rows(formula, data, weights=self.weights)
+            rows = design_rows(
+                formula,
+                data,
+                weights=self.weights,
+                subset=self._init_kwargs.get("subset"),
+            )
         title = f"{self.formula}\nN = {table.height}"
         if self.fitted and self._is_mixed:
             groups = ngrps(self.r_model)

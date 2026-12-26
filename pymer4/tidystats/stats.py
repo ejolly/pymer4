@@ -24,6 +24,7 @@ __all__ = [
     "design_rows",
     "cor",
     "used_rows",
+    "augmented_rows",
     "sigma",
     "boot_lm",
     "set_codings",
@@ -122,30 +123,34 @@ def _matrix_to_polars(r_matrix):
 
 
 @ensure_r_input
-def design_matrix(formula, data, weights=None):
+def design_matrix(formula, data, weights=None, subset=None):
     """Design matrix of a model formula and data without fitting the model: R's `model.matrix() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_ of the fixed-effects part of the formula (`lme4::nobars() <https://www.rdocumentation.org/packages/lme4/topics/nobars>`_) over `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_ of all its variables (``lme4::subbars()``), so rows with missing values in any of them, grouping columns included, are dropped as fitting drops them.
 
     Args:
         formula (str): model formula, random-effect terms allowed
         data (DataFrame): data with the formula's columns
         weights (array, optional): observation weights; rows with a missing weight are dropped, as fitting drops them. Defaults to None
+        subset (array, optional): the rows to use, as R's ``subset`` argument takes them, e.g. one True or False per row. Defaults to None
 
     Returns:
         DataFrame: one row per observation a fit would use; columns named as in R, e.g. ``hand.L``
     """
-    matrix, _ = _r_design_matrix(formula, data, weights)
+    matrix, _ = _r_design_matrix(formula, data, weights, subset)
     return _matrix_to_polars(matrix)
 
 
-def _r_design_matrix(formula, data, weights=None):
+def _r_design_matrix(formula, data, weights=None, subset=None):
     """R's design matrix behind ``design_matrix()``, ``design_terms()`` and ``design_rows()``, with its attributes and row names"""
     r_formula = ro.Formula(formula)
-    frame = (
-        lib_stats.model_frame(lib_lme4.subbars(r_formula), data=data)
-        if weights is None
-        else lib_stats.model_frame(
-            lib_lme4.subbars(r_formula), data=data, weights=weights
-        )
+    # model.frame() takes weights and subset only when they are given
+    row_arguments = {"weights": weights, "subset": subset}
+    row_arguments = {
+        name: value
+        for name, value in row_arguments.items()
+        if value is not None and value is not ro.NULL
+    }
+    frame = lib_stats.model_frame(
+        lib_lme4.subbars(r_formula), data=data, **row_arguments
     )
     fixed = lib_lme4.nobars(r_formula)
     matrix = lib_stats.model_matrix(fixed, data=frame)
@@ -175,18 +180,19 @@ def design_terms(formula, data):
 
 
 @ensure_r_input
-def design_rows(formula, data, weights=None):
+def design_rows(formula, data, weights=None, subset=None):
     """Rows of the data the design matrix of ``design_matrix()`` uses: the positions in ``data`` of the row names of R's `model.matrix() <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/model.matrix>`_, which keeps every row except those with a missing value in a formula variable or weight.
 
     Args:
         formula (str): model formula, random-effect terms allowed
         data (DataFrame): data with the formula's columns
         weights (array, optional): observation weights. Defaults to None
+        subset (array, optional): the rows to use, as R's ``subset`` argument takes them. Defaults to None
 
     Returns:
         ndarray: 0-based row numbers, one per design-matrix row
     """
-    matrix, _ = _r_design_matrix(formula, data, weights)
+    matrix, _ = _r_design_matrix(formula, data, weights, subset)
     positions = lib_base.match(lib_base.rownames(matrix), lib_base.rownames(data))
     return np.array(positions, dtype=int) - 1
 
@@ -223,6 +229,21 @@ def used_rows(r_model, data):
         # a position; reading it saves converting the whole table to look it up
         return np.array(row_names).astype(int)
     return np.array(lib_base.match(row_names, lib_base.rownames(data)), dtype=int) - 1
+
+
+def augmented_rows(r_model):
+    """Rows of the data that a model's fitted values and residuals describe: the row names of R's `fitted() <https://www.rdocumentation.org/packages/stats/topics/fitted.values>`_.
+
+    These are the rows R used, as :func:`used_rows` gives. A model fitted with ``na.action = na.exclude`` also has the rows it dropped for missing values, where R returns NA.
+
+    Args:
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model fitted to a polars DataFrame, whose rows R names 0, 1, ...
+
+    Returns:
+        ndarray: 0-based row numbers, one per fitted value, in R's order
+    """
+    fitted = lib_stats.fitted(convert_argkwarg_model(r_model))
+    return np.array(lib_base.names(fitted)).astype(int)
 
 
 @ensure_r_input

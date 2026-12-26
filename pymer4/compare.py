@@ -71,6 +71,10 @@ def compare(*models, pretty=False, test="auto", refit="auto", decimals=3, verbos
     # estimated dispersion, likelihood-ratio for the others; lme4 always uses LRT
     test_arg = {} if test == "auto" else {"test": test}
 
+    # Each model's fit statistics, read here so that R's messages from computing
+    # them go to that model's log
+    fit_stats = [] if any(is_mixed) else [m.diagnostics for m in models]
+
     note = None
     # R's messages from anova(), e.g. lme4 refitting with ML, go to the first
     # model's log and are printed if verbose
@@ -101,7 +105,7 @@ def compare(*models, pretty=False, test="auto", refit="auto", decimals=3, verbos
             out = tidy_anova(*models, **test_arg)
             out = out.with_columns(
                 # Float64 keeps these numeric for quasi families, which have none of them
-                Series(stat, [m.diagnostics[stat].item() for m in models], Float64)
+                Series(stat, [stats[stat].item() for stats in fit_stats], Float64)
                 for stat in ("AIC", "BIC", "logLik")
             )
     # term is lme4's model name or R's formula; model and formula replace it
