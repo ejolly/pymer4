@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import polars as pl
 from pymer4.models import skmer
 from sklearn.model_selection import train_test_split, cross_val_score
@@ -104,8 +105,7 @@ def test_skmer_lmer(sleep):
     assert score_rfx > score
 
 
-def test_skmer_glm(titanic):
-    # Create binary outcome for GLM testing
+def test_skmer_glm(titanic, r_vector):
     glm = skmer(
         "survived ~ sex + pclass + age + fare", model_class="glm", family="binomial"
     )
@@ -117,10 +117,12 @@ def test_skmer_glm(titanic):
 
     glm.fit(X, y)
 
-    # Predictions should be probabilities between 0 and 1
-    y_pred = glm.predict(X[:10])
-    assert y_pred.shape[0] == 10
-    assert np.all((y_pred >= 0) & (y_pred <= 1))
+    # Labels are 1 where R's probability of 1 is above 0.5
+    probability = r_vector(
+        "predict(glm(survived ~ sex + pclass + age + fare, binomial, d), type = 'response')",
+        d=titanic,
+    )
+    np.testing.assert_array_equal(glm.predict(X), (probability > 0.5).astype(int))
 
 
 def test_skmer_sklearn_integration(penguins, mtcars, sleep, r_vector):
@@ -272,3 +274,48 @@ def test_skmer_set_params_repicks_class(sleep, r_vector):
         "lme4::fixef(lme4::lmer(Reaction ~ Days + (1 | Subject), d))", d=sleep
     )
     np.testing.assert_allclose([model.intercept_, *model.coef_], expected)
+
+
+def test_skmer_predict_proba_binomial(titanic, r_vector):
+    data = titanic.drop_nulls(["age"])
+    model = skmer("survived ~ sex + age + factor(pclass)", family="binomial")
+    probabilities = model.fit(data, data["survived"]).predict_proba(data)
+    expected = r_vector(
+        "predict(glm(survived ~ sex + age + factor(pclass), binomial, d), type = 'response')",
+        d=data,
+    )
+    np.testing.assert_allclose(probabilities[:, 1], expected)
+    np.testing.assert_allclose(probabilities[:, 0], 1 - probabilities[:, 1])
+
+
+def test_skmer_classes_from_response(titanic, r_vector):
+    data = titanic.drop_nulls(["age"])
+    model = skmer("factor(alive) ~ age", family="binomial")
+    model.fit(data, data["alive"])
+    expected = r_vector(
+        "levels(model.response(model.frame(glm(factor(alive) ~ age, binomial, d))))",
+        d=data,
+    )
+    assert model.classes_.tolist() == expected
+
+
+def test_skmer_binomial_score_is_accuracy(titanic, r_vector):
+    data = titanic.drop_nulls(["age"])
+    model = skmer("survived ~ sex + age", family="binomial")
+    model.fit(data, data["survived"])
+    expected = r_vector(
+        "mean((predict(glm(survived ~ sex + age, binomial, d), type = 'response') > 0.5) == d$survived)",
+        d=data,
+    )
+    np.testing.assert_allclose(model.score(data, data["survived"]), expected)
+
+
+def test_skmer_binomial_fit_needs_two_classes(titanic, r_vector):
+    data = titanic.drop_nulls(["age"])
+    n_levels = r_vector(
+        "nlevels(model.response(model.frame(glm(factor(pclass) ~ age, binomial, d))))",
+        d=data,
+    )
+    model = skmer("factor(pclass) ~ age", family="binomial", verbose=False)
+    with pytest.raises(ValueError, match=f"is a factor with {int(n_levels[0])} levels"):
+        model.fit(data, data["pclass"])
