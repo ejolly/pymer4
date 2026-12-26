@@ -108,7 +108,7 @@ class lmer(model):
 
     @property
     def varying_spread_corr(self):
-        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``. Interval columns appear only when R gives intervals, after ``.fit(conf_method="profile")`` or ``"boot"``; ``None`` until ``.fit()``"""
+        """Random-effect standard deviations and correlations, and the residual standard deviation, from ``broom.mixed::tidy()``. Interval columns appear only when R gives intervals, after ``.fit(conf_method="boot")`` or ``.fit(conf_method="profile", profile_varying=True)``; ``None`` until ``.fit()``"""
         return self.ranef_var
 
     def _initialize(self):
@@ -150,10 +150,13 @@ class lmer(model):
         # residual SD from sigma() if it's missing.
         has_dispersion = self.family not in (None, *FAMILIES_WITHOUT_DISPERSION)
         has_cis = not has_dispersion
-        # broom.mixed's default, Wald, has no intervals for these parameters; a
-        # profile fit asks for lme4's profile intervals, as for the fixed effects
+        # broom.mixed's default, Wald, has no intervals for these parameters;
+        # profile_varying=True asks for lme4's profile intervals
         method = {}
-        if self._fit_kwargs["conf_method"] == "profile":
+        if (
+            self._fit_kwargs["conf_method"] == "profile"
+            and self._fit_kwargs["profile_varying"]
+        ):
             method = {"conf_method": "profile"}
         n_messages = len(self.r_console)
         try:
@@ -271,6 +274,7 @@ class lmer(model):
         conf_level=0.95,
         bootMer_kwargs=None,
         seed=None,
+        profile_varying=False,
         verbose=True,
         **kwargs,
     ):
@@ -282,7 +286,7 @@ class lmer(model):
 
                 - ``"satterthwaite"``: Satterthwaite t intervals (``lmerTest``), from `broom.mixed::tidy(conf.int = TRUE) <https://www.rdocumentation.org/packages/broom.mixed/topics/lme4_tidiers>`_
                 - ``"wald"``: lme4's Wald intervals from the normal distribution (`confint.merMod(method = "Wald") <https://www.rdocumentation.org/packages/lme4/topics/confint.merMod>`_)
-                - ``"profile"``: lme4's profile-likelihood intervals (``confint.merMod(method = "profile")``), also for the random-effect standard deviations and correlations, which takes much longer than the fixed effects alone
+                - ``"profile"``: lme4's profile-likelihood intervals (``confint.merMod(method = "profile")``); ``profile_varying=True`` adds them for the random-effect standard deviations and correlations
                 - ``"boot"``: bootstrapped intervals using `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_, which performs a *parametric* bootstrap by default
 
                 Degrees of freedom and p-values are always Satterthwaite.
@@ -291,9 +295,10 @@ class lmer(model):
             parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
             conf_type (str, optional): How to calculate bootstrapped confidence intervals from the bootstrap distribution: ``"perc"``, ``"norm"``, or ``"basic"``. Defaults to "perc"
-            conf_level (float, optional): confidence level of the intervals, Satterthwaite, Wald, profile and bootstrap alike. Random-effect standard deviations and correlations get intervals from the profile and the bootstrap, not from the other methods. Defaults to 0.95
+            conf_level (float, optional): confidence level of the intervals, Satterthwaite, Wald, profile and bootstrap alike. Random-effect standard deviations and correlations get intervals from the bootstrap, and from the profile with ``profile_varying=True``. Defaults to 0.95
             bootMer_kwargs (dict, optional): Additional arguments passed to ``lme4::bootMer()``, e.g. ``{"type": "semiparametric", "use_u": True}`` for a semiparametric bootstrap that resamples residuals. Defaults to None
             seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
+            profile_varying (bool, optional): with ``conf_method="profile"``, whether to also profile the random-effect standard deviations and correlations, which gives ``.ranef_var`` and the summary table their intervals and takes much longer than the fixed effects alone. Defaults to False
             verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True
 
         Returns:
@@ -332,6 +337,7 @@ class lmer(model):
 
         bootMer_kwargs = bootMer_kwargs or {}
         self._fit_kwargs["boot_type"] = bootMer_kwargs.get("type", "parametric")
+        self._fit_kwargs["profile_varying"] = profile_varying
 
         # Get random effects
         self._handle_rfx()
