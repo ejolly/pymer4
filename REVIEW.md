@@ -382,6 +382,8 @@ Status (2026-12-25): fixed; `pixi run tests-all` passes with 423 tests, lint is 
 - Fixed: `explore("factor(cyl)[4 - 6]")` raises an error that names the column to use, `cyl[4 - 6]`.
 - Fixed (decided): `fit(profile_varying=True)` raises unless `conf_method="profile"`.
 - Third review, of `e6d3e79..da8bad9` (one reviewer, every finding reproduced), fixed: the `lm` summary header printed `nan` and a stray `*` where R reports `NaN` (it reads "null", as for `NA`); `explore()` formulas take every R name with a dot (`x.1`, `Score..1.`), read before Python parses the formula; a date-time column with `NaN` stays a date-time; the column-collision error names both R columns; the `.explore()` docstring says dots and keywords work; `model_response()` names a matrix response's columns as the bridge does.
+- Fixed (decided, `2456aa2`): `explore(how="ame")` tables have the predictor column types of `how="mem"`: an `Enum` of the levels asked for when the levels are text, numbers for a factor made in the formula such as `factor(cyl)`. The two paths agree in type and values on 7 formula shapes for a declared factor, a text column and `factor(cyl)`.
+- Checked, no change: the third review's two suspicions. The null filters at `lmer.py:199` and `plots.py:213, 498` read tables where R returns `NA`, not `NaN`: rank-deficient `lm` and `glm` coefficients, non-estimable emmeans rows and contrasts, and `ranef_var` intervals after default, profile and bootstrap fits. `plot_explore(x=, hue=, col=)` takes the table's column names, so a column `my.class` is `x="my_class"`; `x="my.class"` raises a `ValueError` that lists the names to choose from.
 - `test_load_old_style_state` is written; `test_subset_numbers_raise` and `test_data_subset_length_raises` are not (Eshin).
 
 ## Checked and sound
@@ -392,6 +394,11 @@ Status (2026-12-25): fixed; `pixi run tests-all` passes with 423 tests, lint is 
 - **`residuals.py`** against `stats:::plot.lm`, `lme4:::plot.merMod`, `lme4:::qqmath.merMod` in R 4.5.3 and lme4 2.0.6: residual types, Q-Q positions and line, scale-location, Cook's contours, labelled points.
 - **`plots.py`**: no seaborn statistics, no theme or rcParams; `_grid` routes keywords as documented; reference lines sit at the right value on link and exponentiated scales.
 - **`fixed_effects()`** against R for all four classes, including aliased coefficients; the broom.mixed `augment` workaround does what `CLAUDE.md` says and no more.
-- **Bridge**: `con2R` matches `gmodels::make.contrasts`; declared levels and contrasts reach fixed and random-slope terms; `prepare_new_data` handles unseen, missing and NA levels; nulls, Enum order, large integers, empty## Not covered
+- **Bridge**: `con2R` matches `gmodels::make.contrasts`; declared levels and contrasts reach fixed and random-slope terms; `prepare_new_data` handles unseen, missing and NA levels; nulls, Enum order, large integers, empty and single-row frames convert correctly.
+- **Models**: every method that calls R routes its output, except those in 1.5 and 1.15; `@requires_fit` guards are in place; save and load keep factors, contrasts, bootstraps and a working `r_model`; seeded bootstraps reproduce.
+- **`simulation.py`**: seeded, and recovers its parameters when fitted with `lmer` and a logistic `glm`.
+- **Docs**: no notebook or page calls a missing method or attribute; versions agree; every R package imported is in `pyproject.toml` and `check_rlibs`.
+
+## Not covered
 
 By decision (Eshin, 2026-12-26), no tests for: failed `bootMer` replicates, which are hard to force and are R's to handle; `skmer` with interactions, whose formula goes to R as written; `model_performance_cv`, `model_icc` and `report` beyond a smoke run; nested factors with `at=` on a `factor()` term, where pymer4's means can differ from R's (`CLAUDE.md`); `plots.design` with custom contrasts, whose labels are R's.
