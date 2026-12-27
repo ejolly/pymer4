@@ -28,7 +28,16 @@ class lm(model):
             formula (str): R-style formula specifying the model.
             data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
             **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``lm()`` in R.
+
+        Raises:
+            ValueError: if ``family`` or ``link`` is given; use ``glm``
         """
+        # glm extends lm and passes its family and link through here
+        if type(self) is lm and ("family" in kwargs or "link" in kwargs):
+            raise ValueError(
+                "family= and link= are not arguments for lm, which fits a gaussian "
+                "model with the identity link; use glm, e.g. glm(formula, data, family='binomial')"
+            )
         super().__init__(formula, data, **kwargs)
         self._r_func = lm_
         self._summary_func = summary_lm_table

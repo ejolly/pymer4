@@ -29,11 +29,11 @@ from .tidystats.stats import p_adjust as adjust_p_values
 lib_base = importr("base")
 lib_stats = importr("stats")
 
-# Column names explore(how="ame") refuses when the model's formula uses them.
-# marginaleffects refuses some (its own results' names); it mistakes the others for
-# its own variables or arguments, which gives wrong numbers without an error, or
-# errors that do not name the column (df, rowid, predicted, tmp_idx, newdata,
-# marginaleffects_internal). Names starting with "contrast" also give wrong slopes.
+# Column names explore(how="ame") refuses when the model's formula uses them, as
+# do names starting with "contrast". marginaleffects reserves these names or
+# mistakes them for its own variables or arguments: it refuses some, such as its
+# results' column names, returns wrong numbers without an error for others, such
+# as rowid, and for the rest fails with an error that does not name the column.
 # The wrappers in tidystats/marginaleffects.py point here.
 RESERVED_NAMES = [
     "group",
@@ -290,7 +290,7 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
         has_link (bool): whether the model is a ``glm`` or ``glmer``
 
     Returns:
-        DataFrame: table of means, slopes or contrasts, with the column names rows in the order and predictor columns in the types emmeans uses: an ``Enum`` of the levels asked for when they are text, numbers for a factor made in the formula such as ``factor(cyl)``
+        DataFrame: table of means, slopes or contrasts with emmeans' column names, row order and predictor column types: an ``Enum`` of the levels asked for when they are text, numbers for a factor made in the formula such as ``factor(cyl)``
 
     Raises:
         ValueError: if ``p_adjust`` is not one of these, or the formula uses a column in ``RESERVED_NAMES``
@@ -413,6 +413,8 @@ def _emmeans_column_types(labels, values):
             continue
         else:
             dtype = Series(levels).dtype
+        if labels[column].dtype == dtype:
+            continue
         labels = labels.with_columns(col(column).cast(String).cast(dtype))
     return labels
 
@@ -469,7 +471,9 @@ def _parse(side: str, formula: str) -> ast.expr:
     except SyntaxError:
         raise ValueError(
             f"Cannot read {formula!r}. Check its brackets, and put quotes around level "
-            'names that are not a single word, e.g. g["Level 1" - B]'
+            'names that are not a single word, e.g. g["Level 1" - B]. Column names '
+            "cannot contain spaces or backticks: rename such a column in the data, "
+            "e.g. with .rename({'my var': 'my_var'}), and fit the model again"
         ) from None
     for node in ast.walk(expression):
         if isinstance(node, ast.Name):

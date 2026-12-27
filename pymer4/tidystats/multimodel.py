@@ -36,7 +36,7 @@ def coef(r_model, *args, **kwargs):
         **kwargs: passed to the R ``coef`` method
 
     Returns:
-        coefficients (ndarray or DataFrame): numpy array of coefficients (`lm` and `glm`) or polars DataFrame of BLUPs (`lmer` and `glmer`)
+        ndarray | DataFrame | list[DataFrame]: numpy array of coefficients (`lm` and `glm`), or each group's coefficients, fixed plus random effects, with a ``level`` column (`lmer` and `glmer`); a list with one DataFrame per grouping factor when there are several
 
     Raises:
         TypeError: if ``r_model`` is not an R or pymer4 model

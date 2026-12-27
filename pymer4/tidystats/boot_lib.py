@@ -31,7 +31,7 @@ def boot_lm(
         conf_type (str, optional): Interval type: "perc", "basic", "norm", or "bca". Defaults to "perc".
 
     Returns:
-        tuple: (cis, boots): ``term``, ``statistic`` (the estimate), ``bias``, ``std_error``, ``conf_low`` and ``conf_high`` per coefficient, the first four from `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_ of the bootstrap, and the bootstrap samples with one column per coefficient and one row per successful replicate
+        tuple: (cis, boots): ``term``, ``statistic`` (the estimate), ``bias``, ``std_error``, ``conf_low`` and ``conf_high`` per coefficient, the first four from `broom::tidy() <https://broom.tidymodels.org/reference/tidy.boot.html>`_ of the bootstrap, and the bootstrap samples with one column per coefficient and one row per successful replicate. A replicate fails, and is left out of the intervals, the summary and the samples, when its refit raises an error or leaves a different set of coefficients aliased (``NA``) than the original fit, e.g. when a factor level is missing from the resample. A coefficient aliased in the original fit has no interval and null statistics
 
     Raises:
         ValueError: if ``conf_type`` is not one of the supported interval types

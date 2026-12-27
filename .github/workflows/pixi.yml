@@ -117,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        py_ver: ['3.10', 3.11, 3.12]
+        py_ver: ['3.10', 3.11, 3.12, 3.13]
         os: [ubuntu-latest, macos-latest]
     env:
       ANACONDA_TOKEN: ${{ secrets.ANACONDA_TOKEN }}

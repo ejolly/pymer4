@@ -38,7 +38,7 @@ __all__ = [
 
 lib_stats = importr("stats")
 lib_base = importr("base")
-lib_lme4 = importr("lme4")
+lib_reformulas = importr("reformulas")
 stats_namespace = lib_base.asNamespace("stats")
 
 
@@ -118,7 +118,9 @@ def model_matrix(r_model):
 
 def _matrix_to_polars(r_matrix):
     """An R design matrix as a polars DataFrame with R's column names"""
-    out = as_tibble(r_matrix)
+    # Converted without its column names, which then go on as R has them: the
+    # bridge would change '.' to '_', and level names such as a.b and a_b collide
+    out = as_tibble(lib_base.unname(r_matrix), **{".name_repair": "unique_quiet"})
     if out.width:  # R has no column names for a model without fixed effects
         out.columns = list(lib_base.colnames(r_matrix))
     return out
@@ -126,7 +128,7 @@ def _matrix_to_polars(r_matrix):
 
 @ensure_r_input
 def design_matrix(formula, data, weights=None, subset=None):
-    """Design matrix of a model formula and data without fitting the model: R's `model.matrix() <https://www.rdocumentation.org/packages/stats/topics/model.matrix>`_ of the fixed-effects part of the formula (`lme4::nobars() <https://www.rdocumentation.org/packages/lme4/topics/reformulas_imports>`_) over `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_ of all its variables (``lme4::subbars()``), so rows with missing values in any of them, grouping columns included, are dropped as fitting drops them.
+    """Design matrix of a model formula and data without fitting the model: R's `model.matrix() <https://www.rdocumentation.org/packages/stats/topics/model.matrix>`_ of the fixed-effects part of the formula (`reformulas::nobars() <https://www.rdocumentation.org/packages/reformulas/topics/nobars>`_) over `model.frame() <https://www.rdocumentation.org/packages/stats/topics/model.frame>`_ of all its variables (`reformulas::subbars() <https://www.rdocumentation.org/packages/reformulas/topics/subbars>`_), so rows with missing values in any of them, grouping columns included, are dropped as fitting drops them.
 
     Args:
         formula (str): model formula, random-effect terms allowed
@@ -153,12 +155,12 @@ def _r_design_matrix(formula, data, weights=None, subset=None):
     }
     # As lm() and lme4 call it: a factor level with no rows left has no column
     frame = lib_stats.model_frame(
-        lib_lme4.subbars(r_formula),
+        lib_reformulas.subbars(r_formula),
         data=data,
         **{"drop.unused.levels": True},
         **row_arguments,
     )
-    fixed = lib_lme4.nobars(r_formula)
+    fixed = lib_reformulas.nobars(r_formula)
     matrix = lib_stats.model_matrix(fixed, data=frame)
     return matrix, lib_stats.terms(fixed, data=frame)
 

@@ -87,6 +87,9 @@ These run as before but return different numbers or a different kind of result.
 | `glm.predict(type_predict=)`, `glmer.predict(type_predict=)` | `type=` |
 | `tidystats.bootMer(nsim=, conf_method=)` | `nboot=`, `conf_type=` |
 | `tidystats.bootstrap_model(n_cpus=)`, `bootstrap_params(n_cpus=)` | `ncpus=` |
+| `tidystats.model_icc()` returned one ICC per grouping factor | R's default, the adjusted and unadjusted ICC of the model; pass `by_group=True` for the 0.9 table |
+| `tidystats.model_performance_cv()` used k-fold cross-validation, averaged over folds | R's defaults, a holdout sample with the indices computed once; pass `method="k_fold", stack=False` for the 0.9 result |
+| `tidystats.easystats.bootstrap_params()` summarized with the mean | R's default, the median; pass `centrality="mean"` for the 0.9 result |
 | `skmer`: `X` of the formula's predictors with the group column last | `X` of the variables on the formula's right-hand side, grouping variables included, matched by name for a DataFrame and by position for an array |
 | `skmer.coef_` with the intercept; `coef_rfx_` | `coef_` without it, and `intercept_`; `coef_varying_` (alias `coef_rfx_`) |
 | `skmer.model_terms_`, `term_response_`, `term_ffx_`, `term_rfx_` | removed |
@@ -99,6 +102,7 @@ These run as before but return different numbers or a different kind of result.
 | `from pymer4.models import compare` | `from pymer4 import compare` |
 | `compare()` returned a great_tables table | a polars DataFrame with `model` and `formula` first; `pretty=True` for the table |
 | `summary_glm_table(show_odds=)`, `summary_glmm_table(show_odds=)` | `exponentiate=` |
+| `.report()` | removed; `print(tidystats.report(model))` gives the text. R's `report` package uses residual degrees of freedom for `lmer` models, so its intervals and tests differ from `.summary()`, which uses Satterthwaite's |
 | `tidystats.plutils.unmake_factors()` | removed |
 | `lmer._REML` (0.9.3) | `.REML`, read-only; after `.fit()`, lme4's `isREML()` of the fit. `glmer` has none |
 | `load_dataset("sleepmissing")`, `load_dataset("credit-mini")` | removed; they had no data file |

@@ -18,11 +18,11 @@ Some code runs as before but gives different results. Read [Migrating from 0.9 t
 - `glm.predict()` and `glmer.predict()` take `type` (0.9: `type_predict`)
 - `lmer.simulate()` and `glmer.simulate()` draw new random effects for each simulation, R's default; `use_rfx=True` keeps the fitted ones
 - `glmer` requires `family`, and `.jointtest()` requires a fitted model
-- `.set_transforms()`, the `contrasts=` and `offset=` arguments, and `glm.fit(exponentiate=)` are removed
+- `.set_transforms()`, `.report()`, the `contrasts=` and `offset=` arguments, and `glm.fit(exponentiate=)` are removed
 - `compare()` moves to `pymer4` (`from pymer4 import compare`) and returns a polars DataFrame with broom's column names; for `glm` models R chooses the test, so binomial and poisson comparisons use likelihood-ratio tests instead of F tests
 - factors in tables from R are polars `Enum` columns with R's levels in R's order; cast them to `pl.String` to combine or relabel them
 - `skmer`'s `X` holds the variables of the formula's right-hand side, matched by name or position, instead of the predictors with the group column last
-- `skmer` with `family="binomial"` or `"quasibinomial"` is a scikit-learn classifier: `.predict()` returns class labels (0.9: probabilities, now the column of `.predict_proba()` for the class R models, `[:, 1]` for 0/1 responses), `.score()` and default scoring are accuracy (0.9: R²), an integer `cv`, including the default, gives stratified folds (0.9: `KFold`), `.fit()` raises an error for a response without two classes, and `.predict()` raises an error for rows with a missing predictor
+- `skmer` with `family="binomial"` or `"quasibinomial"` is a scikit-learn classifier: `.predict()` returns class labels (0.9 returned probabilities; they are a column of `.predict_proba()`, the column of the class R models, i.e. `[:, 1]` for 0/1 responses), `.score()` and default scoring are accuracy (0.9: R²), an integer `cv`, including the default, gives stratified folds (0.9: `KFold`), `.fit()` raises an error for a response without two classes, and `.predict()` raises an error for rows with a missing predictor
 
 ### New
 
@@ -123,9 +123,25 @@ Every plot method and `pymer4.plots` function passes its keyword arguments to `s
 | `set_warn_immediate()` | `options(warn = 1)` |
 | `model_response()` | `model.response(model.frame())`: the response a model was fitted to |
 | `as_character()` | `as.character()` |
+| `used_rows()` | row names of `model.frame()`: the rows of the data R used to fit a model |
+| `design_rows()` | row names of `model.matrix()`: the rows of the data the design matrix uses |
+| `design_terms()` | the `assign` attribute of `model.matrix()` and term labels of `terms()`: the term each design-matrix column belongs to |
+| `check_collinearity()` | `performance::check_collinearity()`: variance inflation factors, one generalized VIF per factor |
+| `cor()` | `stats::cor()`: Pearson correlations of a table's columns |
+| `mediate()` | `mediation::mediate()` |
+| `mediate_summary()` | the table `mediation::summary.mediate()` prints, with R's rows and labels |
+| `declare_columns()` | `factor()` and `contrasts<-`: set the declared levels and codings on R's copy of the data |
+| `check_declarations_kept()` | raises if a call in the formula discards the levels or coding declared for a column |
+| `prepare_new_data()` | converts new data to R with the types and levels the columns had in training |
+| `factors_in_use()` | the factors a model uses, with the levels and codings R uses for them |
+| `factor_levels()` | levels of a column as `factor()` gives them |
+| `contrast_coefs()` | the weight of each level in an emmeans contrast method, e.g. `pairwise.emmc()` |
+| `has_transformation()` | whether `emmeans::ref_grid()` can convert a model's predictions to the units of `y` (a link function or a transformed outcome) |
+| `grid_levels()` | the values each predictor takes in `emmeans::ref_grid()` |
 
 ### Other changes
 
+- `tidystats.model_icc()`, `model_performance_cv()` and `easystats.bootstrap_params()` have R's defaults (`by_group=False`, `method="holdout"` and `stack=True`, `centrality="median"`)
 - fits are faster (`lm` about 4 times) because `.result_fit` comes from `broom::tidy()` instead of `parameters::model_parameters()`, and `.diagnostics` is computed when first read
 - `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` clear `.result_boots`, `.result_boots_summary` and `.result_emmeans`, so a plot or table never shows results from an earlier fit
 - `.set_factors()` and `.set_contrasts()` keep the settings of other columns when called again, `.unset_factors("g")` clears only the settings of `g`, and `.set_contrasts()` works on string columns without `.set_factors()`
@@ -163,6 +179,11 @@ Every plot method and `pymer4.plots` function passes its keyword arguments to `s
 - `tidystats.fixef()` and `ranef()` accept pymer4 models, and the functions in `tidystats.multimodel` raise a clear `TypeError` for unsupported inputs
 - fits with `na.action = na.exclude` keep the rows R dropped as nulls in `.fitted`, `.resid` and the other columns `.fit()` adds
 - `.plot_resid()` and `tidystats.residual_panels()` work for `lmer` and `glmer` models fitted with `na.action = na.exclude`
+- `Categorical` columns reach R as text, so R sorts their levels as it does for a text column. They previously arrived with their levels in order of first appearance, which changed the reference level; an `Enum` column keeps its own order
+- `Decimal` columns reach R as numbers; they became text and were treated as categories
+- data that is not a polars DataFrame raises a `TypeError` that says to convert it, e.g. with `polars.from_pandas()`
+- `lm` and `lmer` raise a `ValueError` for `family=` or `link=` that points to `glm` or `glmer`; `lm` stored the family, which made `.explore()` use `how="ame"`
+- `.design_matrix`, `tidystats.model_matrix()`, `coef()` and `ranef()` work when two term names differ only by `.` and `_`, e.g. factor levels `a.b` and `a_b`; these tables keep R's names
 
 #### Mixed models
 
@@ -204,6 +225,8 @@ Every plot method and `pymer4.plots` function passes its keyword arguments to `s
 - `simulation.simulate()` raises an error when a level's ID column would replace an existing column, or `nest_level` gets a list of sizes that does not match the parent rows
 - `skmer.fit()` takes `weights` as a column name of `X`, keeps the type of a polars or pandas `y`, so an Enum or categorical response is a factor with its own level order, and leaves the estimator as it was when it raises. A successful fit removes `classes_` and `coef_varying_` when the new model has none
 - a binomial `skmer` with a 1/2 or text `y` and no `factor()` raises a `ValueError` that says to wrap the response in `factor()`, instead of R's "y values must be 0 <= y <= 1"
+- `simulation.simulate()` also raises when a multivariate variable's `u_0`, `u_1`, ... would replace an existing column, and when `nest_level` gets sizes that are not integers
+- calling a method on a model that is not fitted leaves `r_console` as it was
 - docstrings across the package list every argument and return value and correct several wrong defaults and types
 
 ### Development
@@ -266,7 +289,7 @@ All model classes gain the following new private attributes for convenience:
 - Move all dependencies from `pip` to `conda-forge` anticipating `conda-forge` availability
 
 ## 0.9.0 (May '25)
-This is release is a **major overhaul** of `pymer4` that involved a near complete re-write of internals to faciliate future maintenance and integrate more advanced functionality from additional R libraries. This is a **backwards incompatible** release with numerous dependency and **API breaking changes.** You can check out the [migration guide](./migrating.md) for more details. The `0.8.x` version line is still available on github for community contributions/maintenance if desired.
+This is release is a **major overhaul** of `pymer4` that involved a near complete re-write of internals to facilitate future maintenance and integrate more advanced functionality from additional R libraries. This is a **backwards incompatible** release with numerous dependency and **API breaking changes.** You can check out the [migration guide](./migrating.md) for more details. The `0.8.x` version line is still available on github for community contributions/maintenance if desired.
 
 As of this version, `pymer4` is now *only* installable via `conda` following the instructions [here](./installation.md) using the `ejolly` channel. We expect to move to the `conda-forge` channel soon.
 
@@ -276,7 +299,7 @@ As of this version, `pymer4` is now *only* installable via `conda` following the
 - Full support for factors and marginal-estimates/comparisons for all model types
 - Overhauled docs and tutorials with several included datasets for demo and teaching purposes
 - Much more extensive testing
-- Replaced bespoke code with "battle-tested" implementations of helper and utility functions in different R libaries (e.g. `broom`, `insight`, `parameters`)
+- Replaced bespoke code with "battle-tested" implementations of helper and utility functions in different R libraries (e.g. `broom`, `insight`, `parameters`)
 - Switched `setup.py` and `requirements.txt/requirements-dev.txt` to `pyproject.toml`
 - Switched over to [Pixi.sh](../development/design.md#development-tooling) for development-tooling and Github Actions
 - Switched documentation from `sphinx` to `jupyterbook`
@@ -314,7 +337,7 @@ These following features are planned for upcoming versions in `0.9.x` line
 
 ### Breaking changes
 
-- This version also uses `joblib` for model saving and loading and drops supported hdf5 files previously handled with the `deepdish` library as it is no longer actively maintained. This means that 0.8.1 will **not** be able to load modelssaved with earlier versions of `pymer4`!
+- This version also uses `joblib` for model saving and loading and drops supported hdf5 files previously handled with the `deepdish` library as it is no longer actively maintained. This means that 0.8.1 will **not** be able to load models saved with earlier versions of `pymer4`!
 
 ### Fixes
 - [#119](https://github.com/ejolly/pymer4/issues/119)
@@ -343,7 +366,7 @@ These following features are planned for upcoming versions in `0.9.x` line
 regularization for estimation. Estimates and errors have been verified against the `glm` implementation in R
 - new `lrt` function for estimating likelihood-ratio tests between `Lmer` models thanks to[@dramanica](https://github.com/dramanica). This replicates the functionality of `anova()` in R for `lmer` models. 
 - new `.confint()` method for `Lmer` models thanks to [@dramanica](https://github.com/dramanica). This allows
-computing confidence intervals on 1 or more paramters of an already fit model including random effects which are not computed by default when calling `.fit()`
+computing confidence intervals on 1 or more parameters of an already fit model including random effects which are not computed by default when calling `.fit()`
 
 ## 0.7.8
 
@@ -414,7 +437,7 @@ computing confidence intervals on 1 or more paramters of an already fit model in
 
     **Bug fixes:**
 
-    :   -   fix bug in which `boot_func` would fail iwth `y=None` and
+    :   -   fix bug in which `boot_func` would fail with `y=None` and
             `paired=False`
 
 -   
@@ -423,7 +446,7 @@ computing confidence intervals on 1 or more paramters of an already fit model in
 
     :   -   add support for `rpy2>=3.4.3` which handles model matrices
             differently
-        -   pin maximum `pandas<1.2`. This is neccesary until our other
+        -   pin maximum `pandas<1.2`. This is necessary until our other
             dependency `deepdish` adds support. See [this
             issue](https://github.com/uchicago-cs/deepdish/issues/45)
 
@@ -596,7 +619,7 @@ computing confidence intervals on 1 or more paramters of an already fit model in
 
 ## 0.2.2
 
--   Official pyipi **release**
+-   Official pypi **release**
 
 ## 0.2.1
 

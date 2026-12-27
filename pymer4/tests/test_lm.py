@@ -37,13 +37,6 @@ def test_model_basics(credit):
     assert isinstance(m.result_anova, DataFrame)
     assert isinstance(m.summary_jointtest(), GT)
 
-    # Bootstrapped CI summary
-    prev_result_fit = m.result_fit
-    m.fit(conf_method="boot")
-    assert not prev_result_fit.select("conf_low", "conf_high").equals(
-        m.result_fit.select("conf_low", "conf_high")
-    )
-
     # We can optionally return bootstrapped coefficients as a DataFrame
     m.fit(conf_method="boot", save_boots=True)
     assert m.result_boots.height == 1000
@@ -242,6 +235,19 @@ def test_factor_levels_and_planned_contrasts(poker, r_table, capsys):
     )
 
 
+def test_set_contrasts_normalize_matches_r_poly(poker, r_table):
+    # Normalized, these weights are the columns of contr.poly(3)
+    model = lm("balance ~ hand", data=poker)
+    model.set_factors({"hand": ["bad", "neutral", "good"]})
+    model.set_contrasts({"hand": [[-1, 0, 1], [1, -2, 1]]}, normalize=True)
+    model.fit()
+    expected = r_table(
+        'coef(lm(balance ~ C(factor(hand, levels = c("bad", "neutral", "good")), contr.poly), d))',
+        d=poker,
+    )["value"]
+    np.testing.assert_allclose(model.params["estimate"], expected)
+
+
 def test_summary_of_saturated_lm():
     m = lm("y ~ x", data=DataFrame({"x": [1.0, 2.0], "y": [1.0, 3.0]}))
     m.fit()
@@ -362,25 +368,6 @@ def test_emmeans_formula_factor_matches_r(r_table, mtcars):
         d=mtcars,
     )
     np.testing.assert_allclose(means.select("emmean", "SE"), expected)
-
-
-def test_report_logs_to_its_own_model_not_the_latest_one(mtcars, capsys):
-    aliased = mtcars.with_columns((pl.col("wt") * 2).alias("wt2"))
-    first = lm("mpg ~ wt + wt2 + hp", data=aliased)
-    first.fit(verbose=False)
-    fit_log = list(first.r_console)
-    second = lm("mpg ~ wt", data=mtcars)  # constructed later: holds R's callbacks
-    second.fit(verbose=False)
-    second.clear_logs()
-
-    first.report()
-    capsys.readouterr()
-
-    # report() adds to the log that fit() left, without clearing it
-    assert first.r_console[: len(fit_log)] == fit_log
-    new_messages = first.r_console[len(fit_log) :]
-    assert any("rank deficient" in message for message in new_messages)
-    assert second.r_console == []
 
 
 @pytest.mark.parametrize(

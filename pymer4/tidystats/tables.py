@@ -100,7 +100,7 @@ def _likelihood_lines(model, decimals):
 
 
 def _mixed_fit_lines(model, decimals):
-    """ICC and R² from ``.diagnostics`` as one header line, e.g. "ICC: *0.72* | R² marginal: *0.28* | conditional: *0.80*". Statistics R leaves out are left out and a missing value is "NA". Returns a list with that line, or an empty list when R gives none of them"""
+    """ICC and R² from ``.diagnostics`` as one header line, e.g. "ICC: *0.72* | R² marginal: *0.28* | conditional: *0.80*". Statistics R leaves out are left out and a missing value is "null", as in ``_format_stat()``. Returns a list with that line, or an empty list when R gives none of them"""
     labels = {
         "ICC": "ICC",
         "R2_marginal": "R² marginal",
@@ -113,7 +113,7 @@ def _mixed_fit_lines(model, decimals):
         if column in model.diagnostics.columns:
             value = model.diagnostics[column].item()
             missing = value is None or np.isnan(value)
-            text = "NA" if missing else f"{value:.{decimals}f}"
+            text = "null" if missing else f"{value:.{decimals}f}"
             parts.append(f"{label}: *{text}*")
     return [" | ".join(parts)] if parts else []
 

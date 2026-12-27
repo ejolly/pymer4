@@ -22,7 +22,6 @@ from ..tidystats.emmeans_lib import (
 )
 from ..tidystats.easystats import (
     coefficient_name,
-    report as report_,
     model_performance,
     check_collinearity,
 )
@@ -234,6 +233,7 @@ class model(RConsole):
         **kwargs: passed to the R model-fitting function when the model is fit, e.g. ``subset``: one True or False per row of the data, as a list, tuple, array or Series, e.g. ``subset=data["cyl"] > 4``; a missing value (a null, or None in a list) leaves the row out, as ``NA`` does in R
 
     Raises:
+        TypeError: if ``data`` is not a polars DataFrame; convert a pandas DataFrame with ``polars.from_pandas(df)``
         ValueError: if ``subset`` is text, holds a value that is neither a boolean nor missing, e.g. a number, which R would read as its own 1-based row number, or does not have one value per row
         ValueError: if ``contrasts`` is given; use ``.set_contrasts()`` or ``C()`` in the formula
         ValueError: if ``offset`` is given; use `offset() <https://www.rdocumentation.org/packages/stats/topics/offset>`_ in the formula, which ``.predict()`` applies to new data
@@ -269,7 +269,7 @@ class model(RConsole):
         **kwargs,
     ):
         if kwargs.get("subset") is not None:
-            kwargs["subset"] = _subset_mask(kwargs["subset"], data.height)
+            kwargs["subset"] = _subset_mask(kwargs["subset"], len(data))
         if "contrasts" in kwargs:
             raise ValueError(
                 "contrasts= is not an argument for creating a model; use "
@@ -346,19 +346,25 @@ class model(RConsole):
         Weights given as a list or array are kept as they are, so new data needs the same number of rows. So does a ``subset`` mask, which cannot be changed after the model is created.
 
         Raises:
+            TypeError: if the data is not a polars DataFrame; convert a pandas DataFrame with ``polars.from_pandas(df)``
             ValueError: if a column of new data starts with '.' and is not one the last fit added, if the new data lacks the column the weights were read from, or if the model has a ``subset`` with a different number of values than the new data has rows
         """
         return self._data
 
     @data.setter
     def data(self, data):
+        if not isinstance(data, DataFrame):
+            raise TypeError(
+                f"data must be a polars DataFrame, not {type(data).__module__}.{type(data).__name__}; "
+                "convert a pandas DataFrame with polars.from_pandas(df)"
+            )
         _check_column_names(data.drop(self._augmented_cols or [], strict=False))
         if (
             self._weights_column is not None
             and self._weights_column not in data.columns
         ):
             raise ValueError(
-                f"The model's weights are the column {self._weights_column!r}, which the new data does not have"
+                f"The model's weights are the column {self._weights_column!r}, which the data does not have"
             )
         subset = getattr(self, "_init_kwargs", {}).get("subset")
         if subset is not None and len(subset) != data.height:
@@ -373,7 +379,7 @@ class model(RConsole):
 
     @property
     def fitted(self):
-        """Whether ``.fit()`` has finished since the model was created or last changed by ``.set_factors()``, ``.unset_factors()``, ``.set_contrasts()`` or assigning ``.data``; False while ``.fit()`` runs, bootstrap included"""
+        """Whether ``.fit()`` has finished since the model was created or last changed by ``.set_factors()``, ``.unset_factors()``, ``.set_contrasts()`` or assigning ``.data``; False while ``.fit()`` runs, bootstrap included. The fitted values are in ``.data[".fitted"]``"""
         return self._fitted
 
     @property
@@ -578,6 +584,9 @@ class model(RConsole):
         """
         odds = self._param_table(exponentiate=True).drop("std_error")
         if self._fit_kwargs["conf_method"] == "boot":
+            # R's bootstrap object is not kept after the fit, so R cannot be asked
+            # for exponentiated bootstrap limits here. exp() of the stored limits is
+            # what broom::tidy(boot, exponentiate = TRUE) returns for every conf_type
             odds = odds.with_columns(
                 conf_low=self.result_fit["conf_low"].exp(),
                 conf_high=self.result_fit["conf_high"].exp(),
@@ -624,7 +633,7 @@ class model(RConsole):
         self._data = data.hstack(_align_rows(augmented, rows, data.height))
 
     def _clear_results(self):
-        """Mark the model as unfitted and set everything computed from the last fit to None: the fixed-effects table and estimates, fit statistics, design matrix, bootstrap draws and their summary, and the results of ``.emmeans()``, ``.emtrends()``, ``.explore()``, ``.empredict()``, ``.jointtest()``, ``.vif()`` and ``.report()``. ``.r_model`` and the columns ``.fit()`` added to ``.data`` stay until the next fit replaces them."""
+        """Mark the model as unfitted and set everything computed from the last fit to None: the fixed-effects table and estimates, fit statistics, design matrix, bootstrap draws and their summary, and the results of ``.emmeans()``, ``.emtrends()``, ``.explore()``, ``.empredict()``, ``.jointtest()`` and ``.vif()``. ``.r_model`` and the columns ``.fit()`` added to ``.data`` stay until the next fit replaces them."""
         self._fitted = False
         self._result_fit = None
         self._params = None
@@ -635,7 +644,6 @@ class model(RConsole):
         self._result_emmeans = None
         self._result_anova = None
         self._result_vif = None
-        self._report = None
 
     @enable_logging
     def fit(
@@ -789,6 +797,7 @@ class model(RConsole):
         Raises:
             ValueError: if a column is not in the data, is numeric and not a factor, or is given an unknown coding name or invalid custom contrasts
         """
+        self._route_r_output()
         new_contrasts = {}
         for column, coding in contrasts.items():
             self._require_column(column)
@@ -840,8 +849,8 @@ class model(RConsole):
             'set_transforms() was removed in 0.10.0. To center or z-score a predictor, use center(x) or standardize(x) in the formula; R then converts new data for you. For ranks or transforms within groups, add a column to your data first, e.g. data.with_columns(x_rank=rank("x")) with pymer4.expressions.'
         )
 
-    @enable_logging
     @requires_fit
+    @enable_logging
     def jointtest(
         self, summary=False, auto_ss_3=True, jointtest_kwargs=None, anova_kwargs=None
     ):
@@ -951,8 +960,8 @@ class model(RConsole):
         arguments["infer"] = np.atleast_1d(infer)
         return arguments
 
-    @enable_logging
     @requires_fit
+    @enable_logging
     def emmeans(
         self,
         marginal_var: str | list,
@@ -977,7 +986,7 @@ class model(RConsole):
             type (str): compute means and contrasts on the 'response' or 'link' scale; Default 'response' (e.g. probabilities for logistic regression)
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for means, and both for contrasts
-            weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When ``at`` keeps only some levels, R counts only the rows at those levels. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
+            weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When the formula keeps only some levels of a factor, e.g. ``g[A, B]``, R counts only the rows at those levels. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
             verbose (bool, optional): whether to print R's messages and warnings. Defaults to True
             **kwargs: passed to ``emmeans()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare the levels of ``marginal_var``; ``interaction`` (str | dict) how to compare each of those contrasts across the levels of ``by``, all combinations of them when ``by`` lists several predictors; ``at`` (dict) predictor values to compute means at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula. For a factor made in the formula, e.g. ``factor(cyl)``, ``at`` keeps those rows of R's full grid, so R does not find factors that are nested within the kept levels, as it does for a declared factor; with nesting, the means can differ. ``lmer`` models get Satterthwaite degrees of freedom at any number of rows (``lmer.df="satterthwaite"``, ``lmerTest.limit=Inf``) unless ``lmer.df`` or ``mode`` is given. R ignores a name in ``at`` that is not a predictor, and a misspelled argument, without an error.
 
@@ -1003,8 +1012,8 @@ class model(RConsole):
         )
         return self.result_emmeans
 
-    @enable_logging
     @requires_fit
+    @enable_logging
     def emtrends(
         self,
         var: str,
@@ -1033,7 +1042,7 @@ class model(RConsole):
             type (str): 'response' for slopes in the units of ``y`` or 'link' for the scale the model was fit on; Default 'response'
             normalize (bool): normalize numerical contrasts to generate orthogonal polynomial similar to R; preferable for contrasts across more than 2 factor levels; Default False
             infer (bool | list | None, optional): ``infer`` in `emmeans::summary.emmGrid() <https://rvlenth.github.io/emmeans/reference/summary.emmGrid.html>`_: whether to show intervals and tests (t or z statistics and p-values). ``True`` shows both, ``False`` neither, and a pair sets each, e.g. ``[False, True]`` for tests only. Default None shows intervals for slopes, and both for contrasts
-            weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When ``at`` keeps only some levels, R counts only the rows at those levels. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
+            weights (str): how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When the formula keeps only some levels of a factor, e.g. ``g[A, B]``, R counts only the rows at those levels. Default 'equal'. See the `Weights section of emmeans::emmeans() <https://rvlenth.github.io/emmeans/reference/emmeans.html#weights>`_ for other options
             verbose (bool, optional): whether to print R's messages and warnings. Defaults to True
             **kwargs: passed to ``emtrends()`` in R. Common ones: ``contrasts`` (str | 'pairwise' | 'poly' | dict) how to compare slopes between the levels of ``by``; without ``by``, R compares the slopes at every point of the reference grid, one per combination of factor levels; ``at`` (dict) predictor values to compute slopes at, as they are in the data: raw values of ``x`` for ``center(x)`` in the formula. ``lmer`` models get Satterthwaite degrees of freedom at any number of rows (``lmer.df="satterthwaite"``, ``lmerTest.limit=Inf``) unless ``lmer.df`` or ``mode`` is given. R ignores a name in ``at`` that is not a predictor, and a misspelled argument, without an error.
 
@@ -1068,8 +1077,8 @@ class model(RConsole):
         self._result_emmeans = slopes.drop("1") if overall else slopes
         return self.result_emmeans
 
-    @enable_logging
     @requires_fit
+    @enable_logging
     def empredict(self, at: dict, type="response", **kwargs):
         """Compute marginal predictions at arbitrary levels of predictors by passing in a dictionary of predictor names and values, with `emmeans::ref_grid() <https://rvlenth.github.io/emmeans/reference/ref_grid.html>`_. If the string 'data' is used for predictor, then all observed values for that predictor will be used. If a factor is omitted, the result has one row for each of its levels. If a continuous predictor is omitted, its plain mean is used, even if the model has ``weights``, or both of its values if it has only two.
 
@@ -1110,8 +1119,8 @@ class model(RConsole):
         )
         return self.result_emmeans
 
-    @enable_logging
     @requires_fit
+    @enable_logging
     def explore(
         self,
         formula: str,
@@ -1140,7 +1149,7 @@ class model(RConsole):
         ``"... ~ h[C - D]"``              how any of these, except ``pairwise(g)``, differ between ``C`` and ``D``
         ================================  ==============================================
 
-        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word, e.g. ``Ethnicity["African American" - Asian]``. Levels that are numbers need no quotes when they are added or subtracted, e.g. ``cyl[6 - 4]`` or ``cyl[(4 + 6)/2 - 8]``, because a bare number there is a level; a number that multiplies or divides is a weight, so quote a level there, e.g. ``cyl[2*"4" - 6]``. Column names can contain dots, e.g. ``Sepal.Length``, and be Python keywords, e.g. ``class``; a column whose name contains a space has to be renamed first. ``"ame"`` raises an error if the formula uses a column whose name R's marginaleffects reserves or mistakes for its own, listed in ``RESERVED_NAMES`` in ``pymer4/explore.py``: it refuses ``group``, ``term``, ``contrast``, ``estimate``, ``by`` and the names of its result columns, returns wrong numbers for ``model``, ``unique``, ``DT1``, ``rowid``, ``predicted`` and names starting with ``contrast``, and fails with errors that do not name the column for others, such as ``idx``, ``df`` or ``newdata``. Rename the column, or use ``"mem"``.
+        Use column names, ``x``, for terms such as ``center(x)`` or ``factor(x)``, and values as they are in the data. Put quotes around levels that are not a single word, e.g. ``Ethnicity["African American" - Asian]``. Levels that are numbers need no quotes when they are added or subtracted, e.g. ``cyl[6 - 4]`` or ``cyl[(4 + 6)/2 - 8]``, because a bare number there is a level; a number that multiplies or divides is a weight, so quote a level there, e.g. ``cyl[2*"4" - 6]``. Column names can contain dots, e.g. ``Sepal.Length``, and be Python keywords, e.g. ``class``; a column whose name contains a space has to be renamed first. ``"ame"`` raises an error if the formula uses a column whose name R's marginaleffects reserves or mistakes for its own, such as ``group``, ``type``, ``model``, ``df``, ``rowid`` or a name starting with ``contrast``; ``RESERVED_NAMES`` in ``pymer4/explore.py`` lists them all. marginaleffects refuses some of these names, returns wrong numbers for others, and for the rest fails with an error that does not name the column. Rename the column, or use ``"mem"``.
 
         ``how`` chooses whom the estimates describe:
 
@@ -1171,7 +1180,7 @@ class model(RConsole):
             how (str): 'mem' for one typical case or 'ame' for the average over everyone in the data. Default 'auto' uses 'mem' for ``lm`` and ``lmer``, and 'ame' for ``glm`` and ``glmer``
             type (str): 'response' for the units of ``y``, e.g. probabilities, or 'link' for the scale the model was fit on, e.g. log-odds; Default 'response'
             p_adjust (str): adjustment for multiple comparisons. With 'mem' it works as in ``.emmeans()``, and the default 'auto' is emmeans' own, e.g. Tukey for ``pairwise(g)`` and none for ``g[A - B]``. With 'ame', 'auto' is **no adjustment**, even for ``pairwise(g)``; any method of `stats::p.adjust() <https://www.rdocumentation.org/packages/stats/topics/p.adjust>`_ ('holm', 'hochberg', 'hommel', 'bonferroni', 'BH', 'BY', 'fdr' or 'none'), or 'bonf' for 'bonferroni', adjusts the p-values, but not the intervals. Contrasts are adjusted separately for each combination of conditions; slopes in several groups, ``"x ~ g"``, are adjusted together
-            weights (str): only with 'mem': how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When ``at`` keeps only some levels, R counts only the rows at those levels. Default 'auto' uses 'equal'. With 'ame' each row keeps its own values, so there are no levels to average
+            weights (str): only with 'mem': how levels of the factors that are averaged over count. 'equal' counts every level the same; 'proportional' counts each by how common it is in the data; 'cells' by how common it is within each group, so differences in the groups' makeup become part of the comparison. A model's own ``weights`` count toward how common a level is. When the formula keeps only some levels of a factor, e.g. ``g[A, B]``, R counts only the rows at those levels. Default 'auto' uses 'equal'. With 'ame' each row keeps its own values, so there are no levels to average
             verbose (bool, optional): whether to print R's messages and warnings. Defaults to True
 
         Returns:
@@ -1179,6 +1188,7 @@ class model(RConsole):
 
         Raises:
             ValueError: if the formula cannot be read or names a predictor or level the model does not have, an argument has an unknown value, ``weights`` is given with 'ame', the model is not fitted, or its factors or contrasts changed since the last ``.fit()``
+            RRuntimeError: with 'mem', R's error for a ``p_adjust`` method emmeans does not know
 
         Examples:
             >>> # Model is Balance ~ Income * Student + Ethnicity
@@ -1187,7 +1197,8 @@ class model(RConsole):
             >>> model.explore("Income[20, 50, 80]")  # mean Balance at three incomes
             >>> model.explore("Student[Yes - No] ~ Income[20, 80]")  # difference at two incomes
             >>> model.explore('Ethnicity["African American" - Asian]')  # quoted level
-            >>> # Model is mass ~ sex * species
+            >>> # Model is mass ~ sex * species, fit to the penguins data without missing sex,
+            >>> # which it holds as the text "NA": penguins.filter(col("sex") != "NA")
             >>> model.explore("sex[male - female]")  # you choose the direction
             >>> model.explore("pairwise(sex)")  # R's order: female - male
             >>> # Does the sex difference differ between species? (difference of differences)
@@ -1580,20 +1591,6 @@ class model(RConsole):
                 "Fit the model with conf_method='boot' before calling .plot_boots()"
             )
         return plots.boots(self.result_boots, hist_kws=hist_kws, **kwargs)
-
-    @requires_fit
-    def report(self):
-        """Print a natural language report of the model, its parameters and fit statistics, from R's `report::report() <https://easystats.github.io/report/reference/report.html>`_.
-
-        Returns:
-            None: the report is printed, not returned
-
-        Raises:
-            ValueError: if the model is not fitted
-        """
-        self._route_r_output()
-        self._report = str(report_(self.r_model))
-        print(self._report)
 
 
 class _ExponentiableMixin:

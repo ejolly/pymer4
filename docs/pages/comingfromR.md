@@ -106,6 +106,7 @@ model_performance(model)
 ```python
 # Fit model
 model = lm("mpg ~ wt * cyl", data=mtcars)
+model.set_factors("cyl")
 model.fit()
 
 # Standard R summary
@@ -187,7 +188,7 @@ model.fit(summary=True)
 # Params saved for you; for lmer/glmer these are R's fixef(model)
 model.params
 
-# BLUPs: each group's coefficients, i.e. R's coef(model), not fixef(model)
+# Each group's coefficients (fixed effects + BLUPs), i.e. R's coef(model)
 model.varying_params
 
 # Random effects, i.e. R's ranef(model)

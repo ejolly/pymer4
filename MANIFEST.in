@@ -1,0 +1,8 @@
+# setuptools-scm adds every file tracked by git to the sdist; keep it to the package
+prune .superpowers
+prune .github
+prune .vscode
+prune class-notebooks
+prune conda
+prune docs
+exclude REVIEW.md CLAUDE.md paper.md paper.bib pixi.lock .gitignore .gitattributes

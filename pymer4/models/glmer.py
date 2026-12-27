@@ -30,6 +30,7 @@ class glmer(_ExponentiableMixin, lmer):
 
     @property
     def REML(self):
+        """Not available: reading it raises an ``AttributeError``, because ``glmer`` models are fit by maximum likelihood, so ``hasattr(model, "REML")`` is False"""
         raise AttributeError(
             "'glmer' models are fit by maximum likelihood and have no REML"
         )

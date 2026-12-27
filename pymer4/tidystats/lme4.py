@@ -109,7 +109,6 @@ def glmer_control(*args, **kwargs):
     return lib_lmer.glmerControl(*args, **kwargs)
 
 
-# TODO: Add support for returning coef(model) for BLUPs CIs
 @ensure_r_input
 def bootMer(
     r_model,

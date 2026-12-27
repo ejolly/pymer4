@@ -22,16 +22,22 @@ Fork the `main` branch on github, clone your fork, and install the development d
 
 After you make changes, use the pixi tasks defined in `pyproject.toml` to lint, test, and build docs.
 
-Before you open a pull request, run the linter and the full test suite:
+Before you open a pull request, run the linter and the tests (`pixi run ok` runs `pixi run lint` and then `pixi run tests`):
 
 ```bash
 pixi run ok
 ```
 
-Run the full test-suite with 
+Run the tests, skipping those marked slow (bootstrapping, profiling), with
 
 ```bash
 pixi run tests
+```
+
+Run the full test-suite, slow tests included, as CI does, with
+
+```bash
+pixi run tests-all
 ```
 
 And check code formatting with
@@ -52,6 +58,12 @@ Or build docs
 pixi run docs-build
 ```
 
+The docs build renders the outputs saved in the notebooks without running them. When you change the API a docs notebook uses, re-run the notebooks and save their outputs with
+
+```bash
+pixi run docs-execute
+```
+
 And preview them
 
 ```bash
@@ -64,7 +76,7 @@ Opening a PR will setup a fresh `pymer4` install and rerun the test-suite with y
 
 ## General Recommendations
 
-- Please use [google style docstrings](https://sphinxcontrib-napoleon.readthedocs.io/en/latest/example_google.html/) for documenting all functions, methods, and classes.
+- Please use [google style docstrings](https://sphinxcontrib-napoleon.readthedocs.io/en/latest/example_google.html) for documenting all functions, methods, and classes.
 - Please make sure to follow proper PEP code-formatting (`pixi run lint` checks this for you using Ruff)
 - When adding *new* functionality, please be sure to create *new* tests and verify they pass using `pixi run tests`
 

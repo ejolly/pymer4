@@ -242,7 +242,7 @@ def test_get_predicted_matches_r(r_table, sleep):
         "as.data.frame(insight::get_predicted(lm(Reaction ~ Days, d), ci = 0.95))",
         d=sleep,
     )
-    assert ts.get_predicted(model).equals(expected)
+    assert ts.get_predicted(model, conf_level=0.95).equals(expected)
 
 
 def test_bootMer_ranef_matches_r(r_table, sleep):

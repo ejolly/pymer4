@@ -69,7 +69,7 @@ def bootstrap_model(r_model, nboot=1000, parallel="multicore", ncpus=4, **kwargs
 @ensure_r_input
 def bootstrap_params(
     r_model,
-    centrality="mean",
+    centrality="median",
     nboot=1000,
     parallel="snow",
     ncpus=4,
@@ -79,7 +79,7 @@ def bootstrap_params(
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
-        centrality (str, optional): Centrality measure. Defaults to "mean".
+        centrality (str, optional): Centrality measure, e.g. "median" or "mean". Defaults to "median".
         nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
         parallel (str, optional): Parallelization method. Defaults to "snow".
         ncpus (int, optional): Number of CPUs to use, R's ``n_cpus``. Defaults to 4.
@@ -131,13 +131,13 @@ def model_performance(r_model, **kwargs):
 
 @ensure_py_output
 @ensure_r_input
-def model_performance_cv(r_model, method="k_fold", stack=False, **kwargs):
+def model_performance_cv(r_model, method="holdout", stack=True, **kwargs):
     """Calculate cross-validated model performance using the implementation in `performance::performance_cv <https://easystats.github.io/performance/reference/performance_cv.html>`_
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
-        method (str, optional): Method for cross-validation. Defaults to "k_fold".
-        stack (bool, optional): Whether to stack the results. Defaults to False.
+        method (str, optional): Method for cross-validation: "holdout", "k_fold" or "loo". Defaults to "holdout".
+        stack (bool, optional): Whether to compute the indices once over the stacked held-out predictions (True) or per fold and then average (False). Defaults to True.
         **kwargs: passed to ``performance::performance_cv()``
 
     Returns:
@@ -148,12 +148,12 @@ def model_performance_cv(r_model, method="k_fold", stack=False, **kwargs):
 
 @ensure_py_output
 @ensure_r_input
-def model_icc(r_model, by_group=True, **kwargs):
+def model_icc(r_model, by_group=False, **kwargs):
     """Calculate the intraclass correlation coefficient (ICC) for a model using the implementation in `performance::icc <https://easystats.github.io/performance/reference/icc.html>`_
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
-        by_group (bool, optional): Whether to calculate the ICC for each group. Defaults to True.
+        by_group (bool, optional): Whether to calculate the ICC for each grouping factor instead of the adjusted and unadjusted ICC of the model. Defaults to False.
         **kwargs: passed to ``performance::icc()``
 
     Returns:
@@ -236,21 +236,23 @@ def coefficient_name(r_model, exponentiate=False):
 
 @ensure_py_output
 @ensure_r_input
-def get_predicted(r_model, data=None, conf_level=0.95, **kwargs):
+def get_predicted(r_model, data=None, conf_level=None, **kwargs):
     """Predictions with standard errors and confidence intervals using the implementation in `insight::get_predicted <https://easystats.github.io/insight/reference/get_predicted.html>`_
 
     Args:
         r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
         data (DataFrame | None): rows to predict; None predicts the rows used in the fit
-        conf_level (float): confidence level of the intervals, R's ``ci``. Defaults to 0.95
+        conf_level (float | None): confidence level of the intervals, R's ``ci``, e.g. 0.95. Defaults to None, for predictions without standard errors and intervals
         **kwargs: passed to ``insight::get_predicted()``, e.g. ``predict`` ("expectation" or "link") or ``include_random`` (bool); arguments for R's ``predict`` method are passed on with their R names, e.g. ``**{"allow.new.levels": True}``
 
     Returns:
-        DataFrame: ``Predicted``, ``SE``, ``CI_low``, ``CI_high``, one row per predicted row
+        DataFrame: ``Predicted``, and with ``conf_level`` also ``SE``, ``CI_low`` and ``CI_high``, one row per predicted row
     """
     if data is not None:  # R's own default (the rows used in the fit) otherwise
         kwargs["data"] = data
-    out = insight.get_predicted(r_model, ci=conf_level, **kwargs)
+    if conf_level is not None:  # R's own default (no intervals) otherwise
+        kwargs["ci"] = conf_level
+    out = insight.get_predicted(r_model, **kwargs)
     # R returns the predictions as a vector, with SE and CI in an attribute;
     # as.data.frame() method puts them in one table
     return lib_base.as_data_frame(out)

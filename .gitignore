@@ -41,3 +41,10 @@ bak/
 test_new.py
 conda-forge/*
 class-notebooks/
+# Files R and notebooks write when run from the repo root
+Rplots.pdf
+outputs/
+
+# Review notes, specs and plans: kept locally, not in the repository
+REVIEW.md
+.superpowers/

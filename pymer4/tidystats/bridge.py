@@ -20,6 +20,8 @@ def importr(name):
 
 
 lib_base = importr("base")
+# R's `names<-`, which returns a copy of an object with new names
+set_names = getattr(lib_base, "names<-")
 
 __all__ = [
     "polars2R",
@@ -241,12 +243,18 @@ def polars2R(df):
     """Local conversion of polars dataframe to R dataframe as recommended by rpy2
 
     Args:
-        df (DataFrame): polars DataFrame; Enum/Categorical columns become unordered R factors, integer columns become R integers, or doubles if a value is beyond the range of R's integers, or text if a value is beyond ±2**53, where doubles cannot tell neighbouring integers apart; Date columns become R ``Date`` columns (days since 1970-01-01); Datetime columns become R ``POSIXct`` columns in their time zone, with naive date-times read as UTC, so R sees the same instants on every machine; nulls become ``NA``
+        df (DataFrame): polars DataFrame; Enum columns become unordered R factors with the Enum's levels in its order; Categorical columns become character columns, so R sorts their levels when it makes them factors; Decimal columns become doubles; integer columns become R integers, or doubles if a value is beyond the range of R's integers, or text if a value is beyond ±2**53, where doubles cannot tell neighbouring integers apart; Date columns become R ``Date`` columns (days since 1970-01-01); Datetime columns become R ``POSIXct`` columns in their time zone, with naive date-times read as UTC, so R sees the same instants on every machine; nulls become ``NA``
 
     Returns:
         R data.frame, or ``df`` unchanged if it is not a polars DataFrame
     """
     if isinstance(df, pl.DataFrame):
+        # A Categorical has no level order of its own, so it goes over as text and
+        # R sorts its levels; an Enum keeps its declared order. rpy2 would turn
+        # Decimals into text
+        df = df.with_columns(
+            cs.categorical().cast(pl.String), cs.decimal().cast(pl.Float64)
+        )
         df = df.with_columns(
             column.cast(_r_number_type(column)) for column in df.select(cs.integer())
         )
@@ -524,13 +532,21 @@ def ensure_py_output(func):
         # Check if result is an R ListVector
         # typically a list of DataFrames
         elif isinstance(result, ro.vectors.ListVector):
+            if len(result) == 0:
+                return []
             if isinstance(result[0], ro.vectors.DataFrame):
                 out = []
                 for df in result:
                     row_names = list(lib_base.row_names(df))
-                    table = R2polars(df)
-                    # The columns are model terms: keep R's names, as in .result_fit
-                    table.columns = list(df.names)
+                    # The columns are model terms: keep R's names, as in .result_fit.
+                    # They are converted under numbered names, because R2polars()
+                    # changes '.' to '_', so terms such as ga.b and ga_b would collide
+                    names = list(df.names)
+                    numbered = set_names(
+                        df, value=ro.StrVector([f"V{i}" for i in range(len(names))])
+                    )
+                    table = R2polars(numbered)
+                    table.columns = names
                     table = table.with_columns(level=np.array(row_names)).select(
                         "level", cs.exclude("level")
                     )

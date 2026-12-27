@@ -371,12 +371,17 @@ def test_result_fit_keeps_aliased_terms(mtcars, r_table, model_class, r_call):
 
 
 @pytest.mark.parametrize(
-    "model_class, kwargs, conf_method",
-    [(lm, {}, "satterthwaite"), (glm, {"family": "binomial"}, "normal")],
+    "model_class, formula, kwargs, conf_method",
+    [
+        (lm, "am ~ wt", {}, "satterthwaite"),
+        (glm, "am ~ wt", {"family": "binomial"}, "normal"),
+        (lmer, "mpg ~ wt + (1 | cyl)", {}, "normal"),
+        (glmer, "am ~ wt + (1 | cyl)", {"family": "binomial"}, "satterthwaite"),
+    ],
 )
-def test_unknown_conf_method(mtcars, model_class, kwargs, conf_method):
+def test_unknown_conf_method(mtcars, model_class, formula, kwargs, conf_method):
     with pytest.raises(ValueError, match="wald"):
-        model_class("am ~ wt", data=mtcars, **kwargs).fit(conf_method=conf_method)
+        model_class(formula, data=mtcars, **kwargs).fit(conf_method=conf_method)
 
 
 def _compare_row_cells(table, row):

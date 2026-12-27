@@ -9,13 +9,14 @@ This page walks-through design and development details that you don't *really* n
 
 Version `0.9.0` involved a major-rewrite of the `pymer4` internals to follow a more "functional-core, imperative shell" pattern. The heart of the library is really `pymer4.tidystats.bridge` which defines a series of functions and decorators used throughout the library to predictably convert between R and Python types. These are used to bring-in functionality from a variety [R libraries](../api/tidystats.md) under the broader `pymer4.tidystats` module. 
 
-Sitting on-top of this "functional core" is the `pymer4.models` module which  serves as the "imperative shell" that defines the 4 core classes intended for typical use (`lm`, `glm`, `lmer`, `glmer`). These models follow an inheritence diagram that looks like this:
+Sitting on-top of this "functional core" is the `pymer4.models` module which  serves as the "imperative shell" that defines the 4 core classes intended for typical use (`lm`, `glm`, `lmer`, `glmer`), plus `skmer` for scikit-learn. These models follow an inheritance diagram that looks like this:
 
 - `pymer4.models.base.model`: base class that implements most of the core functionality shared by all models
 - `pymer4.models.lm.lm`: extends the base class with support for bootstrapping
 - `pymer4.models.lmer.lmer`: extends the base class with support for bootstrapping and random-effects
-- `pymer4.models.glm.glm`: extends `lm` with support for `family` and `link` functions, parameter expontentiation (`False` by default), and predictions on the `'response'` scale by default
-- `pymer4.models.glmer.glmer`: extends `lmer` with support for `family` and `link` functions, parameter expontentiation (`False` by default), and predictions on the `'response'` scale by default
+- `pymer4.models.glm.glm`: extends `lm` with support for `family` and `link` functions, exponentiated estimates in `.summary(exponentiate=True)` and `.plot_fit(exponentiate=True)`, and predictions on the `'response'` scale by default
+- `pymer4.models.glmer.glmer`: extends `lmer` with support for `family` and `link` functions, exponentiated estimates in `.summary(exponentiate=True)` and `.plot_fit(exponentiate=True)`, and predictions on the `'response'` scale by default
+- `pymer4.models.skmer.skmer`: a scikit-learn estimator, not a subclass of `model`, that builds and fits one of the classes above from a formula, for use in pipelines, cross-validation and grid searches
 
 ## How models are fit
 
@@ -47,9 +48,9 @@ To create new model classes, it's preferable to inherit from one of the existing
 
 Since version `0.9.0` `pymer4` uses [Pixi](https://prefix.dev/blog/pixi_for_scientists) to simplify package management, development, and testing orchestrated through a single [`pyproject.toml`](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/). While modern tooling like `uv` works for pure Python packages, `pymer4` needs a properly configured and working R installation with several libraries pre-installed. `pixi` allows us to do this by supporting everything that `uv` can do via `pip` *as well as* everything `conda` can do via `conda-forge`.
 
-[Pixi](https://prefix.dev/blog/pixi_for_scientists) is a modern, extremely fast project-management tool that excels at handling Python environments with mixed dependecies from `conda` and `pip`, while building upon Python standards. In other words using Pixi, **the `pyproject.toml` acts as a single source of truth for *all* of pymer4's dependencies**, including both Python and R packages.
+[Pixi](https://prefix.dev/blog/pixi_for_scientists) is a modern, extremely fast project-management tool that excels at handling Python environments with mixed dependencies from `conda` and `pip`, while building upon Python standards. In other words using Pixi, **the `pyproject.toml` acts as a single source of truth for *all* of pymer4's dependencies**, including both Python and R packages.
 
-Pixi manages projects in a style similar to popuar Javascript tools like `npm` rather than traditional Anaconda environments and is powered by extremely fast tooling like Rust, `uv` for `pip` packages, and `mamba` for `conda` packages. Using `pixi install`, Pixi creates 1 or more environments in a hidden `.pixi` folder that are *automatically* used for running a variety of [tasks](https://pixi.sh/latest/features/advanced_tasks/), short commands that can be executed with `pixi run taskName` similar to a `Makefile`. These environments are **completeley isolated** just like traditional `conda` environments, but you don't need to manage or switch to them; Pixi handles all that for you based on the configuration in `pyproject.toml` 
+Pixi manages projects in a style similar to popular Javascript tools like `npm` rather than traditional Anaconda environments and is powered by extremely fast tooling like Rust, `uv` for `pip` packages, and `mamba` for `conda` packages. Using `pixi install`, Pixi creates 1 or more environments in a hidden `.pixi` folder that are *automatically* used for running a variety of [tasks](https://pixi.sh/latest/features/advanced_tasks/), short commands that can be executed with `pixi run taskName` similar to a `Makefile`. These environments are **completely isolated** just like traditional `conda` environments, but you don't need to manage or switch to them; Pixi handles all that for you based on the configuration in `pyproject.toml` 
 
 
 ### `pyproject.toml`
@@ -118,7 +119,7 @@ Just like `pip` or `conda` you can use `pixi` to add/remove packages and environ
 Automated package testing and deployment are handled by a single `pixi.yml` Github Actions (GA) workflow that does the following:
 
 - Setup up Pixi
-- Configure an environment and install runtime & development depenencies
+- Configure an environment and install runtime & development dependencies
 - Runs tests using `pixi run tests-all`
 - Build and deploys docs using `pixi run docs-build`
 - Build and deploys the package to the `pre-release` or `main` labels on the `ejolly` channel at Anaconda.org using `conda-build` and `anaconda-client`
@@ -126,7 +127,7 @@ Automated package testing and deployment are handled by a single `pixi.yml` Gith
 A few other notes about automation & deployment
 
 - Conda packages are exclusively `noarch` builds that should run be cross-compatible for macOS & Linux as long as the minimum required Python version is met (Windows not officially supported)
-- The configured GA workflow automatically runs on any commits/PRs against the `main` branch as well as on a weekly schedule every Sunday
+- The configured GA workflow automatically runs on any commits/PRs against the `main` branch, on published releases, and when started by hand (`workflow_dispatch`). A separate `test-prerelease-install.yml` workflow installs `pymer4` from the `ejolly` channel and runs `test_install()` every Sunday
 - Built packages are available on the `ejolly` channel on [Anaconda.org](https://anaconda.org/ejolly/pymer4) under one of the 2 following *labels*
 - `main`: built from official Github Release only
 - `pre-release`: built from every new commit to the `main` branch on github

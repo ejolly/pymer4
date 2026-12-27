@@ -42,7 +42,16 @@ class lmer(model):
             formula (str): R-style formula specifying the model, including random effects
             data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
             **kwargs: passed to ``lme4::lmer()``, e.g. ``REML=False`` or ``control``
+
+        Raises:
+            ValueError: if ``family`` or ``link`` is given; use ``glmer``
         """
+        # glmer extends lmer and passes its family and link through here
+        if type(self) is lmer and ("family" in kwargs or "link" in kwargs):
+            raise ValueError(
+                "family= and link= are not arguments for lmer, which fits a gaussian "
+                "model with the identity link; use glmer, e.g. glmer(formula, data, family='binomial')"
+            )
         super().__init__(formula, data, **kwargs)
         self._r_func = lmer_
         self._summary_func = summary_lmm_table
@@ -371,8 +380,8 @@ class lmer(model):
             return self.summary()
         return self
 
-    @enable_logging
     @requires_fit
+    @enable_logging
     def jointtest(
         self,
         summary=False,
@@ -408,13 +417,14 @@ class lmer(model):
         Args:
             data (DataFrame): Input data for predictions
             use_rfx (bool, optional): Whether to include random effects in predictions. Defaults to True. Equivalent to ``re.form = NULL`` in R if True, ``re.form = NA`` if False; a ``re_form`` passed in ``kwargs`` is used instead
-            **kwargs: passed to ``predict.merMod()``, e.g. ``re_form`` or ``se_fit=True``
+            **kwargs: passed to ``predict.merMod()``, e.g. ``re_form``, ``se_fit=True``, or ``allow_new_levels=True`` to predict groups not in the data the model was fit to from the fixed effects alone
 
         Returns:
             ndarray | DataFrame: predicted values; with ``se_fit=True``, a table of R's ``as.data.frame()`` of the result, with columns ``fit`` and ``se_fit``
 
         Raises:
             ValueError: if the model is not fitted
+            RRuntimeError: R's error for a group not in the data the model was fit to, with ``use_rfx=True`` and without ``allow_new_levels=True``
         """
         kwargs.setdefault("re_form", NULL if use_rfx else NA_Real)
         return super().predict(data, **kwargs)

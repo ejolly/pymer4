@@ -307,7 +307,7 @@ def resid(table, scatter_kws=None, interval_kws=None, ref_kws=None, **kwargs):
     Args:
         table (DataFrame): columns ``panel``, ``layer``, ``x``, ``y``, ``label``, ``xlab``, ``ylab``
         scatter_kws (dict, optional): style of the points (`ax.scatter() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html>`_: ``color``, ``s``, ``alpha``, ...)
-        interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
+        interval_kws (dict, optional): accepted and unused, so that every function in ``pymer4.plots`` takes it
         ref_kws (dict, optional): style of the zero line, Q-Q line and Cook's distance contours
         **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...)
 
@@ -603,7 +603,7 @@ def vif(
         correlations (DataFrame, optional): column ``term``, then one column per term, as ``tidystats.cor()`` returns; None draws the VIFs alone
         bar_kws (dict, optional): style of the bars (`ax.barh() <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.barh.html>`_: ``color``, ``height``, ``alpha``, ...)
         heatmap_kws (dict, optional): style of the heatmap (`sns.heatmap() <https://seaborn.pydata.org/generated/seaborn.heatmap.html>`_: ``cmap``, ``annot``, ...)
-        interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
+        interval_kws (dict, optional): accepted and unused, so that every function in ``pymer4.plots`` takes it
         ref_kws (dict, optional): style of the lines at 5 (orange) and 10 (red); a ``color`` here colours both
         **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...)
 
@@ -679,8 +679,8 @@ def design(
         max_rows (int | None, optional): draw this many evenly spaced rows; None draws every row. Evenly spaced rows can line up with a pattern that repeats in the data and make a column look constant. Defaults to 20
         title (str, optional): title of the plot
         heatmap_kws (dict, optional): style of the heatmap (`sns.heatmap() <https://seaborn.pydata.org/generated/seaborn.heatmap.html>`_: ``cmap``, ``linewidths``, ...)
-        interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
-        ref_kws (dict, optional): unused; accepted so every plot takes the same arguments
+        interval_kws (dict, optional): accepted and unused, so that every function in ``pymer4.plots`` takes it
+        ref_kws (dict, optional): accepted and unused, so that every function in ``pymer4.plots`` takes it
         **kwargs: ``sns.FacetGrid`` arguments (``height``, ``aspect``, ...)
 
     Returns:
@@ -777,8 +777,8 @@ def boots(table, hist_kws=None, interval_kws=None, ref_kws=None, **kwargs):
     Args:
         table (DataFrame): one column per statistic, one row per bootstrap draw
         hist_kws (dict, optional): style of the histograms (`sns.histplot() <https://seaborn.pydata.org/generated/seaborn.histplot.html>`_: ``bins``, ``color``, ``stat``, ...)
-        interval_kws (dict, optional): unused; accepted so every plot takes the same arguments
-        ref_kws (dict, optional): unused; accepted so every plot takes the same arguments
+        interval_kws (dict, optional): accepted and unused, so that every function in ``pymer4.plots`` takes it
+        ref_kws (dict, optional): accepted and unused, so that every function in ``pymer4.plots`` takes it
         **kwargs: ``sns.FacetGrid`` arguments (``height``, ``col_wrap``, ...)
 
     Returns:
@@ -802,7 +802,9 @@ def boots(table, hist_kws=None, interval_kws=None, ref_kws=None, **kwargs):
         layout=layout,
         sets={"col": "one panel per statistic"},
     )
-    grid.map_dataframe(sns.histplot, x="value", **{"color": COLOR, **(hist_kws or {})})
+    hist_kws = {"color": COLOR, **(hist_kws or {})}
+    grid.map_dataframe(sns.histplot, x="value", **hist_kws)
     grid.set_titles("{col_name}")
-    grid.set_axis_labels("", "Count")
+    # The y axis shows what sns.histplot() counts: "count" unless stat says otherwise
+    grid.set_axis_labels("", hist_kws.get("stat", "count").capitalize())
     return grid

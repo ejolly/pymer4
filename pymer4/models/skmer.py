@@ -287,6 +287,15 @@ class skmer(RegressorMixin, BaseEstimator):
                     "random-effect terms) for predictions with each group's random effects, "
                     "or none of them for fixed-effects-only predictions"
                 )
+        if not isinstance(X, (pl.DataFrame, pd.DataFrame)) and not use_rfx:
+            n_columns = np.shape(X)[1]
+            if n_columns != len(self._fixed_x_columns):
+                raise ValueError(
+                    f"X must have {len(self._x_columns)} columns, {self._x_columns}, for "
+                    f"predictions with each group's random effects, or "
+                    f"{len(self._fixed_x_columns)}, {self._fixed_x_columns}, for "
+                    f"fixed-effects-only predictions, but has {n_columns}"
+                )
         columns = self._x_columns if use_rfx else self._fixed_x_columns
         data = _make_frame(X, columns)
         if use_rfx:
@@ -482,8 +491,8 @@ def _make_frame(X, columns):
         missing = [column for column in columns if column not in X.columns]
         if missing:
             raise ValueError(f"X has no columns {missing}; it needs {columns}")
-        # With no columns to select, e.g. for "y ~ 1", X is kept for its rows
-        return X.select(columns) if columns else X
+        # With no columns to select, e.g. for "y ~ 1", only X's number of rows is kept
+        return X.select(columns) if columns else pl.DataFrame(height=X.height)
 
     # Rejects sparse, complex and 1-D input with scikit-learn's messages; missing values
     # are R's to handle

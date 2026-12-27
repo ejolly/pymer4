@@ -132,8 +132,10 @@ def simulate(
             length is neither 1 nor the level's size; ``create_level`` gets both or
             neither of ``n`` and ``labels``, or repeated labels; levels and variables
             are mixed, or ``n`` is given with levels; a variable or a level's ID
-            column is named like a column the level already has; ``nest_level`` gets
-            a list of sizes whose length is not the number of parent rows.
+            column is named like a column the level already has, a multivariate
+            variable's ``u_0, u_1, ...`` included; ``nest_level`` gets sizes that are
+            not of an integer type, e.g. a float column, or a list of sizes whose length
+            is not the number of parent rows.
         TypeError: a variable is not a distribution, expression, list, array or
             :func:`choice`.
 
@@ -229,7 +231,7 @@ def nest_level(n: int | Sequence[int] | Expr, **vars):
 
     Args:
         n (int | list[int] | Expr): rows per parent row: one size for all, one size
-            per parent row, or a parent column (``col("size")``).
+            per parent row, or a parent column (``col("size")``), of an integer type.
         **vars: the level's variables, in order; see :func:`simulate`.
 
     Returns:
@@ -335,6 +337,11 @@ def _nest(parent, name, n):
         counts = np.full(parent.height, np.ravel(n)[0])
     else:
         counts = np.asarray(n)
+    if not np.issubdtype(counts.dtype, np.integer):
+        raise ValueError(
+            f"nest_level '{name}': n must be whole numbers of an integer type, not "
+            f"{counts.dtype} values; cast a float column, e.g. col('size').cast(int)"
+        )
     if len(counts) != parent.height:
         raise ValueError(
             f"nest_level '{name}': n has {len(counts)} sizes for {parent.height} parent rows"
@@ -382,7 +389,14 @@ def _add_variables(frame, variables, rng):
             draws = rng.choice(value.labels, size=frame.height, p=value.p)
             frame = frame.with_columns(pl.Series(name, draws.tolist()))
         elif hasattr(value, "rvs"):
-            frame = frame.with_columns(_draw(frame, name, value, rng))
+            draws = _draw(frame, name, value, rng)
+            # A multivariate draw adds name_0, name_1, ...
+            for series in draws:
+                if series.name in frame.columns:
+                    raise ValueError(
+                        f"variable '{series.name}' would replace an existing column"
+                    )
+            frame = frame.with_columns(draws)
         elif isinstance(value, (list, tuple, np.ndarray)):
             values = list(value)
             if len(values) == 1:

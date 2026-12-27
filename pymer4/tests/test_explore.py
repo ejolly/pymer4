@@ -4,7 +4,7 @@ import re
 
 import numpy as np
 import pytest
-from polars import Series, col, when
+from polars import Boolean, Series, col, when
 from polars.testing import assert_frame_equal
 from pymer4.models import glm, glmer, lm, lmer
 
@@ -449,6 +449,15 @@ def test_explore_ame_skips_rows_without_weights(mtcars, r_table):
     )
     table = m.explore("hp ~ gear_f", how="ame")
     np.testing.assert_allclose(table.select("hp_trend", "SE"), expected)
+
+
+def test_explore_ame_logical_predictor_matches_mem_types(mtcars):
+    m = lm("mpg ~ wt + big", data=mtcars.with_columns(big=col("hp") > 150))
+    m.fit(verbose=False)
+    ame = m.explore("big", how="ame")
+    mem = m.explore("big", how="mem")
+    assert ame["big"].dtype == mem["big"].dtype == Boolean
+    assert ame["big"].to_list() == mem["big"].to_list()
 
 
 def test_explore_ame_predictor_named_model(mtcars):

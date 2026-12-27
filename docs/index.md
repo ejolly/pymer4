@@ -19,7 +19,7 @@ At the same time, `pymer4` includes numerous *quality-of-life features* for comm
 
 ## Publications
 
-`pymer4` has been used to analyze data is several publications including
+`pymer4` has been used to analyze data in several publications including
 but not limited to:
 
 -   Jolly, E., Sadhukha, S., & Chang, L.J. (2020). Custom-molded

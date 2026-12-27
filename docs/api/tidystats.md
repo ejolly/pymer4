@@ -58,7 +58,7 @@ Applies the factor levels and contrasts set with `.set_factors()` and `.set_cont
 
 ## `easystats`
 
-Wraps functionality from various sub-libraries in the [`easystats`](https://easystats.github.io/easystats/) ecoysystem
+Wraps functionality from various sub-libraries in the [`easystats`](https://easystats.github.io/easystats/) ecosystem
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.easystats
@@ -118,7 +118,7 @@ Wraps functionality from the [`mediation`](https://www.rdocumentation.org/packag
 
 ## `multimodel`
 
-Functions that intelligently switch their functionality based on whether they received and `lm`, `glm`, `lmer` or `glmer` model as input, mimicking multiple-dispatch in R
+Functions that intelligently switch their functionality based on whether they received an `lm`, `glm`, `lmer` or `glmer` model as input, mimicking multiple-dispatch in R
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.multimodel
