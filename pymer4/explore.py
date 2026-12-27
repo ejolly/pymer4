@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from itertools import product
 
 import numpy as np
-from polars import DataFrame, lit
+from polars import DataFrame, Enum, Series, String, col, lit
 from .tidystats.bridge import importr, _python_column_name
 
 from .tidystats.emmeans_lib import (
@@ -290,7 +290,7 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
         has_link (bool): whether the model is a ``glm`` or ``glmer``
 
     Returns:
-        DataFrame: table of means, slopes or contrasts, with the column names emmeans uses and rows in emmeans' order. Predictor columns keep the type marginaleffects returns, which can differ from emmeans': a text column that is not a declared factor is ``String`` here and an ``Enum`` in emmeans' table
+        DataFrame: table of means, slopes or contrasts, with the column names rows in the order and predictor columns in the types emmeans uses: an ``Enum`` of the levels asked for when they are text, numbers for a factor made in the formula such as ``factor(cyl)``
 
     Raises:
         ValueError: if ``p_adjust`` is not one of these, or the formula uses a column in ``RESERVED_NAMES``
@@ -389,12 +389,32 @@ def explore_ame(model, target, conditions, levels, factors, type, p_adjust, has_
     estimates = estimates.select(list(columns)).rename(columns)
     if not values:
         return estimates
-    return labels.hstack(estimates)
+    return _emmeans_column_types(labels, values).hstack(estimates)
 
 
 def _table_columns(names):
     """The columns of a table from R for the predictors ``names``: the bridge writes ``a.b`` as ``a_b``"""
     return [_python_column_name(name) for name in names]
+
+
+def _emmeans_column_types(labels, values):
+    """``labels`` with each predictor column in the type emmeans' table gives it.
+
+    Levels that are text are an ``Enum`` of the levels asked for, in that order. The
+    levels of a factor made in the formula, e.g. ``factor(cyl)``, are numbers.
+    """
+    for name, levels in values.items():
+        column = _python_column_name(name)
+        if column not in labels.columns:
+            continue
+        if all(isinstance(level, str) for level in levels):
+            dtype = Enum(list(levels))
+        elif labels[column].dtype.is_numeric():
+            continue
+        else:
+            dtype = Series(levels).dtype
+        labels = labels.with_columns(col(column).cast(String).cast(dtype))
+    return labels
 
 
 def _emmeans_row_order(rows, values):

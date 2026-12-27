@@ -35,6 +35,7 @@ Some code runs as before but gives different results. Read [Migrating from 0.9 t
 - with `how="ame"`, `.explore(p_adjust=...)` takes any method of R's `p.adjust()`, or `"bonf"`
 - `.explore()` formulas name columns, e.g. `cyl` for a `factor(cyl)` term; `.explore("factor(cyl)")` raises an error that names the column to use
 - `.explore(how="ame")` raises an error when the formula uses a column name marginaleffects reserves or mistakes for its own, e.g. `group`, `type`, `df` or `rowid`. marginaleffects would refuse it or return wrong numbers
+- `.explore()` tables have the same predictor column types with `how="mem"` and `how="ame"`: an `Enum` of the levels asked for when the levels are text, and numbers for a factor made in the formula, e.g. `factor(cyl)`
 - `marginaleffects` is a new required R package. `conda` and `pixi` install it; if you installed `pymer4` with `pip`, run `install.packages("marginaleffects")` in R
 
 #### Mediation
