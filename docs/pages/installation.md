@@ -83,12 +83,6 @@ Create a new environment called `pymer4` and activate it:
 conda create -n pymer4 -c ejolly -c conda-forge pymer4
 conda activate pymer4
 ```
-
-Then add anything else you need, e.g. jupyter notebook support, plotting, etc:
-
-```bash
-conda install -c conda-forge seaborn ipykernel
-```
 :::
 ::::
 
