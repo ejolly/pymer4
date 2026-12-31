@@ -85,6 +85,7 @@ These run as before but return different numbers or a different kind of result.
 | `.result_fit` columns `t_stat`, `z_stat` | `statistic`; tables of t tests also have a `df` column |
 | `.cis` (`lmer`, `glmer`) | `.result_boots_summary`, on all four models: R's `broom::tidy()` of the bootstrap (`term`, `statistic`, `bias`, `std_error`, `conf_low`, `conf_high`) |
 | `glm.predict(type_predict=)`, `glmer.predict(type_predict=)` | `type=` |
+| `tidystats.to_dict()` | `tidystats.R2dict()`, named like the other converters (`R2polars()`, `R2numpy()`) |
 | `tidystats.bootMer(nsim=, conf_method=)` | `nboot=`, `conf_type=` |
 | `tidystats.bootstrap_model(n_cpus=)`, `bootstrap_params(n_cpus=)` | `ncpus=` |
 | `tidystats.model_icc()` returned one ICC per grouping factor | R's default, the adjusted and unadjusted ICC of the model; pass `by_group=True` for the 0.9 table |

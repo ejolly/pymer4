@@ -2,7 +2,7 @@ import rpy2.robjects as ro
 
 from .bridge import importr
 
-from .bridge import R2numpy, ensure_py_output, ensure_r_input, to_dict
+from .bridge import R2numpy, ensure_py_output, ensure_r_input, R2dict
 from .broom import _is_lmer_test
 
 __all__ = [
@@ -190,7 +190,7 @@ def get_param_names(r_model):
     fixed_params = params_obj.rx2("conditional")
     fixed_params = list(fixed_params) if fixed_params else None
     random_params = params_obj.rx2("random")
-    random_params = to_dict(random_params) if random_params else None
+    random_params = R2dict(random_params) if random_params else None
     return fixed_params, random_params
 
 

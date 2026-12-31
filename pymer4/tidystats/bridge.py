@@ -28,7 +28,7 @@ __all__ = [
     "R2polars",
     "R2numpy",
     "numpy2R",
-    "to_dict",
+    "R2dict",
     "ensure_r_input",
     "ensure_py_output",
     "sanitize_polars_columns",
@@ -42,7 +42,7 @@ __all__ = [
 ]
 
 
-def to_dict(listVector):
+def R2dict(listVector):
     """Recursively convert a named R list into a Python dict. Useful for seeing an ``lm()`` model object or the output of ``summary()`` as a Python dict.
 
     Elements named ``call`` or ``terms``, and elements of types it doesn't handle (functions, formulas, calls, ``NULL``, ...), are left out. Elements are keyed by their R names, so of two elements with the same name only the last is kept.
@@ -77,7 +77,7 @@ def to_dict(listVector):
         # Nested ListVectors
         elif isinstance(orig_value, ro.vectors.ListVector):
             try:
-                new_value = to_dict(orig_value)
+                new_value = R2dict(orig_value)
             except Exception:
                 new_value = orig_value
 

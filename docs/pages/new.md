@@ -141,6 +141,7 @@ Every plot method and `pymer4.plots` function passes its keyword arguments to `s
 
 ### Other changes
 
+- `tidystats.to_dict()` is renamed `tidystats.R2dict()`, like the other converters in `tidystats.bridge` (`R2polars()`, `R2numpy()`)
 - `tidystats.model_icc()`, `model_performance_cv()` and `easystats.bootstrap_params()` have R's defaults (`by_group=False`, `method="holdout"` and `stack=True`, `centrality="median"`)
 - fits are faster (`lm` about 4 times) because `.result_fit` comes from `broom::tidy()` instead of `parameters::model_parameters()`, and `.diagnostics` is computed when first read
 - `.fit()`, `.set_factors()`, `.unset_factors()` and `.set_contrasts()` clear `.result_boots`, `.result_boots_summary` and `.result_emmeans`, so a plot or table never shows results from an earlier fit

@@ -32,12 +32,12 @@ def test_categorical_conversion(poker):
     assert isinstance(rframe.rx2("limit"), StrVector)
 
 
-def test_to_dict(poker, r_vector):
+def test_R2dict(poker, r_vector):
     """R lists, such as models and their summaries, become dicts keyed by R's names"""
     model = ts.lm("balance ~ hand", data=poker)
-    model_dict = ts.to_dict(model)
+    model_dict = ts.R2dict(model)
     np.testing.assert_allclose(model_dict["coefficients"], r_vector("coef(m)", m=model))
-    summary_dict = ts.to_dict(ts.summary(model))
+    summary_dict = ts.R2dict(ts.summary(model))
     np.testing.assert_allclose(
         summary_dict["r.squared"], r_vector("summary(m)$r.squared", m=model)
     )
