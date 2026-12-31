@@ -274,7 +274,7 @@ All model classes gain the following new private attributes for convenience:
 
 - `skmer()` class that acts as a `scikit-learn` `Estimator`. See the [api](../api/models/skmer.md) for usage examples
 - Models have additional `.diagnostics` from `performance::model_performance()`, including [variance partitioning](../tutorials/03_lmms.ipynb#variance-partitioning) of multi-level models
-- Added [tutorial](./installation.md#1-using-pixi) on installing `pymer4` with `pixi` as an alternative to `conda`
+- Added [tutorial](./installation.md#install-with-pixi-or-conda) on installing `pymer4` with `pixi` as an alternative to `conda`
 - Added [tutorial](./comingfromR.md) on similarities-and-differences in coming from R
 
 ## 0.9.1 (May '25)
