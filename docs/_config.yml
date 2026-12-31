@@ -1,6 +1,7 @@
 # Learn more at https://jupyterbook.org/customize/config.html
 title: Pymer4
 author: Eshin Jolly
+copyright: "2026"
 logo: 'logo-bold.png'
 
 # See https://jupyterbook.org/content/execute.html
@@ -13,11 +14,7 @@ repository:
   branch: main
 
 html:
-  home_page_in_navbar: false
-  use_edit_page_button: false
-  use_issues_button: true
   use_multitoc_numbering: false
-  use_repository_button: true
 parse:
   myst_enable_extensions:
     - amsmath
@@ -44,3 +41,21 @@ sphinx:
     viewcode_follow_imported_members: true
     templates_path: templates
     suppress_warnings: ["etoc.toctree"]
+    # lets links name a heading of another page, e.g. design.md#development-tooling
+    myst_heading_anchors: 3
+    # list members by kind: methods, then attributes
+    autodoc_member_order: groupwise
+    toc_object_entries_show_parents: hide
+    # Replaces the theme options jupyter-book builds from html: and repository:, so the
+    # buttons and repository settings live here
+    html_theme_options:
+      search_bar_text: Search this book...
+      path_to_docs: docs
+      repository_url: https://github.com/ejolly/pymer4
+      repository_branch: main
+      home_page_in_toc: false
+      use_repository_button: true
+      use_issues_button: true
+      use_edit_page_button: false
+      # expand the in-page contents to class members (page > section > class > member)
+      show_toc_level: 3

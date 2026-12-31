@@ -1,29 +1,48 @@
 from rpy2.situation import get_r_home
-from rpy2.robjects.packages import importr
+from .tidystats.bridge import importr
 from .models import lm
 from .io import load_dataset
 
 installed_packages = importr("utils").installed_packages
+lib_base = importr("base")
 
 __all__ = ["Rhome", "check_rlibs", "check_modelfit", "test_install"]
 
 
 def Rhome():
-    """Get the path to the R executable"""
+    """Get the path to the R home directory rpy2 is using
+
+    Returns:
+        str: path to R home
+    """
     return get_r_home()
 
 
 def check_rlibs():
-    """Check that the required R packages are installed"""
+    """Check that the required R packages are installed
+
+    Raises:
+        ModuleNotFoundError: if any required R package is missing
+    """
     required = (
+        "lme4",
         "lmerTest",
+        "reformulas",
         "emmeans",
-        "tidyverse",
+        "marginaleffects",
+        "tibble",
         "broom",
         "broom.mixed",
+        "parameters",
+        "performance",
+        "insight",
+        "datawizard",
         "report",
+        "boot",
+        "mediation",
     )
-    libs = [lib for lib in installed_packages() if isinstance(lib, str)]
+    # One row per package, named after it
+    libs = list(lib_base.rownames(installed_packages()))
     missing_libs = []
     for required_lib in required:
         if required_lib not in libs:
@@ -37,12 +56,17 @@ def check_rlibs():
 
 
 def check_modelfit():
-    """Check that the model fitting works"""
+    """Check that the model fitting works
+
+    Raises:
+        Exception: the error from fitting, after printing it
+    """
     try:
         lm("Reaction ~ Days", data=load_dataset("sleep")).fit()
-        print("Installation working successfully!")
     except Exception as e:
         print("Error! {}".format(e))
+        raise
+    print("Installation working successfully!")
 
 
 def test_install():

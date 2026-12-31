@@ -1,173 +1,191 @@
-from rpy2.robjects.packages import importr
-from .bridge import ensure_py_output, ensure_r_input, to_dict, R2numpy, R2polars
+from .bridge import importr
+from .bridge import ensure_py_output, ensure_r_input
 from .tibble import as_tibble
-from rpy2.robjects import RS4, ListVector, r
+from .lme4 import bootMer, _is_mixed
+from .boot_lib import boot_lm
+from rpy2.robjects import ListVector
 import polars as pl
 
 lib_stats = importr("stats")
 lib_lmer = importr("lme4")
-lib_boot = importr("boot")
-lib_broom = importr("broom")
-lib_broom_mixed = importr("broom.mixed")
+lib_base = importr("base")
 
 __all__ = ["coef", "predict", "simulate", "confint", "boot"]
 
 
+def _is_glm(r_model):
+    """Whether an R model from ``lm()``/``glm()`` has R's ``glm`` class"""
+    return "glm" in r_model.rclass
+
+
+def _unsupported_model_error(model):
+    """TypeError for input that is not an R or pymer4 model"""
+    return TypeError(
+        f"Expected an lm, glm, lmer or glmer model, got {type(model).__name__}"
+    )
+
+
 @ensure_py_output
 @ensure_r_input
-def coef(model, *args, **kwargs):
-    """Extract coefficients from ``lm``, ``glm``, ``lmer`` or ``glmer`` models. Uses `lme4::coef.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/coef.merMod>`_ for linear-mixed-models and `stats::coef.lm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/coef.lm>`_ for linear models.
+def coef(r_model, *args, **kwargs):
+    """Extract coefficients from ``lm``, ``glm``, ``lmer`` or ``glmer`` models. Uses `lme4::coef.merMod <https://www.rdocumentation.org/packages/lme4/topics/merMod-class>`_ for linear-mixed-models and `stats::coef.lm <https://www.rdocumentation.org/packages/stats/topics/coef>`_ for linear models.
 
     Args:
-        model (R ListVector or RS4): R model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        *args: passed to the R ``coef`` method
+        **kwargs: passed to the R ``coef`` method
 
     Returns:
-        coefficients (ndarray or DataFrame): numpy array of coefficients (`lm` and `glm`) or polars DataFrame of BLUPs (`lmer` and `glmer`)
+        ndarray | DataFrame | list[DataFrame]: numpy array of coefficients (`lm` and `glm`), or each group's coefficients, fixed plus random effects, with a ``level`` column (`lmer` and `glmer`); a list with one DataFrame per grouping factor when there are several
+
+    Raises:
+        TypeError: if ``r_model`` is not an R or pymer4 model
     """
 
-    if isinstance(model, RS4):
+    if _is_mixed(r_model):
         func = lib_lmer.coef_merMod
-    elif isinstance(model, ListVector):
+    elif isinstance(r_model, ListVector):
         func = lib_stats.coef
+    else:
+        raise _unsupported_model_error(r_model)
 
-    return func(model, *args, **kwargs)
+    return func(r_model, *args, **kwargs)
 
 
 @ensure_py_output
 @ensure_r_input
-def predict(model, *args, **kwargs):
-    """Generate predictions from a model given existing or new data. Uses `lme4::predict.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/predict.merMod>`_ for linear-mixed-models, `stats::predict.lm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/predict.lm>`_ for linear models, and `stats::predict.glm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/predict.glm>`_ for generalized linear models.
+def predict(r_model, *args, **kwargs):
+    """Generate predictions from a model given existing or new data. Uses `lme4::predict.merMod <https://www.rdocumentation.org/packages/lme4/topics/predict.merMod>`_ for linear-mixed-models, `stats::predict.lm <https://www.rdocumentation.org/packages/stats/topics/predict.lm>`_ for linear models, and `stats::predict.glm <https://www.rdocumentation.org/packages/stats/topics/predict.glm>`_ for generalized linear models.
 
     Args:
-        model (R ListVector or RS4): R model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        *args: passed to the R ``predict`` method
+        **kwargs: passed to the R ``predict`` method, e.g. ``newdata``, ``type``, ``se_fit``, ``interval``, or ``re_form``
 
     Returns:
-        predictions (ndarray): numpy array of predictions same length as the model's data or input data
-    """
-    if isinstance(model, RS4):
-        func = lib_lmer.predict_merMod
-    elif isinstance(model, ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            func = lib_stats.predict_glm
-        else:
-            func = lib_stats.predict
+        predictions (ndarray | DataFrame): numpy array of predictions, one per row of the model's data or ``newdata``, when R returns a vector. When R returns a list or a matrix, R's ``as.data.frame()`` of it, one row per prediction, with R's names and ``.`` as ``_``. With ``se_fit=True``: ``fit``, ``se_fit``, and ``df`` and ``residual_scale`` for `lm` or ``residual_scale`` for `glm`. With ``interval`` (`lm`): ``fit``, ``lwr``, ``upr``, or ``fit_fit``, ``fit_lwr``, ``fit_upr``, ``se_fit``, ... together with ``se_fit=True``. With ``type="terms"`` (`lm`, `glm`): one column per term
 
-        func = lib_stats.predict
-    return func(model, *args, **kwargs)
+    Raises:
+        TypeError: if ``r_model`` is not an R or pymer4 model
+    """
+    if _is_mixed(r_model):
+        func = lib_lmer.predict_merMod
+    elif isinstance(r_model, ListVector):
+        # Calling the method rather than the generic predict(object, ...) lets
+        # rpy2 translate underscore names of its formals, e.g. se_fit to se.fit
+        func = lib_stats.predict_glm if _is_glm(r_model) else lib_stats.predict_lm
+    else:
+        raise _unsupported_model_error(r_model)
+    predictions = func(r_model, *args, **kwargs)
+    if lib_base.is_list(predictions)[0] or lib_base.is_matrix(predictions)[0]:
+        return lib_base.as_data_frame(predictions)
+    return predictions
 
 
 @ensure_py_output
 @ensure_r_input
-def simulate(model, *args, **kwargs):
-    """Simulate a new dataset from a model. Uses `lme4::simulate.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/simulate.merMod>`_ for linear-mixed-models, `stats::simulate.lm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/simulate.lm>`_ for linear models, and `stats::simulate.glm <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/simulate.glm>`_ for general linear models.
+def simulate(r_model, *args, **kwargs):
+    """Simulate a new dataset from a model. Uses `lme4::simulate.merMod <https://www.rdocumentation.org/packages/lme4/topics/simulate.merMod>`_ for linear-mixed-models, `stats::simulate.lm <https://www.rdocumentation.org/packages/stats/topics/simulate>`_ for linear and generalized linear models.
 
     Args:
-        model (R ListVector or RS4): R model
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        *args: passed to the R ``simulate`` method, e.g. ``nsim``
+        **kwargs: passed to the R ``simulate`` method, e.g. ``seed`` or ``re_form``
 
     Returns:
         dataset (DataFrame): polars DataFrame with number of columns = `nsim` (1 by default)
+
+    Raises:
+        TypeError: if ``r_model`` is not an R or pymer4 model
     """
-    if isinstance(model, RS4):
+    if _is_mixed(r_model):
         func = lib_lmer.simulate_merMod
-    elif isinstance(model, ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            func = lib_stats.simulate_glm
-        else:
-            func = lib_stats.simulate
-    return func(model, *args, **kwargs)
+    elif isinstance(r_model, ListVector):
+        # stats has no simulate.glm(); simulate.lm() handles glm models too
+        func = lib_stats.simulate
+    else:
+        raise _unsupported_model_error(r_model)
+    return func(r_model, *args, **kwargs)
 
 
 @ensure_r_input
-def confint(model, *args, as_df=True, **kwargs):
-    """Confidence intervals including via bootstrapping using `stats::confint <https://www.rdocumentation.org/packages/stats/versions/3.6.2/topics/confint>`_ or `lme4::confint.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/confint.merMod>`_"""
+def confint(r_model, *args, as_df=True, **kwargs):
+    """Confidence intervals including via bootstrapping using `stats::confint <https://www.rdocumentation.org/packages/stats/topics/confint>`_ or `lme4::confint.merMod <https://www.rdocumentation.org/packages/lme4/topics/confint.merMod>`_
 
-    if isinstance(model, RS4):
+    Args:
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        *args: passed to the R ``confint`` method
+        as_df (bool, optional): return a polars DataFrame instead of the R matrix. Defaults to True.
+        **kwargs: passed to the R ``confint`` method, e.g. ``level`` or ``method``
+
+    Returns:
+        DataFrame | R matrix: lower and upper limits per parameter; the DataFrame's ``term`` column holds R's row names, e.g. ``.sig01`` and ``.sigma`` for the random-effect and residual SDs of a mixed model
+
+    Raises:
+        TypeError: if ``r_model`` is not an R or pymer4 model
+    """
+
+    if _is_mixed(r_model):
         func = lib_lmer.confint_merMod
-    elif isinstance(model, ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            func = lib_stats.confint_glm
-        else:
-            func = lib_stats.confint_lm
-    result = func(model, *args, **kwargs)
+    elif isinstance(r_model, ListVector):
+        func = lib_stats.confint_glm if _is_glm(r_model) else lib_stats.confint_lm
+    else:
+        raise _unsupported_model_error(r_model)
+    result = func(r_model, *args, **kwargs)
     if as_df:
-        return as_tibble(result)
+        out = as_tibble(result)
+        return out.insert_column(0, pl.Series("term", list(lib_base.rownames(result))))
     return result
 
 
-# NOTE: Experimental
-@ensure_py_output
 @ensure_r_input
 def boot(
-    data,
-    model,
-    formula,
-    R,
-    family=None,
-    link=None,
-    conf_method="perc",
+    r_model,
+    nboot=1000,
+    parallel="multicore",
+    ncpus=4,
     conf_level=0.95,
-    return_boots=False,
+    conf_type="perc",
     **kwargs,
 ):
-    """
-    NOTE: Experimental - may not reliably handle ``glm`` models. Currently unused.
-    Generate bootstrapped confidence intervals for a model using `boot::boot <https://www.rdocumentation.org/packages/boot/versions/1.3-31/topics/boot>`_ and `broom::tidy.boot <https://broom.tidymodels.org/reference/tidy.boot.html>`_ or for lme4 model using `lme4::confint.merMod <https://www.rdocumentation.org/packages/lme4/versions/1.1-37/topics/confint.merMod>`_
+    """Bootstrap confidence intervals for a model: :func:`boot_lm` for `lm` and `glm` models (case resampling with `boot::boot() <https://www.rdocumentation.org/packages/boot/topics/boot>`_) and :func:`bootMer` for `lmer` and `glmer` models (parametric bootstrap with `lme4::bootMer() <https://www.rdocumentation.org/packages/lme4/topics/bootMer>`_). Use R's ``set.seed()`` for reproducible results.
 
     Args:
-        data (DataFrame): polars DataFrame to resample
-        model (R model): model object
-        formula (str): model formula
-        R (int): number of bootstrap samples
-        family (str, optional): family for glm models. Defaults to None.
-        conf_method (str, optional): how to calculated intervalsl: "perc", "bca", "basic", "norm". Defaults to "perc".
-        conf_level (float, optional): _description_. Defaults to 0.95.
-
+        r_model (R model | pymer4 model): `lm`, `glm`, `lmer`, or `glmer` model
+        nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
+        parallel (str, optional): Parallelization method: "no", "multicore", or "snow". Defaults to "multicore".
+        ncpus (int, optional): Number of cores to use. Defaults to 4.
+        conf_level (float, optional): Confidence level. Defaults to 0.95.
+        conf_type (str, optional): Interval type: "perc", "basic" or "norm", and "bca" for `lm` and `glm` models only. Defaults to "perc".
+        **kwargs: passed to :func:`bootMer` for `lmer` and `glmer` models; `lm` and `glm` models take none
 
     Returns:
-        summary (DataFrame): bootstrap results
+        tuple: (cis, boots): confidence intervals per parameter and the bootstrap samples, as returned by :func:`boot_lm` or :func:`bootMer`
+
+    Raises:
+        TypeError: if ``r_model`` is not an `lm`, `glm`, `lmer`, or `glmer` model, or if ``kwargs`` are given for an `lm` or `glm` model
     """
-    import warnings
-
-    warnings.warn(
-        "This function is experimental and not reliable because it does not guarantee that each bootstrapped model is called in the same way as the input model"
-    )
-
-    if isinstance(model, RS4):
-        raise NotImplementedError(
-            "To perform bootstrapping on lmer models, use the `bootMer()`"
+    if _is_mixed(r_model):
+        return bootMer(
+            r_model,
+            nboot=nboot,
+            parallel=parallel,
+            ncpus=ncpus,
+            conf_level=conf_level,
+            conf_type=conf_type,
+            **kwargs,
         )
-    elif isinstance(model, ListVector):
-        method = to_dict(model).get("method", None)
-        if method and method[0] == "glm.fit":
-            r_string = f"""
-                    function(d, indices){{
-                    d <- d[indices,]
-                    fit <- glm({formula}, data=d, family={family}, link={link})
-                    return(coef(fit))
-                    }}
-                    """
-        else:
-            r_string = f"""
-                    function(d, indices){{
-                    d <- d[indices,]
-                    fit <- lm({formula}, data=d)
-                    return(coef(fit))
-                    }}
-                    """
-        boot_func = r(r_string)
-        out = lib_boot.boot(data, boot_func, R, **kwargs)
-        cis = R2polars(
-            lib_broom.tidy_boot(
-                out, conf_int=True, conf_level=conf_level, conf_method=conf_method
+    elif isinstance(r_model, ListVector):
+        if kwargs:
+            raise TypeError(
+                f"boot() takes no extra arguments for lm and glm models, got {list(kwargs)}"
             )
+        return boot_lm(
+            r_model,
+            nboot=nboot,
+            parallel=parallel,
+            ncpus=ncpus,
+            conf_level=conf_level,
+            conf_type=conf_type,
         )
-
-        if return_boots:
-            boots = R2numpy(out.rx2("t"))
-            boots = pl.DataFrame(boots, schema=cis["term"].to_list())
-            return cis, boots
-
-    return cis
+    raise _unsupported_model_error(r_model)

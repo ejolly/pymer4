@@ -29,10 +29,12 @@ requires = ["setuptools>=61.0.0", "setuptools-scm"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-exclude = ["pymer4/tests"]
+exclude = ["pymer4.tests*"]
 
 [tool.setuptools]
 package-data = {"pymer4" = ["resources/*"]}
+# the sdist keeps the tests; the wheel leaves them out
+exclude-package-data = {"pymer4" = ["tests/*"]}
 
 [tool.setuptools.dynamic]
 version = {attr = "pymer4.version.__version__"}
@@ -43,7 +45,7 @@ exclude = ["*.ipynb"]
 [tool.ruff.lint]
 ignore = ["W292","E501", "E731", "E741"]
 
-[tool.pixi.project]
+[tool.pixi.workspace]
 channels = ["conda-forge"]
 platforms = ["osx-arm64", "linux-64"]
 
@@ -60,12 +62,16 @@ r-lmertest = ">=3.1_3,<4"
 # lmer._handle_rfx and tidystats.bootMer work around broom.mixed <= 0.2.9.7
 # dropping the residual SD of dispersion GLMMs (e.g. Gamma) on lme4 2.x
 r-lme4 = ">=1.1_37,<3"
+# findbars() and nobars() in tidystats.lme4, noSpecials(), subbars() and
+# sub_specials() in tidystats.declarations; installed with lme4, imported directly
+r-reformulas = ">=0.4.4,<0.5"
 r-emmeans = ">=1.10.7,<3"
 r-parameters = ">=0.26.0,<0.30"
 r-performance = ">=0.14.0,<0.21"
 r-insight = ">=1.3.0,<2"
+r-datawizard = ">=1.0.0,<2"
 rpy2 = ">=3.5.11,<4"
-r-tidyverse = ">=2.0.0,<3"
+r-tibble = ">=3.2.1,<4"
 r-broom = ">=1.0.7,<2"
 "r-broom.mixed" = ">=0.2.9.6,<0.3"
 # polars needs pyarrow to convert to and from pandas for rpy2, but doesn't install it
@@ -78,7 +84,12 @@ polars = ">=1.44.2,<3"
 joblib = ">=1.5.0,<2"
 pandas = ">=2.2.3,<4"
 scikit-learn = ">=1.6.1,<2"
-formulae = ">=0.5.4,<0.10"
+r-boot = ">=1.3_32,<2"
+r-marginaleffects = ">=1.0.0,<2"
+# seaborn-base and matplotlib-base skip seaborn's statsmodels and scipy
+seaborn-base = ">=0.13.2,<0.14"
+matplotlib-base = ">=3.9,<4"
+r-mediation = ">=4.5.1,<5"
 
 [tool.pixi.feature.dev.dependencies]
 ruff = "==0.11.0"
@@ -88,14 +99,16 @@ anaconda-client = ">=1.13.0,<2"
 jupyter-book = ">=1.0.4.post1,<2"
 altair = ">=5.5.0,<6"
 scipy = ">=1.15.2,<2"
-seaborn = ">=0.13.2,<0.14"
 ipykernel = ">=6.29.5,<7"
+marimo = ">=0.26.1,<0.27"
+statsmodels = ">=0.14,<0.15"
 
 [tool.pixi.feature.dev.tasks]
 lint = "ruff check"
 lint-fix = "ruff check --fix && ruff format"
 
-tests = "pytest pymer4/tests/"
+tests = "pytest pymer4/tests/ -m 'not slow'"
+tests-all = "pytest pymer4/tests/"
 ok = { depends-on = ["lint", "tests"] }
 tests-failed = "pytest pymer4/tests/ --lf"
 test-install = "python -c 'from pymer4 import test_install; test_install()'"
@@ -103,6 +116,12 @@ test-install = "python -c 'from pymer4 import test_install; test_install()'"
 docs-build = "jupyter-book build docs/"
 docs-clean = "jupyter-book clean docs/"
 docs-preview = "open docs/_build/html/index.html"
+# Re-run the docs notebooks in place and save their outputs; docs-build only
+# renders saved outputs. Each runs from its own folder, as the notebooks expect
+# IPYTHONDIR leaves out personal IPython settings, which change what cells show
+docs-execute-pages = { cmd = "jupyter execute --inplace --timeout=1800 *.ipynb", cwd = "docs/pages", env = { IPYTHONDIR = "$PIXI_PROJECT_ROOT/.pixi/ipython" } }
+docs-execute-tutorials = { cmd = "jupyter execute --inplace --timeout=1800 *.ipynb", cwd = "docs/tutorials", env = { IPYTHONDIR = "$PIXI_PROJECT_ROOT/.pixi/ipython" } }
+docs-execute = { depends-on = ["docs-execute-pages", "docs-execute-tutorials"] }
 
 # Because Pixi build is still in beta, these comands can be used to emulate what GAs are doing locally
 build-pip = "python -m build --sdist --wheel --outdir dist/"
@@ -122,7 +141,7 @@ conda-forge-render = "conda-render ./conda -f ./conda-forge/meta.yaml"
 conda-forge-next = "echo 'Updated ./conda-forge/meta.yaml. Next steps:\n1. Visit pypi.org and copy to sha256: under source:\n2. Add number:0 under build:\n3. Add license_file: LICENSE.txt under about:\n4. Remove copy_test_source_files and final under extra:\n5. Copy to forked staged-recipes/recipes/pymer4/ '"
 
 # Main task: Execute all conda-forge preparation steps in sequence
-prep-conda-forge = { depends-on = ["conda-forge-render", "conda-forge-pypi", "conda-forge-next"] }
+prep-conda-forge = { depends-on = ["conda-forge-render", "conda-forge-next"] }
 
 # Setup ipykernel for interactive sessions like Jupyter notebooks/interactive 
 # window in VSCode, or REPL in Zed/Neovim
@@ -139,3 +158,7 @@ default = { features = ["dev"], solve-group = "default" }
 
 [dependency-groups]
 dev = [ "build>=1.2.2.post1,<2", "sphinx-autodoc2>=0.5.0,<0.6"]
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers"
+markers = ["slow: tests that take more than about 2 seconds; skipped by `pixi run tests`, run by `pixi run tests-all`"]

@@ -1,37 +1,43 @@
-from .base import model
+from .base import enable_logging, model
 from ..tidystats.stats import lm as lm_
 from ..tidystats.tables import summary_lm_table
-from ..tidystats.easystats import bootstrap_model
-import polars as pl
-from polars import col
+from ..tidystats.boot_lib import boot_lm
+from ..tidystats.base import set_seed
 
 
 class lm(model):
-    """Linear model for Ordinary Least Squares (OLS) regression.
-
-    This class implements a linear regression model using OLS estimation. It inherits from the base model
-    class and provides additional functionality specific to linear regression, including bootstrapping
-    confidence intervals and summary statistics.
+    """Linear model, fit by ordinary least squares with R's `lm() <https://www.rdocumentation.org/packages/stats/topics/lm>`_.
 
     Args:
         formula (str): R-style formula specifying the model.
-        data (pandas.DataFrame): Input data for the model.
+        data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
+        **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``lm()`` in R.
 
+    Examples:
+        >>> model = lm("y ~ center(x)", data=data)
+        >>> model.fit()
+        >>> model.empredict({"x": [1, 2]})  # raw values of x
     """
+
+    _conf_methods = ("wald", "boot")
 
     def __init__(self, formula, data, **kwargs):
         """Initialize the linear model.
 
         Args:
             formula (str): R-style formula specifying the model.
-            data: Input data for the model.
+            data (DataFrame): Input data for the model; column names may not start with '.', which marks the columns ``fit()`` adds from R
+            **kwargs: passed to ``model`` (e.g. ``weights``) and then to ``lm()`` in R.
 
-        Attributes:
-            conf_method (str, optional): Method used for confidence interval calculation.
-            boot_type (str, optional): Type of bootstrap method used when conf_method is "boot".
-            nboot (int, optional): Number of bootstrap samples.
-            conf_level (float, optional): Confidence level for intervals.
+        Raises:
+            ValueError: if ``family`` or ``link`` is given; use ``glm``
         """
+        # glm extends lm and passes its family and link through here
+        if type(self) is lm and ("family" in kwargs or "link" in kwargs):
+            raise ValueError(
+                "family= and link= are not arguments for lm, which fits a gaussian "
+                "model with the identity link; use glm, e.g. glm(formula, data, family='binomial')"
+            )
         super().__init__(formula, data, **kwargs)
         self._r_func = lm_
         self._summary_func = summary_lm_table
@@ -42,45 +48,40 @@ class lm(model):
         save_boots,
         parallel="multicore",
         ncpus=4,
-        **kwargs,
+        conf_type="perc",
+        conf_level=0.95,
     ):
-        """
-        Get bootstrap estimates of model parameters. We use the implementation in `easystats::bootstrap_model()` which handles calling [`boot`](https://rdrr.io/cran/boot/man/boot.html) for us and aggregating results. This is a less error prone that using `boot()` directly as it requires an R function string via rpy2. The downside we that we can only offer percentile confidence intervals calculated from the bootstrap distribution.
+        """Bootstrap confidence intervals of the coefficients by resampling the rows used in the fit, with ``pymer4.tidystats.boot_lib.boot_lm()``.
 
         Args:
-            nboot (int): Number of bootstrap samples.
-            save_boots (bool): Whether to save bootstrap samples.
-            **kwargs: Additional arguments passed to `bootstrap_model`.
-
+            nboot (int): Number of bootstrap samples
+            save_boots (bool): Whether to save bootstrap samples to ``.result_boots``
+            parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
+            ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
+            conf_type (str, optional): Interval type: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
+            conf_level (float, optional): confidence level of the intervals. Defaults to 0.95
         """
-        result_boot = bootstrap_model(
-            self.r_model, nboot=nboot, parallel=parallel, ncpus=ncpus, **kwargs
+        cis, boots = boot_lm(
+            self.r_model,
+            nboot=nboot,
+            parallel=parallel,
+            ncpus=ncpus,
+            conf_level=conf_level,
+            conf_type=conf_type,
         )
-
-        boot_cis = (
-            result_boot.select(
-                pl.quantile("*", 0.025).name.suffix("_lower"),
-                pl.quantile("*", 0.975).name.suffix("_upper"),
-            )
-            .unpivot()
-            .with_columns(
-                col("variable")
-                .str.split_exact("_", 1)
-                .struct.rename_fields(["term", "ci_bound"])
-                .struct.unnest()
-            )
-            .drop("variable")
-            .select("term", "ci_bound", "value")
+        # match by term: rows R cannot estimate (aliased terms) have no bootstrap interval
+        cis = self.result_fit.select("term").join(
+            cis, on="term", how="left", maintain_order="left"
         )
-        lower = boot_cis.filter(col("ci_bound") == "lower").select("value").to_series()
-        upper = boot_cis.filter(col("ci_bound") == "upper").select("value").to_series()
-        self.result_fit = self.result_fit.with_columns(
-            conf_low=lower,
-            conf_high=upper,
+        self._result_fit = self.result_fit.with_columns(
+            conf_low=cis["conf_low"].fill_nan(None),
+            conf_high=cis["conf_high"].fill_nan(None),
         )
+        self._result_boots_summary = cis
         if save_boots:
-            self.result_boots = result_boot
+            self._result_boots = boots
 
+    @enable_logging
     def fit(
         self,
         summary=False,
@@ -90,33 +91,57 @@ class lm(model):
         parallel="multicore",
         ncpus=4,
         conf_type="perc",
-        **kwargs,
+        conf_level=0.95,
+        seed=None,
+        verbose=True,
     ):
-        """Fit a model using ``lm()`` in R.
+        """Fit a model using R's `stats::lm() <https://www.rdocumentation.org/packages/stats/topics/lm>`_.
 
         Args:
             summary (bool, optional): Whether to return the model summary. Defaults to False.
-            conf_method (str, optional): Method for confidence interval calculation. Defaults to "wald". Alternatively, ``"boot"`` for bootstrap CIs.
+            conf_method (str, optional): ``"wald"`` for R's `confint() <https://www.rdocumentation.org/packages/stats/topics/confint>`_ (t intervals, as ``broom::tidy(conf.int = TRUE)``) or ``"boot"`` for bootstrap intervals. Defaults to "wald"
             nboot (int, optional): Number of bootstrap samples. Defaults to 1000.
             save_boots (bool, optional): Whether to save bootstrap samples. Defaults to True.
-            parallel (str, optional): Parallelization for bootstrapping. Defaults to "multicore"
+            parallel (str, optional): Parallelization for bootstrapping: "no", "multicore", or "snow". Defaults to "multicore"
             ncpus (int, optional): Number of cores to use for parallelization. Defaults to 4
-            conf_type (str, optional): Type of confidence interval to calculate. Defaults to "perc"
-            **kwargs: Additional arguments to ``easystats::model_parameters()``
+            conf_type (str, optional): Bootstrap interval type from `boot::boot.ci() <https://www.rdocumentation.org/packages/boot/topics/boot.ci>`_: ``"perc"``, ``"basic"``, ``"norm"``, or ``"bca"``. Defaults to "perc"
+            conf_level (float, optional): confidence level of the intervals, Wald and bootstrap alike. Defaults to 0.95
+            seed (int, optional): seed for R's random number generator (``set.seed()``) before bootstrapping, for reproducible intervals. Defaults to None
+            verbose (bool, optional): whether to print R's messages and warnings from fitting. Defaults to True
 
         Returns:
-            ``GT``, optional: Model summary if ``summary=True``, otherwise ``None``.
+            lm | GT: the fitted model itself, so calls can be chained, or the summary table if ``summary=True``
+
+        Raises:
+            ValueError: if ``conf_method`` is not one of the values above, or if a call in the formula discards levels or contrasts set with ``.set_factors()`` or ``.set_contrasts()``
+
+        Examples:
+            >>> lm("mpg ~ cyl", data).set_factors("cyl").fit().params
         """
+        if conf_method not in self._conf_methods:
+            raise ValueError(
+                f"conf_method must be one of {self._conf_methods} for {type(self).__name__} models, not {conf_method!r}"
+            )
         super().fit(
             conf_method=conf_method,
             nboot=nboot,
             save_boots=save_boots,
-            parallel=parallel,
-            ncpus=ncpus,
-            conf_type=conf_type,
-            **kwargs,
+            conf_level=conf_level,
+            verbose=verbose,
         )
         if conf_method == "boot":
-            self._bootstrap(nboot, save_boots, **kwargs)
+            self._fitted = False  # until the bootstrap finishes
+            if seed is not None:
+                set_seed(seed)
+            self._bootstrap(
+                nboot,
+                save_boots,
+                parallel=parallel,
+                ncpus=ncpus,
+                conf_type=conf_type,
+                conf_level=conf_level,
+            )
+            self._fitted = True
         if summary:
             return self.summary()
+        return self

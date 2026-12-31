@@ -18,10 +18,20 @@ ts.tidy(model)
 
 ## `base`
 
-Wraps functionality from the [`base`](https://www.rdocumentation.org/packages/base/versions/3.6.2) R library
+Wraps functionality from the [`base`](https://www.rdocumentation.org/packages/base) R library
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.base
+  :members:
+  :member-order: alphabetical
+```
+
+## `boot_lib`
+
+Wraps functionality from the [`boot`](https://www.rdocumentation.org/packages/boot) library
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.boot_lib
   :members:
   :member-order: alphabetical
 ```
@@ -36,9 +46,19 @@ Wraps functionality from the [`broom`](https://broom.tidymodels.org/) and [`broo
   :member-order: alphabetical
 ```
 
+## `declarations`
+
+Applies the factor levels and contrasts set with `.set_factors()` and `.set_contrasts()` to R's copy of the data
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.declarations
+  :members:
+  :member-order: alphabetical
+```
+
 ## `easystats`
 
-Wraps functionality from various sub-libraries in the [`easystats`](https://easystats.github.io/easystats/) ecoysystem
+Wraps functionality from various sub-libraries in the [`easystats`](https://easystats.github.io/easystats/) ecosystem
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.easystats
@@ -56,9 +76,29 @@ Wraps functionality from the [`emmeans`](https://rvlenth.github.io/emmeans/index
   :member-order: alphabetical
 ```
 
+## `marginaleffects`
+
+Wraps functionality from the [`marginaleffects`](https://marginaleffects.com) library
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.marginaleffects
+  :members:
+  :member-order: alphabetical
+```
+
+## `lme4`
+
+Wraps functionality from the [`lme4`](https://cran.r-project.org/web/packages/lme4/index.html) library
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.lme4
+  :members:
+  :member-order: alphabetical
+```
+
 ## `lmerTest`
 
-Wraps functionality from the [`lme4`](https://cran.r-project.org/web/packages/lme4/index.html) and [`lmerTest`](https://rdrr.io/cran/lmerTest/man/lmerTest-package.html) libraries
+Wraps functionality from the [`lmerTest`](https://rdrr.io/cran/lmerTest/man/lmerTest-package.html) library: `lmer()`, whose models get Satterthwaite degrees of freedom
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.lmerTest
@@ -66,9 +106,19 @@ Wraps functionality from the [`lme4`](https://cran.r-project.org/web/packages/lm
   :member-order: alphabetical
 ```
 
+## `mediation`
+
+Wraps functionality from the [`mediation`](https://www.rdocumentation.org/packages/mediation) library
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.mediation
+  :members:
+  :member-order: alphabetical
+```
+
 ## `multimodel`
 
-Functions that intelligently switch their functionality based on whether they received and `lm`, `glm`, `lmer` or `glmer` model as input, mimicking "function overloading" in R
+Functions that intelligently switch their functionality based on whether they received an `lm`, `glm`, `lmer` or `glmer` model as input, mimicking multiple-dispatch in R
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.multimodel
@@ -76,9 +126,19 @@ Functions that intelligently switch their functionality based on whether they re
   :member-order: alphabetical
 ```
 
+## `residuals`
+
+The points and lines of R's residual plots, which `.plot_resid()` draws
+
+```{eval-rst}
+.. automodule:: pymer4.tidystats.residuals
+  :members:
+  :member-order: alphabetical
+```
+
 ## `stats`
 
-Wraps functionality from the [`stats`](https://www.rdocumentation.org/packages/stats/versions/3.6.2) library
+Wraps functionality from the [`stats`](https://www.rdocumentation.org/packages/stats) library
 
 ```{eval-rst}
 .. automodule:: pymer4.tidystats.stats
@@ -116,11 +176,6 @@ Utility functions for working with `polars` dataframes
   :member-order: alphabetical
 ```
 
-```{eval-rst}
-.. autoclass:: pymer4.tidystats.plutils.RandomExpr
-  :members:
-
-```
 
 ## `tables`
 

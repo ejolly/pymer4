@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - main
+      - '0.10.0'
   pull_request:
     branches:
       - main
@@ -49,7 +50,7 @@ jobs:
       - name: Pixi Run Tests & Build Docs
         run: | 
          pixi run test-install
-         pixi run tests
+         pixi run tests-all
          pixi run docs-build
 
        # upload built docs on direct push to main
@@ -116,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        py_ver: ['3.10', 3.11, 3.12]
+        py_ver: ['3.10', 3.11, 3.12, 3.13]
         os: [ubuntu-latest, macos-latest]
     env:
       ANACONDA_TOKEN: ${{ secrets.ANACONDA_TOKEN }}
