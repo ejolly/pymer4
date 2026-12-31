@@ -70,52 +70,6 @@ cd myproject
 # Add pymer4 to it
 pixi add pymer4
 ```
-
-Pixi uses a `pyproject.toml` file as the *blueprints* for an *isolated* environment. Rather than updating that file yourself, you use various [pixi commands](../development/design.md#additional-pixi-commands) like `add`, which keep it up-to-date for you. For example, we can add additional dependencies, e.g. jupyter notebook support, plotting, etc:
-
-```bash
-pixi add seaborn ipykernel
-```
-
-Or packages from `pip`:
-
-```bash
-pixi add --pypi polars
-```
-
-```{dropdown} What the resulting pyproject.toml looks like
-This tracks our channels (`ejolly`, `conda-forge`, `pip`), dependencies, and versions:
-
-~~~toml
-[project]
-authors = [{ name = "ejolly", email = "eshin.jolly@gmail.com" }]
-name = "myproject"
-requires-python = ">= 3.11"
-version = "0.1.0"
-dependencies = ["polars"]
-
-[build-system]
-build-backend = "hatchling.build"
-requires = ["hatchling"]
-
-[tool.pixi.workspace]
-channels = ["ejolly", "conda-forge"]
-platforms = ["osx-arm64"]
-
-[tool.pixi.pypi-dependencies]
-myproject = { path = ".", editable = true }
-
-[tool.pixi.tasks]
-
-[tool.pixi.dependencies]
-pymer4 = ">=0.10.0,<0.11"
-ipykernel = ">=6.29.5,<7"
-seaborn = ">=0.13.2,<0.14"
-~~~
-
-```
-
-We can simply place this file and the associated `pixi.lock` under version control and our environment becomes fully reproducible with `pixi install` !
 :::
 
 :::{tab-item} Conda
